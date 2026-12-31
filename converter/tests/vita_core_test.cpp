@@ -20,12 +20,14 @@ int main() {
     for (auto& a : t[2].args) vita |= a == "--vita";
     CHECK(vita);
     auto a = w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", true, true, ex);
-    CHECK(a.size() == 5 && a[0].logFile == "log_all.txt");   // all + (hlod, pvs) x 2
+    CHECK(a.size() == 6 && a[0].logFile == "log_all.txt");   // all + (hlod, pvs) x 2 + the dungeons' pvs
+    CHECK(a[5].args[0] == "--pvs-dungeons" && a[5].args[1] == "D:\\out" && a[5].exe == "w3docc.exe");
+    CHECK(w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", false, true, ex).size() == 4);   // the lists without the horizon
     CHECK(w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", false, false, ex).size() == 1);
     CHECK(w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", true, false, ex).size() == 3);   // all + hlod x 2: no city visibility
     auto h = w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, false, ex);
     CHECK(h.size() == 1 && h[0].args[0] == "--hlod");   // map0 exists, map1 does not; the horizon alone
-    CHECK(w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex).size() == 2);
+    CHECK(w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex).size() == 3);
     {   // the default locale is explicit enUS on the w3dconv step, right after --data
         const auto tx = w3vita::steps(w3vita::Preset::Texts, "d", "o", false, false, ex)[0].args;
         CHECK(tx.size() > 4 && tx[2] == "--locale" && tx[3] == "enUS" && tx[4] == "--texts-only");
@@ -66,7 +68,7 @@ int main() {
         CHECK(std::string(w3vita::gameLocale(-1)) == "enUS" && std::string(w3vita::gameLocale(6)) == "enUS");
         // Whole game + horizon after: only the conversion step gets --locale, the pack steps do not.
         const auto all = w3vita::steps(w3vita::Preset::All, "d", "D:\\out", true, true, ex, false, false, "deDE");
-        CHECK(all.size() == 6 && localeOf(all[0]) == "deDE" && localeOf(all[1]) == "deDE");
+        CHECK(all.size() == 7 && localeOf(all[0]) == "deDE" && localeOf(all[1]) == "deDE");
         for (size_t i = 2; i < all.size(); ++i) CHECK(localeOf(all[i]).empty());
     }
     // Completion-message basename rule + saved-output migration. This converter makes classic

@@ -3977,6 +3977,25 @@ pets:
             }
             return best;
         };
+        // ---- remainders 14: pet stance / autocast in the save (version 46), current and stabled
+        {
+            auto sBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& sv = *sBox;
+            sv.rosterCount = 1; sv.active = 0; sv.roster[0].used = true;
+            sv.roster[0].petReact = 0; sv.roster[0].petAutocast = 0x5; sv.roster[0].petStateEntry = 416;
+            sv.roster[0].stabled[0].entry = 565; sv.roster[0].stabled[0].react = 2; sv.roster[0].stabled[0].autocast = 0x2;
+            sv.roster[0].stabled[1].entry = 681;   // never recorded: defensive + default autocast
+            sv.player = sv.roster[0];
+            const std::string path = "/tmp/w3d_offline_spells/pet_state.w3d";
+            removeSave(path.c_str());
+            auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox; std::string serr;
+            const bool ok = saveOffline(path.c_str(), sv, serr) && loadOffline(path.c_str(), back, serr);
+            removeSave(path.c_str());
+            CHECK(ok && back.roster[0].petReact == 0 && back.roster[0].petAutocast == 0x5 && back.roster[0].petStateEntry == 416,
+                  "pet stance/autocast survive the save (%s)", serr.c_str());
+            CHECK(ok && back.roster[0].stabled[0].react == 2 && back.roster[0].stabled[0].autocast == 0x2 &&
+                  back.roster[0].stabled[1].react == 1 && back.roster[0].stabled[1].autocast == 0xFF,
+                  "stabled pets' stance/autocast survive, unrecorded ones default");
+        }
         // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
         {
             removeSave("/tmp/w3d_offline_spells/pet1.w3d");
@@ -4017,6 +4036,7 @@ pets:
                 h.run(1000);
                 Entity* imp2 = w.petOf(*w.player());
                 CHECK(imp2 && imp2->entry == 416, "after a map change the Imp is back");
+                if (imp2) { imp2->petReact = 0; imp2->petAutocast = 0; }   // passive, Firebolt autocast off (remainders 14)
                 // the demon is kept over a logout (save 10)
                 std::string se;
                 CHECK(h.session.save(&se), "saved (%s)", se.c_str());
@@ -4026,8 +4046,23 @@ pets:
                 h2.run(1500);
                 Entity* imp3 = h2.session.world().petOf(*h2.session.world().player());
                 CHECK(imp3 && imp3->entry == 416 && h2.gs.petGuid() == imp3->guid, "logged in again: the Imp is out");
+                CHECK(imp3 && imp3->petReact == 0 && imp3->petAutocast == 0,
+                      "its stance and autocast came back with it (react %u autocast %u)",
+                      imp3 ? imp3->petReact : 9, imp3 ? imp3->petAutocast : 9);
+                const std::string impName = imp3 ? imp3->petDisplayName : std::string();
                 h2.gs.petDismiss(h2.now); h2.run(500);
                 CHECK(!h2.session.world().petOf(*h2.session.world().player()) && !h2.gs.petGuid(), "dismissed from the pet window");
+                {   // resummoned in the same session: same orders, same generated name
+                    World& w2 = h2.session.world(); Entity* p2 = w2.player();
+                    w2.changeMap(0, -8949.95f, -132.49f, 83.53f, 0, h2.now); h2.run(1000);   // back to Northshire, out of hostile ground
+                    p2 = w2.player();
+                    w2.learnSpell(688, false); p2->power = (int32_t)p2->maxPower; p2->hp = (int32_t)p2->maxHp; p2->dead = false;
+                    w2.castSpell(*p2, 688, p2->guid, nullptr, h2.now, false, 0);
+                    for (int i = 0; i < 60 && !w2.petOf(*p2); ++i) { p2->hp = (int32_t)p2->maxHp; h2.run(250); }   // (hostile ground: keep him standing)
+                    Entity* imp4 = w2.petOf(*p2);
+                    CHECK(imp4 && imp4->petReact == 0 && imp4->petAutocast == 0 && imp4->petDisplayName == impName,
+                          "dismissed and resummoned: stance/autocast/name kept (%s)", imp4 ? imp4->petDisplayName.c_str() : "-");
+                }
             }
         }
         // ---- a hunter: Tame Beast, the pet levels with the hunter, Dismiss / Call / Revive Pet, kept in the save
@@ -4079,6 +4114,7 @@ pets:
                     const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0);
                 for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
                     CHECK(rv == 0 && w.petOf(*p) && w.petOf(*p)->alive(), "Revive Pet (cast %u)", rv);
+                    if (Entity* pp = w.petOf(*p)) { pp->petReact = 2; pp->petAutocast = 0x2; }   // aggressive, second spell only
                     h.gs.petRename("Fang", h.now); h.run(300);
                     std::string se;
                     CHECK(h.session.save(&se), "saved");
@@ -4087,6 +4123,9 @@ pets:
                         h2.run(1500);
                         Entity* p2 = h2.session.world().petOf(*h2.session.world().player());
                         CHECK(p2 && p2->entry == entry && h2.session.world().playerProfile().petName == "Fang", "logged in: the pet is out, named %s", h2.session.world().playerProfile().petName.c_str());
+                        CHECK(p2 && p2->petReact == 2 && p2->petAutocast == 0x2,
+                              "the hunter pet's stance/autocast came back too (react %u autocast %u)",
+                              p2 ? p2->petReact : 9, p2 ? p2->petAutocast : 9);
                     }
                 }
             }
@@ -4824,6 +4863,36 @@ los:
             m->victim = p->guid; w.addThreat(*m, p->guid, 100);
             for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
             CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with no trail it paths round through the doorway (%.0f yd)", std::hypot(m->x - p->x, m->y - p->y));
+            // with a walking map (vMaNGOS mmaps): it walks the map's way, no footsteps and no grid search
+            {
+                int asked = 0, sights = 0;
+                auto los = w.losFn;
+                w.losFn = [&](float x1, float y1, float z1, float x2, float y2, float z2) { ++sights; return los(x1, y1, z1, x2, y2, z2); };
+                w.pathFn = [&](const float from[3], const float to[3], std::vector<std::array<float, 3>>& out, bool* complete) {
+                    ++asked;
+                    out.clear();
+                    float x = from[0], y = from[1];
+                    auto leg = [&](float tx, float ty) {   // points 2 yd apart, as the real one gives
+                        while (std::hypot(tx - x, ty - y) > 2.0f) { const float d = std::hypot(tx - x, ty - y); x += (tx - x) * 2.0f / d; y += (ty - y) * 2.0f / d; out.push_back({x, y, from[2]}); }
+                        x = tx; y = ty; out.push_back({x, y, from[2]});
+                    };
+                    out.push_back({x, y, from[2]});
+                    if ((from[0] - X0) * (to[0] - X0) < 0) { leg(from[0] > X0 ? X0 + 1.0f : X0 - 1.0f, Y0 + 10.0f); leg(from[0] > X0 ? X0 - 1.0f : X0 + 1.0f, Y0 + 10.0f); }
+                    leg(to[0], to[1]);
+                    *complete = true;
+                    return true;
+                };
+                w.setPosition(*m, X0 + 6.0f, Y0 - 6.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
+                w.setPosition(*p, X0 - 3.0f, Y0 - 6.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                w.trailsClearForTest();
+                m->victim = p->guid; w.addThreat(*m, p->guid, 100);
+                for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                CHECK(asked && std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with a walking map it takes the map's way (%.0f yd, %d searches)", std::hypot(m->x - p->x, m->y - p->y), asked);
+                const int before = asked;
+                h.run(3000);
+                CHECK(asked - before <= 2, "standing still, it does not search again and again (%d)", asked - before);
+                w.pathFn = nullptr; w.losFn = los;
+            }
             // unreachable: the doorway shut - it gives up and goes home
             doorOpen = false;
             w.setPosition(*m, X0 + 6.0f, Y0 - 20.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
@@ -5935,6 +6004,43 @@ naxx:
         Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
         CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+        {   // remainders 11 (T3): standing in Naxxramas slime casts spell 28801 on you
+            // (LiquidType 21's SpellId): all attributes -90 %, 100 nature damage every 2 s,
+            // removed when you leave; on the surface (water-walking) it does not apply
+            float slimeLevel = p->z + 0.5f;
+            bool inSlime = true;
+            w.liquidInfo = [&](float x, float y, float, float* lv, uint8_t* fl) {
+                if (!inSlime || std::hypot(x - p->x, y - p->y) > 3.0f) return false;
+                *lv = slimeLevel; *fl = 3; return true;
+            };
+            p->hp = (int32_t)p->maxHp;
+            h.run(300);
+            CHECK(w.engineHasAuraForTest(*p, 28801), "Naxxramas slime applies spell 28801");
+            int32_t statPct = 0, tickDmg = 0;
+            uint32_t tickMs = 0;
+            if (const UnitSpellState* st = w.spellStateIf(*p))
+                for (int i = 0; i < st->auraCount; ++i)
+                    if (st->auras[i].spell == 28801)
+                        for (int k = 0; k < 3; ++k) {
+                            if (st->auras[i].type[k] == 137) statPct = st->auras[i].amount[k];
+                            if (st->auras[i].type[k] == 3) { tickDmg = st->auras[i].amount[k]; tickMs = st->auras[i].period[k]; }
+                        }
+            CHECK(statPct == -90 && tickDmg == 100 && tickMs == 2000,
+                  "slime is -90%% attributes and 100 nature every 2 s (%d%%, %d per %u ms)", statPct, tickDmg, tickMs);
+            const int32_t hpInSlime = p->hp;
+            h.run(2300);
+            CHECK(hpInSlime - p->hp >= 50 && hpInSlime - p->hp <= 100,
+                  "the slime tick lands (%d health in about 2 s)", hpInSlime - p->hp);
+            inSlime = false;
+            h.run(300);
+            CHECK(!w.engineHasAuraForTest(*p, 28801), "leaving the slime removes spell 28801");
+            inSlime = true;
+            slimeLevel = p->z;   // on the surface, not in it
+            h.run(300);
+            CHECK(!w.engineHasAuraForTest(*p, 28801), "standing on the slime surface does not apply spell 28801");
+            w.liquidInfo = nullptr;
+            p->hp = (int32_t)p->maxHp;
+        }
         auto& n = w.inst_.naxx;
         auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 533) return &sp; return nullptr; };
         auto bringBots = [&]() { int k = 0; for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { w.setPosition(*b, p->x + 2.0f + (float)(k++), p->y + 2.0f, p->z, 0); } };

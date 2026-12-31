@@ -11,6 +11,8 @@ updates/update-grass-r26-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Ki
 updates/update-plants-r27-vita.cmd  SMALL reconvert revision 26 -> 27: the right plants in every zone (map*u-plants.w3dp for each map + commonu-plants.w3dp, copy ALL next to common.w3dp; needs exactly revision 26 data)
 updates/update-water-r28-vita.cmd  SMALL reconvert revision 27 -> 28: the water's own colours over the day and its opacity (commonu-water.w3dp, copy it next to common.w3dp; needs exactly revision 27 data)
 updates/update-spells-r29-vita.cmd  SMALL reconvert revision 28 -> 29: the spell effects that were missing (commonu-spells.w3dp, copy it next to common.w3dp; needs exactly revision 28 data)
+make-dungeon-visibility.cmd
+                   optional: dungeons and raids skip what is hidden behind walls (drag the classic folder onto it)
 make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the classic folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city

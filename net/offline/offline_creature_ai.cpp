@@ -2112,9 +2112,18 @@ static bool pathStepOpen(const World& w, const Entity& e, float x, float y) {
 
 void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     const bool creature = e.objType == 3 && !e.bot && !e.self && !e.petOwner;
-    // where to: decided four times a second (line of sight costs: the terrain and the buildings in between)
     ChaseState& cs = chase_[e.guid];
-    if (nowMs >= cs.nextMs || cs.target != t.guid) {
+    const float bx = e.x, by = e.y;
+    bool walked = false;
+    if (pathFn && !e.flying) {   // with a walking map, as vMaNGOS chases: the path to where the target is; sight only matters in reach
+        if (cs.target != t.guid) { cs.target = t.guid; cs.nav = NavFollow(); cs.seenNextMs = 0; cs.nextMs = 0; }
+        const bool inReach = std::hypot(t.x - e.x, t.y - e.y) <= reach;
+        if (inReach && nowMs >= cs.seenNextMs) { cs.seenNextMs = nowMs + 250; cs.seen = lineOfSight(e, t); }
+        if (inReach && cs.seen) { moveToward(e, t.x, t.y, nowMs, reach); walked = true; }
+        else walked = navStep(e, t.x, t.y, t.z, cs.nav, nowMs, 0.05f);
+    }
+    // where to without one: decided four times a second (line of sight costs: the buildings in between)
+    if (!walked && (nowMs >= cs.nextMs || cs.target != t.guid)) {
         cs.nextMs = nowMs + 250;
         cs.target = t.guid;
         cs.direct = cs.seen = lineOfSight(e, t);
@@ -2146,9 +2155,10 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
             if (!found) cs.direct = true;   // (nothing better: straight on, the walls slide it)
         }
     }
-    if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
-    const float bx = e.x, by = e.y;
-    moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    if (!walked) {
+        if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
+        moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    }
     if (!creature) return;
     // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
     // whether its path reaches the victim; offline the proxy is a chase making no progress while
@@ -2174,6 +2184,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
     WalkState& w = walk_[e.guid];
     if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
+    if (pathFn && !e.flying && std::hypot(tx - e.x, ty - e.y) > stopAt && navStep(e, tx, ty, tz, w.nav, nowMs, stopAt)) return;
     const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
     if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
     if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathBudgetOk(nowMs)) {
@@ -2186,6 +2197,35 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
                         w.at + 1 < w.path.size() ? w.path[w.at + 1].second : ty)) ++w.at;
     if (w.at < w.path.size()) moveToward(e, w.path[w.at].first, w.path[w.at].second, nowMs, 0.5f);
     else moveToward(e, tx, ty, nowMs, stopAt);   // (no way found: straight on, the walls slide it)
+}
+
+bool World::navStep(Entity& e, float tx, float ty, float tz, NavFollow& nf, uint32_t nowMs, float stopAt) {
+    if (nowMs < nf.noMapMs) return false;
+    const bool moved = std::hypot(tx - nf.tx, ty - nf.ty) > 1.0f;
+    // the path is walked and ends short of the target (the way is shut, or the smoothing stopped early): search from here
+    const auto shortOf = [&] { return std::hypot(nf.path.back()[0] - tx, nf.path.back()[1] - ty) > 1.5f; };
+    if ((nf.path.empty() || moved || (nf.at >= nf.path.size() && shortOf())) && nowMs >= nf.nextMs && navSearches_ < 8) {
+        const SimCost::Timer timed(cost, SimCost::Paths);
+        ++navSearches_;
+        const float from[3] = {e.x, e.y, e.z}, to[3] = {tx, ty, tz};
+        if (!pathFn(from, to, nf.path, &nf.complete)) {
+            nf.path.clear();
+            nf.noMapMs = nowMs + 1000;
+            return false;
+        }
+        // (ChaseMovementGenerator's check timer; a search that leads nowhere is not repeated for a second)
+        const bool nowhere = nf.path.size() < 2 || std::hypot(nf.path.back()[0] - e.x, nf.path.back()[1] - e.y) < 1.0f;
+        nf.nextMs = nowMs + (nowhere ? 1000 : 100);
+        nf.tx = tx; nf.ty = ty;
+        nf.at = 1;   // (the first point is where it stands)
+    }
+    if (nf.path.empty()) return false;   // (no search this step: move as without a map)
+    const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
+    while (nf.at < nf.path.size() && std::hypot(nf.path[nf.at][0] - e.x, nf.path[nf.at][1] - e.y) < std::max(0.6f, step)) ++nf.at;
+    if (nf.at < nf.path.size()) moveToward(e, nf.path[nf.at][0], nf.path[nf.at][1], nowMs, 0.05f);
+    else if (nf.complete && !shortOf()) moveToward(e, tx, ty, nowMs, stopAt);
+    else { e.moving = false; e.netMoveSpeed = 0; }   // (the way ends here: as far as it can get)
+    return true;
 }
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
@@ -2205,6 +2245,7 @@ std::vector<std::pair<float, float>> World::timedFindPath(float sx, float sy, fl
 }
 
 std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
+    const SimCost::Timer timed(cost, SimCost::Paths);
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
@@ -2248,9 +2289,9 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
                 const int nx = x + dx, ny = y + dy;
                 if (nx < 0 || ny < 0 || nx >= kN || ny >= kN || closed[(size_t)idx(nx, ny)]) continue;
                 const auto there = pos(nx, ny);
-                if (!pass(here.first, here.second, there.first, there.second)) continue;
+                // (the walls are asked only when this step would be a shorter way there: that test is the dear part)
                 const float ng = g[(size_t)c] + ((dx && dy) ? 1.414f : 1.0f);
-                if (ng < g[(size_t)idx(nx, ny)]) {
+                if (ng < g[(size_t)idx(nx, ny)] && pass(here.first, here.second, there.first, there.second)) {
                     g[(size_t)idx(nx, ny)] = ng;
                     from[(size_t)idx(nx, ny)] = c;
                     open.push_back({ng + h(nx, ny), idx(nx, ny)});
@@ -2819,6 +2860,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- the tick
 void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
+    const SimCost::Timer timed(cost, SimCost::Creatures);
     Brain& b = brain(e, nowMs);
     if (!e.used) return;
     if (e.entry == 620 && !chickenResetAt_.empty()) tickChicken(e, nowMs);
@@ -3100,6 +3142,16 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!e.victim && !b.inCombat) {
         const bool passive = e.reactState != 2 || (ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3));
+        // vMaNGOS looks (MoveInLineOfSight) about once a second (Visibility.AIRelocationNotifyDelay), not every world step: one
+        // that did not see whoever it looked for waits that long before it asks for a line of sight again
+        const bool waiting = nowMs < b.nextLookMs;
+        bool unseen = false;
+        auto sees = [&](Entity& p) {
+            if (waiting) return false;
+            if (lineOfSight(e, p)) return true;
+            unseen = true;
+            return false;
+        };
         auto consider = [&](Entity* p) {
             if (!p || !p->alive() || e.victim) return;
             if (stealthHidden(e, *p, nowMs)) return;   // (CallAIMoveLOS: unseen, at most an alert)
@@ -3107,7 +3159,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // OOC line of sight events (any / hostile / not hostile within their range)
             for (Brain::Holder& h : b.events) {
                 // parity audit N8: OOC LOS is 3D (plus bounding radii) and needs line of sight - it fired through walls/floors
-                if (h.ev->type != EV_OOC_LOS || dist3e(e, *p) > (float)h.ev->p[1] + e.boundingRadius + p->boundingRadius || !lineOfSight(e, *p)) continue;
+                if (h.ev->type != EV_OOC_LOS || dist3e(e, *p) > (float)h.ev->p[1] + e.boundingRadius + p->boundingRadius || !sees(*p)) continue;
                 const bool hostile = hostileTowards(e, *p);
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
@@ -3122,11 +3174,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             if (e.entry == 15509 && !hasAuraOfType(*p, 66)) range = std::max(range, 80.0f);
             if ((e.entry == 15511 || e.entry == 15543 || e.entry == 15544) && p == player_ && !hasAuraOfType(*p, 66))
                 range = std::max(range, 60.0f);
-            if (d <= range && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
+            if (d <= range && sees(*p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
         if (!e.used) return;
+        if (unseen && !e.victim) b.nextLookMs = nowMs + 1000;
         // parity pass, GuardAI::MoveInLineOfSight: a guard takes on what attacks its friends (the party, townsfolk) within 30 yd
         if (!e.victim && g_realm.guardsHelp && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)
             for (Entity& o : pool_) {

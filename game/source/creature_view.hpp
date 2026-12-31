@@ -71,6 +71,8 @@ struct CreatureSeen {
     bool feign = false;          // #327: feigning death (UNIT_FLAG 0x20000000, or the Feign Death aura): falls and lies
     bool ghost = false;          // 6.62: a ghost player / a spirit healer: translucent and blue
     float farFade = 1.0f;        // stage 6.12: < 1 at the far edge of the distance units are drawn to (main.cpp)
+    bool leaving = false;        // set by CreatureView: no longer listed, fading out where it was (fadeOut)
+    bool vanishAtOnce = false;   // never faded out: our own character (first person takes it out of the list)
     // Worn items (stage 5.19): ItemDisplayInfo id and inventory type per W3dEquipSlot (0 = empty / not known yet).
     // Players: PLAYER_VISIBLE_ITEM + the item query (hidden helmet / cloak left out); creatures: the three
     // UNIT_VIRTUAL_ITEM slots (main hand, off hand, ranged).
@@ -188,6 +190,10 @@ public:
     // Listed, in the pack, but its body is not there (yet): nothing stands in for it.
     bool loading(uint64_t guid) const;
     bool fadeIn = true;          // stage 6.12: a unit appears over kFadeMs (the "Fade in" setting)
+    // A drawn unit that leaves the list (despawned, out of the server's sight, past the crowd limit) fades out where it was over
+    // kFadeOutMs, and fades back from there if it returns meanwhile.
+    bool fadeOut = false;
+    static constexpr uint32_t kFadeOutMs = 400;
     // Bind-pose bounds of the model a unit is drawn with, already multiplied by the display scale (not the object scale).
     bool bounds(uint64_t guid, float bmin[3], float bmax[3]) const;
     void clear();
@@ -228,6 +234,8 @@ private:
         uint32_t shownMs = 0;    // stage 6.12: first drawn (with this display) - the fade-in starts there; 0 = not yet
         uint32_t frame = 0;
         uint32_t lastSeenMs = 0;   // #325: last frame the caller listed this unit (the display grace)
+        CreatureSeen listed;           // as last listed, for fading out
+        float shownFade = 0;           // the opacity it was last drawn at (0: not drawn last frame)
         bool drawn = false;
         UnitAnimator anim, mountAnim;
         AnimChoice last;                     // 6.44c: what it played last frame (describeUnit)

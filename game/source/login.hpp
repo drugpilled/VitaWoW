@@ -139,6 +139,7 @@ private:
     bool offline_ = false;         // the Offline local session is active
     w3n::offline::OfflineSession offlineSession_;
     w3n::offline::WorldData offlineData_;
+    std::string offlineDataKey_;   // what offlineData_ was read from (empty: nothing to reuse)
     w3n::offline::NeuralPolicy offlinePolicy_;
     bool offlinePolicyLoaded_ = false;
     // Offline M8 measurements: time spent in OfflineSession::update, reported to the perf log once a second.

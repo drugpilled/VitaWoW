@@ -403,6 +403,30 @@ int main(int argc, char** argv) {
               index.find(W3D_ENTRY_MODEL, 77) && index.find(W3D_ENTRY_TEXTURE, 78) && index.find(W3D_ENTRY_WATER_LIGHT, 0));
         clearOverlays(dir);
     }
+    {   // The walking map step (29 -> 30): one map file, no common half, only its own entries.
+        W3dPackInfo nav = stamped(W3D_UPDATE_NAV, W3D_UPDATE_NAV_FROM_REVISION, W3D_UPDATE_NAV_TO_REVISION);
+        const std::string opened = dir + "/map0.w3dp";
+        const uint32_t tile = w3d_tile_id(32, 32);
+        PackIndex index;
+        clearOverlays(dir);
+        std::remove((dir + "/map0u-nav.w3dp").c_str());
+        writeSet(dir, W3D_UPDATE_NAV_FROM_REVISION, false);
+        writePack(dir + "/map0u-nav.w3dp", nav, {{W3D_ENTRY_NAV, tile, "walk"}});
+        check("walking map opens", index.open(opened.c_str(), err, sizeof err));
+        check("walking map applies and credits its revision",
+              index.dataRevision == W3D_UPDATE_NAV_TO_REVISION && index.find(W3D_ENTRY_NAV, tile) && index.warnings.empty());
+        writePack(dir + "/map0u-nav.w3dp", nav, {{W3D_ENTRY_NAV, tile, "walk"}, {W3D_ENTRY_TERRAIN, tile, "ground"}});
+        check("walking map with terrain opens", index.open(opened.c_str(), err, sizeof err));
+        check("walking map may not replace terrain",
+              index.dataRevision == W3D_UPDATE_NAV_FROM_REVISION && !index.find(W3D_ENTRY_NAV, tile) &&
+              index.warnings.find("map0u-nav") != std::string::npos);
+        nav.mapId = 1;
+        writePack(dir + "/map0u-nav.w3dp", nav, {{W3D_ENTRY_NAV, tile, "walk"}});
+        check("another map's walking map opens", index.open(opened.c_str(), err, sizeof err));
+        check("another map's walking map is ignored",
+              index.dataRevision == W3D_UPDATE_NAV_FROM_REVISION && !index.find(W3D_ENTRY_NAV, tile));
+        std::remove((dir + "/map0u-nav.w3dp").c_str());
+    }
     {   // The old over-claiming creature file (from 23, stamped current) is refused by name on
         // every base: it must not suppress the notice on revision-25 data either.
         for (uint32_t base : {W3D_UPDATE_CREATURES_FROM_REVISION, W3D_UPDATE_GRASS_FROM_REVISION}) {

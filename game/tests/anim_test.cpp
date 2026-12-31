@@ -21,7 +21,8 @@ void streamerReleaseItem(ItemDisplay*) {}
 Model* streamerAcquireItemModel(uint32_t) { return nullptr; }
 void streamerReleaseItemModel(Model*) {}
 void streamerReleaseDisplay(CreatureDisplay*) {}
-bool CreatureDisplay::ready() const { return false; }
+static bool g_testReady = false;   // (fadingOut: a body that is there)
+bool CreatureDisplay::ready() const { return g_testReady; }
 bool CreatureDisplay::broken() const { return false; }
 // nor the performance log (creature_view.cpp notes odd animation picks in it)
 namespace perf { void event(const char*, ...) {} }
@@ -1550,8 +1551,46 @@ static void bodyLoading() {
     CHECK(!view.loading(79), "an unknown unit is not loading");
 }
 
+// A drawn unit that leaves the list fades out where it was; one that returns meanwhile fades back from there; our own never.
+static void fadingOut() {
+    std::vector<uint8_t> blob = makeModel({0, 4, 5});
+    CreatureModel m;
+    m.blob = blob.data();
+    m.h = (const W3dCreatureHeader*)blob.data();
+    CreatureDisplay d;
+    d.model = &m;
+    d.d.scale = 1.0f;
+    g_testDisplay = &d;
+    g_testReady = true;
+    CreatureView view;
+    view.fadeOut = true;
+    std::vector<CreatureInstance> out;
+    CreatureSeen c;
+    c.guid = 90; c.displayId = 7;
+    for (uint32_t t = 1000; t <= 2000; t += 50) view.update({c}, t, out);
+    CHECK(out.size() == 1 && out[0].fade == 1.0f, "listed: solid");
+    view.update({}, 2100, out);
+    CHECK(out.size() == 1 && out[0].fade < 0.8f && out[0].fade > 0.6f, "a quarter gone: %.2f", out.empty() ? -1.0f : out[0].fade);
+    view.update({}, 2300, out);
+    CHECK(out.size() == 1 && out[0].fade < 0.3f, "three quarters gone");
+    view.update({c}, 2300, out);
+    CHECK(out.size() == 1 && out[0].fade < 0.4f, "back: fades in from where it was (%.2f)", out.empty() ? -1.0f : out[0].fade);
+    for (uint32_t t = 2350; t <= 3000; t += 50) view.update({c}, t, out);
+    view.update({}, 3500, out);
+    CHECK(out.empty(), "past the fade: gone");
+    view.update({c}, 3600, out);
+    for (uint32_t t = 3650; t <= 4500; t += 50) view.update({c}, t, out);
+    c.vanishAtOnce = true;
+    view.update({c}, 4550, out);
+    view.update({}, 4600, out);
+    CHECK(out.empty(), "our own character is never faded out");
+    g_testReady = false;
+    g_testDisplay = nullptr;
+}
+
 int main(int argc, char** argv) {
     bodyLoading();
+    fadingOut();
     displayGrace();
     stealthFeignLayer();
     gameObjects();

@@ -31,20 +31,29 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    broadcast texts, so they live in the engine (kCthunWhispers); offline only the player hears at most three, the first 90 s in,
    then 30-60 s apart, none once in C'Thun's chamber or after the pull / his death; shown as purple text in a slimy font (Nosifer,
    tools/gen_whisper_font.py) in the middle of the screen, not in the chat. Test: ONLY_DUNGEONS.
-7. "Call of Water" (2986): nothing completes it.
+7. "Call of Water" (2986) DONE 2026-12-31: it was not in the pack at all - vMaNGOS has no ender relation for it, so the
+   exporter dropped it. It is Narm Skychaser's breadcrumb to Islen Waterseer's 1530, and its siblings 1528 / 1529 / 2985
+   all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
+   (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
 10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
-11. Naxxramas slime damage (spell 28801 not in the pack); breath threshold is a fixed 2.0 yd.
+11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
+    the slime applies it, removed on leaving.)
 12. Objects: no chair sit action; used-object state is lost on save.
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
-14. Pets: autocast and react do not persist across relog; Ritual of Doom and Infernal break-free timers missing; charmed
-    creatures do not fully follow pet AI.
+14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
+    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
+    item 18.)
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
 16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
-17. Positive and passive auras are still exempt from diminishing returns.
-18. Spells missing from the pack behind features: Gordok ogre-suit spells 22814 / 22816, Skeram's auras 26525 / 26526.
+17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
+18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
+    Skeram's auras 2313 / 26525 / 26526 are in the pack (tools/offline_data/add_spells.py). Skeram's turned companion
+    now really gets its cast-speed / resistance / run-speed, healing-done and root / snare / stun immunity auras
+    (they silently failed to cast before); Knot Thimblejack teaches the suit recipe through the learn spells.
+    Tests: ONLY_AUDIT (remainders-20 Skeram block, remainders-52 Knot block).
 
 Everything below is the supporting detail and the bookkeeping behind that list. Sections 1, 4 and 5 are notes, not gaps.
 
@@ -140,7 +149,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 7. 5943 "Gizelton Caravan" (the Rigger Gizelton quest, needs item 3 above).
 8. (done 2026-12-31) 8519 "A Pawn on the Eternal Board" is in the pack and runs; 9422 "Scouring the Desert" is Silithus outdoor
    PvP (accepted, multiplayer-only).
-9. 2986 "Call of Water" (Narm Skychaser has it, no ender relation: completed by an event no script here provides).
+9. (done 2026-12-31) 2986 "Call of Water" is in the pack: Narm Skychaser gives it and Islen Waterseer ends it, like its
+   siblings 1528 / 1529 / 2985 - vMaNGOS simply has no ender relation row for it (no event completes it), so the exporter
+   supplies one (QUEST_ENDER_FIXES) and add_call_of_water.py patched the shipped pack.
 10. The Scourge Invasion (owner's decision, 2026-12-30: open work, not an accepted gap): implement it as a level 60 event.
     The six low-level "Investigate the Scourge of ..." quests (9260-9265, levels 6-10) are cut and never offered; the rest of
     the event (zone -368) shows up for level 60 characters only. It is code in vMaNGOS, not data: the hardcoded event
@@ -161,8 +172,10 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     parent field is 0).
 13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
     against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
-14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell;
-    Naxxramas slime (spell 28801 is absent from the pack, and no LiquidType spell is carried).
+14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell.
+    Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the
+    player and companions (LiquidType 21's SpellId, the only liquid entry that has one; the converted liquid data
+    keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
@@ -171,10 +184,14 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
-18. Pets (P1-P4): react / autocast persistence across dismiss and relog; default autocast states per demon spell; Ritual of
-    Doom / Infernal enslavement break-free timers (script not available); a saved pet's generated name is not kept across a
-    dismiss and resummon in one session; Eyes of the Beast control depth; charmed-creature PetAI parity beyond follow, disable,
-    target picks and bar orders.
+18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI parity
+    beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
+    relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
+    (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
+    resummon in one session. Not a gap: Ritual of Doom / Infernal enslavement break-free timers - verified in the
+    2021-06-14 dump, the Infernal's (89) `script_name` is empty and the Doomguard's (11859) is plain `EventAI`, with no
+    break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
+    this database, enslavement ends with the Enslave Demon aura as here.
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
     to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
     behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
@@ -200,13 +217,12 @@ The 2026-12-27 bundle rebuild (`e27ce1f`) landed most of what the older notes ca
 pack now carries QGRT, TGRT, ATRG, RSVN, PNGN, PETL (21,739 bytes), BTSN, CSTF and the rest; maps 449 and 450 (hasMap is
 true; 30, 489, 529 are not, as accepted); quests 2969, 7622, 7632 and the Deeprun Tram quests; the Sun spells and
 templates 24065, 25039, 25681, 12038, 9435, 18951, 19502, 25228, 15112, 7785, 16236 (eye stalk), 14337 and the object
-templates 179512, 178404, 177749, 180647. Still absent from the pack (checked):
+templates 179512, 178404, 177749, 180647. Spells 2313, 22814, 22816, 26525 and 26526 were added to the pack
+2026-12-31 with tools/offline_data/add_spells.py (item 18 above), and spell 28801 with the same tool (item 11 above).
+Still absent from the pack (checked):
 
 | Item | Used by |
 |---|---|
-| spells 22814, 22816 (Gordok ogre-suit learn spells) | Knot Thimblejack's suit recipe (taught directly meanwhile) |
-| spell 28801 (Naxxramas slime) | environmental damage |
-| spells 26525, 26526 (Skeram's heal-mod and immunity auras) | Skeram's True Fulfillment |
 | spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
 | `INHB` (creature inhabit type) | capability-aware movement (item 20) |

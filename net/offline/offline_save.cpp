@@ -7,8 +7,6 @@
 #include "../coords.hpp"
 
 #include <algorithm>
-#include <condition_variable>
-#include <mutex>
 #include <pthread.h>
 #if defined(__vita__)
 #include <3ds.h>
@@ -542,6 +540,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     // only the entries the version-2 log section wrote)
     for (const auto& log : d.rosterQuests)
         for (size_t i = 0; i < log.size() && i < 64; ++i) payload.u8(log[i].slot);
+    // Version 46: pet stance / autocast, current pet (with the entry they belong to) and
+    // both stable slots (remainders 14; autocast 0xFF = never recorded, defaults on summon)
+    for (const auto& pr : d.roster) {
+        payload.u8(pr.petReact); payload.u8(pr.petAutocast); payload.u32(pr.petStateEntry);
+        for (const auto& st : pr.stabled) { payload.u8(st.react); payload.u8(st.autocast); }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -620,15 +624,24 @@ bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string
 }
 
 // The autosave's writer: one thread, the newest save wins (an older one still waiting is replaced).
+// pthread objects set up outright, never std::mutex / std::condition_variable: on the Vita libstdc++ takes the program for
+// single-threaded, so std::mutex is never locked and a condition_variable wait crashes. That is what the background writer
+// stood on when it broke the heap at the first autosave (b624-b654); c.f. LightLock in ctru_common.cpp.
 struct AsyncSave {
-    std::mutex m;
-    std::condition_variable cv;
+    pthread_mutex_t m;
+    pthread_cond_t cv;
     std::string path;
     Bytes bytes;
     bool pending = false, busy = false, started = false, failed = false;
     std::string error;
+    AsyncSave() { pthread_mutex_init(&m, nullptr); pthread_cond_init(&cv, nullptr); }
 };
 AsyncSave& asyncSave() { static AsyncSave* a = new AsyncSave; return *a; }   // (never destroyed: the thread may outlive the statics)
+struct AsyncLock {
+    pthread_mutex_t& m;
+    explicit AsyncLock(pthread_mutex_t& mm) : m(mm) { pthread_mutex_lock(&m); }
+    ~AsyncLock() { pthread_mutex_unlock(&m); }
+};
 
 void* asyncSaveThread(void*) {
     AsyncSave& a = asyncSave();
@@ -636,8 +649,8 @@ void* asyncSaveThread(void*) {
         std::string path, err;
         Bytes bytes;
         {
-            std::unique_lock<std::mutex> g(a.m);
-            a.cv.wait(g, [&] { return a.pending; });
+            AsyncLock g(a.m);
+            while (!a.pending) pthread_cond_wait(&a.cv, &a.m);
             path = a.path;
             bytes.swap(a.bytes);
             a.pending = false;
@@ -645,11 +658,11 @@ void* asyncSaveThread(void*) {
         }
         const bool ok = writeSaveFile(path, bytes, err);
         {
-            std::lock_guard<std::mutex> g(a.m);
+            AsyncLock g(a.m);
             a.busy = false;
             if (!ok) { a.failed = true; a.error = err; }
         }
-        a.cv.notify_all();
+        pthread_cond_broadcast(&a.cv);
     }
     return nullptr;
 }
@@ -657,8 +670,8 @@ void* asyncSaveThread(void*) {
 
 void saveOfflineFlush() {
     AsyncSave& a = asyncSave();
-    std::unique_lock<std::mutex> g(a.m);
-    a.cv.wait(g, [&] { return !a.pending && !a.busy; });
+    AsyncLock g(a.m);
+    while (a.pending || a.busy) pthread_cond_wait(&a.cv, &a.m);
 }
 
 bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
@@ -671,18 +684,11 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
 
 bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& err) {
     if (!validSaveCoords(d)) { err = "refusing to save an invalid position"; return false; }
-#if defined(__vita__)
-    // The Vita: written on the calling thread, as before b624. With the background writer the heap broke at the first autosave
-    // (perf_events: HEAP CORRUPT in the frame after the save was queued; dumps: malloc bin with bk = 0xFFFFFFFF), with a bare
-    // pthread (b649) and with threadCreate (b654) alike. A 50-200 ms hitch every 20 s beats a crash 20 s in. The thread stays for
-    // the PC build and the tests.
-    return saveOffline(path, d, err);
-#endif
     AsyncSave& a = asyncSave();
     Writer file;
     if (!buildSaveFileChecked(d, file, err)) return false;
     {
-        std::unique_lock<std::mutex> g(a.m);
+        AsyncLock g(a.m);
         const bool hadFailed = a.failed;
         if (hadFailed) { err = a.error; a.failed = false; }
         a.path = path;
@@ -708,8 +714,7 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
                 std::string path2 = a.path;
                 Bytes b2;
                 b2.swap(a.bytes);
-                a.pending = false;
-                g.unlock();
+                a.pending = false;   // (no writer thread: nothing else touches this state)
                 std::string werr;
                 const bool ok = writeSaveFile(path2, b2, werr);
                 if (!ok) err = werr;
@@ -717,9 +722,9 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
             }
             a.started = true;
         }
-        if (hadFailed) { a.cv.notify_all(); return false; }   // (the one before failed: said once; this one is queued all the same)
+        if (hadFailed) { pthread_cond_broadcast(&a.cv); return false; }   // (the one before failed: said once; this one is queued all the same)
     }
-    a.cv.notify_all();
+    pthread_cond_broadcast(&a.cv);
     err.clear();
     return true;
 }
@@ -1375,6 +1380,23 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
     if (ver >= 45)   // parity audit Q4: sparse quest-log slots (older saves: none, log order is the slot order)
         for (auto& log : d.rosterQuests)
             for (auto& q : log) q.slot = p.u8();
+    if (ver >= 46) {   // remainders 14: pet stance / autocast (older saves: defensive + default autocast)
+        for (auto& pr : d.roster) {
+            pr.petReact = p.u8(); pr.petAutocast = p.u8(); pr.petStateEntry = p.u32();
+            if (pr.petReact > 2) pr.petReact = 1;
+            if (pr.petAutocast != 0xFF) pr.petAutocast &= 0xF;
+            for (auto& st : pr.stabled) {
+                st.react = p.u8(); st.autocast = p.u8();
+                if (st.react > 2) st.react = 1;
+                if (st.autocast != 0xFF) st.autocast &= 0xF;
+            }
+        }
+        if (d.active < 4) {
+            const CharacterProfile& pr = d.roster[d.active];
+            d.player.petReact = pr.petReact; d.player.petAutocast = pr.petAutocast; d.player.petStateEntry = pr.petStateEntry;
+            d.player.stabled = pr.stabled;
+        }
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs
         auto carry = [](CharacterProfile& b) { if (b.used) { b.equipInit = true; b.autoGear = g_legacyCompanionAutoGear; } };

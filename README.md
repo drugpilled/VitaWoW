@@ -158,7 +158,8 @@ the changelog and release notes say which kind it is:
   Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once. Copy that file **next to your
   packs** — into `ux0:data/wowvita/classic/`, or the `wowvita` root if your packs are loose there. That is the
   whole update: no full reconvert, and deleting that file undoes it. The script says if your data is too old
-  for the small update.
+  for the small update. The walking-map update (`updates/update-nav-r30-vita.cmd`) is the exception: drag your
+  **converted** `classic` folder onto it instead, and copy every `map*u-nav.w3dp` it makes.
 - **Full reconvert:** everything changed. The game shows "Your converted game data is outdated. Please
   reconvert with the latest converter." Download the latest Windows converter and run **Whole game** again. Copy the *contents* of the updated output folder into your existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs — partial updates must go beside the packs they update, or they are ignored), replacing converted files while preserving your saves and settings. Delete any `commonu*.w3dp`/`map*u*.w3dp` update-overlay files left from small updates: after a full reconvert they are stale. A small update applies only on exactly the data revision it was made for and credits only the next one, so data several revisions behind still gets the reconvert notice; the grass update is two files and both must be copied. Do not copy the output folder *into* `classic/` (that makes `classic/classic/`, which is never read). Regenerate optional horizon meshes and city visibility lists if you use them.
 
@@ -245,6 +246,9 @@ WoWVita can use it, but **never requires it**:
   runs on three cores exactly as before. The settings page says so, and nothing else changes.
 - `.dbg drawthread off` in chat makes the game wait for every draw again (to compare, or to rule the drawing thread out
   when something looks wrong); `.dbg drawthread on` or a restart undoes it. (Off on the Vita for now: it crashed at the start.)
+- `.dbg drawdirect off` in chat hands every draw to the GL library again instead of straight to the graphics chip (to
+  compare, or when something looks wrong; it stays off until `.dbg drawdirect on`). After a crash in the first seconds of
+  drawing that way the game switches it off by itself.
 - `.dbg cpu` in chat and the `cpu:` lines in `perf_events.txt` show whether the fourth core is available,
   enabled, and actually in use.
 

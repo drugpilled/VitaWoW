@@ -1,8 +1,9 @@
 // gxm_replay.cpp - see gxm_replay.hpp. Every argument is one machine word here (pointers, enums, counts: the calls pass them alike);
 // only the viewport has floats.
 #include "gxm_replay.hpp"
+#include "gxm_direct.hpp"
 
-#if defined(__vita__) || defined(W3D_GXM_TEST)
+#if defined(__vita__) || defined(W3D_GXM_TEST) || defined(W3D_GXM_MOCK)
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -74,6 +75,12 @@ inline int slotOf(int op, const Word* a) { return op * 16 + (indexed(op) ? (int)
 #define NAME(f) __wrap_sceGxm##f
 #define REAL(f) __real_sceGxm##f
 #define NOTE(op, ...) do { if (__builtin_expect(g_on, 0)) put(op, {__VA_ARGS__}); } while (0)
+// what the chip has been told, for the draws that go to it without the GL library (gxm_direct.hpp)
+#if W3D_DIRECT
+#define LIVE(...) do { gxmdirect::Live& l = gxmdirect::live; __VA_ARGS__; } while (0)
+#else
+#define LIVE(...) do {} while (0)
+#endif
 #define CALL1(f, op) extern "C" Word REAL(f)(Word, Word); \
     extern "C" Word NAME(f)(Word c, Word a) { NOTE(op, a); return REAL(f)(c, a); }
 #define CALL2(f, op) extern "C" Word REAL(f)(Word, Word, Word); \
@@ -92,22 +99,25 @@ CALL1(SetFrontStencilRef, kRefF)
 CALL1(SetBackStencilRef, kRefB)
 CALL1(SetFrontFragmentProgramEnable, kFragF)
 CALL1(SetBackFragmentProgramEnable, kFragB)
-CALL1(SetVertexDefaultUniformBuffer, kUniV)
-CALL1(SetFragmentDefaultUniformBuffer, kUniF)
 CALL2(SetVertexUniformBuffer, kUniBufV)
 CALL2(SetFragmentUniformBuffer, kUniBufF)
-CALL2(SetVertexStream, kStream)
 CALL1(DrawPrecomputed, kDrawPre)
 
 extern "C" {
+Word REAL(SetVertexDefaultUniformBuffer)(Word, Word);
+Word NAME(SetVertexDefaultUniformBuffer)(Word c, Word a) { NOTE(kUniV, a); LIVE(l.uniV = a); return REAL(SetVertexDefaultUniformBuffer)(c, a); }
+Word REAL(SetFragmentDefaultUniformBuffer)(Word, Word);
+Word NAME(SetFragmentDefaultUniformBuffer)(Word c, Word a) { NOTE(kUniF, a); LIVE(l.uniF = a); return REAL(SetFragmentDefaultUniformBuffer)(c, a); }
+Word REAL(SetVertexStream)(Word, Word, Word);
+Word NAME(SetVertexStream)(Word c, Word i, Word a) { NOTE(kStream, i, a); LIVE(l.stream[i & 15] = a; l.streams |= 1u << (i & 15)); return REAL(SetVertexStream)(c, i, a); }
 Word REAL(SetVertexProgram)(Word, Word);
-Word NAME(SetVertexProgram)(Word c, Word p) { if (__builtin_expect(g_on, 0)) { g_vprog = p; put(kVProg, {p}); } return REAL(SetVertexProgram)(c, p); }
+Word NAME(SetVertexProgram)(Word c, Word p) { if (__builtin_expect(g_on, 0)) { g_vprog = p; put(kVProg, {p}); } LIVE(l.vprog = p); return REAL(SetVertexProgram)(c, p); }
 Word REAL(SetFragmentProgram)(Word, Word);
-Word NAME(SetFragmentProgram)(Word c, Word p) { if (__builtin_expect(g_on, 0)) { g_fprog = p; put(kFProg, {p}); } return REAL(SetFragmentProgram)(c, p); }
+Word NAME(SetFragmentProgram)(Word c, Word p) { if (__builtin_expect(g_on, 0)) { g_fprog = p; put(kFProg, {p}); } LIVE(l.fprog = p); return REAL(SetFragmentProgram)(c, p); }
 Word REAL(SetVertexTexture)(Word, Word, Word);
 Word NAME(SetVertexTexture)(Word c, Word i, Word t) { if (__builtin_expect(g_on, 0)) put(kTexV, &i, 1, (const void*)t, kTexW); return REAL(SetVertexTexture)(c, i, t); }
 Word REAL(SetFragmentTexture)(Word, Word, Word);
-Word NAME(SetFragmentTexture)(Word c, Word i, Word t) { if (__builtin_expect(g_on, 0)) put(kTexF, &i, 1, (const void*)t, kTexW); return REAL(SetFragmentTexture)(c, i, t); }
+Word NAME(SetFragmentTexture)(Word c, Word i, Word t) { if (__builtin_expect(g_on, 0)) put(kTexF, &i, 1, (const void*)t, kTexW); LIVE(l.tex[i & 15] = t; l.texs |= 1u << (i & 15)); return REAL(SetFragmentTexture)(c, i, t); }
 Word REAL(SetRegionClip)(Word, Word, Word, Word, Word, Word);
 Word NAME(SetRegionClip)(Word c, Word m, Word x0, Word y0, Word x1, Word y1) { NOTE(kClip, m, x0, y0, x1, y1); return REAL(SetRegionClip)(c, m, x0, y0, x1, y1); }
 Word REAL(SetFrontStencilFunc)(Word, Word, Word, Word, Word, Word, Word);
@@ -120,11 +130,14 @@ Word NAME(SetViewport)(Word c, float a, float b, float d, float e, float f, floa
     return REAL(SetViewport)(c, a, b, d, e, f, g);
 }
 Word REAL(Draw)(Word, Word, Word, Word, Word);
-Word NAME(Draw)(Word c, Word prim, Word type, Word idx, Word n) { NOTE(kDraw, prim, type, idx, n); return REAL(Draw)(c, prim, type, idx, n); }
+Word NAME(Draw)(Word c, Word prim, Word type, Word idx, Word n) {
+    NOTE(kDraw, prim, type, idx, n);
+    LIVE(l.prim = prim; l.fmt = type; l.idx = idx; l.count = n; l.drawStreams = l.streams; l.drawTexs = l.texs; l.streams = l.texs = 0);
+    return REAL(Draw)(c, prim, type, idx, n); }
 Word REAL(ReserveVertexDefaultUniformBuffer)(Word, Word*);
-Word NAME(ReserveVertexDefaultUniformBuffer)(Word c, Word* p) { const Word r = REAL(ReserveVertexDefaultUniformBuffer)(c, p); NOTE(kReserveV, *p, g_vprog, 0); return r; }
+Word NAME(ReserveVertexDefaultUniformBuffer)(Word c, Word* p) { const Word r = REAL(ReserveVertexDefaultUniformBuffer)(c, p); NOTE(kReserveV, *p, g_vprog, 0); LIVE(l.uniV = *p); return r; }
 Word REAL(ReserveFragmentDefaultUniformBuffer)(Word, Word*);
-Word NAME(ReserveFragmentDefaultUniformBuffer)(Word c, Word* p) { const Word r = REAL(ReserveFragmentDefaultUniformBuffer)(c, p); NOTE(kReserveF, *p, g_fprog, 0); return r; }
+Word NAME(ReserveFragmentDefaultUniformBuffer)(Word c, Word* p) { const Word r = REAL(ReserveFragmentDefaultUniformBuffer)(c, p); NOTE(kReserveF, *p, g_fprog, 0); LIVE(l.uniF = *p); return r; }
 Word REAL(BeginScene)(Word, Word, Word, Word, Word, Word, Word, Word);
 Word NAME(BeginScene)(Word c, Word flags, Word rt, Word region, Word vs, Word fs, Word color, Word depth) {
     if (__builtin_expect(g_on, 0)) {
@@ -134,10 +147,11 @@ Word NAME(BeginScene)(Word c, Word flags, Word rt, Word region, Word vs, Word fs
         if (depth) memcpy(a + 7 + kColorW, (const void*)depth, kDepthBytes);
         put(kBegin, a, 7 + kColorW + kDepthW);
     }
+    LIVE(l.newScene(); l.ctx = c; l.scene = true);
     return REAL(BeginScene)(c, flags, rt, region, vs, fs, color, depth);
 }
 Word REAL(EndScene)(Word, Word, Word);
-Word NAME(EndScene)(Word c, Word a, Word b) { NOTE(kEnd, 0); return REAL(EndScene)(c, a, b); }
+Word NAME(EndScene)(Word c, Word a, Word b) { NOTE(kEnd, 0); LIVE(l.scene = false); return REAL(EndScene)(c, a, b); }
 }
 
 namespace {
@@ -314,6 +328,7 @@ void finish(size_t pictureBytes, Result* out) {
             measure(all, nAll, &out->issueMs, &out->frameMs);
             measure(need, nNeed, &out->neededIssueMs, &out->neededFrameMs);
             play(all, nAll);   // (what the GL library believes is set is set again)
+            LIVE(l.newScene());
             sceGxmFinish(g_ctx);
         }
         for (size_t at = g_second; blobs && at < g_used; at += 1 + (size_t)recOf(g_buf + at).n) {

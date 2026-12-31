@@ -1,6 +1,7 @@
 // spell_view.cpp — see spell_view.hpp.
 #include "spell_view.hpp"
 #include "creature_view.hpp"
+#include "perflog.hpp"
 #include "unit_state.hpp"
 
 #include <math.h>
@@ -12,12 +13,15 @@ bool SpellView::load() {
     if (table_.loaded()) return true;
     if (tried_) return false;
     tried_ = true;
+    const u64 t0 = svcGetSystemTick();
     const uint32_t size = streamerEntrySize(W3D_ENTRY_SPELLFX, 0);
     if (!size || size > 4u * 1024 * 1024) return false;
     std::vector<uint8_t> buf(size);
     if (!streamerReadEntry(W3D_ENTRY_SPELLFX, 0, buf.data(), size)) return false;
     if (!table_.load(buf.data(), size)) return false;
     dir_.setTable(&table_);
+    perf::event("spell effects: table of %lu KB read in %.0f ms", (unsigned long)(size / 1024),
+                (double)(svcGetSystemTick() - t0) * 1000.0 / SYSCLOCK_ARM11);
     return true;
 }
 

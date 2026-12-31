@@ -5,6 +5,7 @@
 // screen 320x240.
 #pragma once
 #include <stdint.h>
+#include <string.h>
 
 #include <string>
 #include <vector>
@@ -94,6 +95,33 @@ struct HudList {
     int textScaled(int x, int y, const std::string& s, uint32_t color, float k, bool shadow = true, ui::Font f = ui::Font::Small);
     static int fitTracker(std::string& text, int limit);
     static int widthScaled(const std::string& s, float k, ui::Font f = ui::Font::Small);
+
+    // A round shape is up to a hundred and thirty rows, the same ones in every frame (the minimap's rings, the portraits): the
+    // quads `build` adds are kept and copied while the key, the fade and the clipping are what they were. The key names
+    // everything the shape is made from.
+    struct ShapeKey {
+        float x = 0, y = 0, r = 0;
+        uint32_t color = 0;
+        uint16_t tex = 0, ix = 0, iy = 0, iw = 0, ih = 0;
+        uint16_t kind = 0;
+    };
+    template <class Build> void kept(const ShapeKey& key, Build build) {
+        struct Full { ShapeKey k; int fade, cx0, cy0, cx1, cy1; };
+        struct Entry { Full f; bool used; std::vector<HudQuad> quads; };
+        static_assert(sizeof(ShapeKey) == 28 && sizeof(Full) == 48, "compared as bytes: no gaps");
+        static Entry table[64];
+        const Full f = {key, fade, cx0, cy0, cx1, cy1};
+        uint32_t w[12], h = 0;
+        memcpy(w, &f, sizeof w);
+        for (uint32_t v : w) h = (h ^ v) * 16777619u;
+        Entry& e = table[(h ^ (h >> 15)) & 63];
+        if (e.used && !memcmp(&e.f, &f, sizeof f)) { q.insert(q.end(), e.quads.begin(), e.quads.end()); return; }
+        const size_t at = q.size();
+        build();
+        e.quads.assign(q.begin() + (std::ptrdiff_t)at, q.end());
+        e.f = f;
+        e.used = true;
+    }
 
     // low level: one quad, clipped and faded
     void quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode);

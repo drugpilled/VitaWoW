@@ -126,6 +126,7 @@ struct Model {
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock
+    int8_t grassBatch = -1;          // as a grass clump: may its draws be gathered (grass_batch.hpp; -1: not looked yet)
     uint32_t fadeCount = 0;          // stage 6.11: its visible instances that are fading this frame (renderer, per frame)
     bool texturesReady() const;
 };
@@ -153,6 +154,7 @@ struct Instance {
     lodfade::Ease distFade;          // distance dissolve state (doodads, building/horizon): eased, cannot flicker
     lodfade::LodPos lodPos;          // continuous LOD position: the cross-fade state
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
+    bool pictured = false;           // a tree whose far picture is shown by itself (hlod.cpp); true only while Tile::hlodPictures is this frame's
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
     uint8_t authoredLight[4] = {255,255,255,255}; // furniture of a room: MODD RGBA, its light from the sun's side; alpha is not opacity
     uint8_t ambientLight[4] = {0, 0, 0, 0};       // ... and the building's MOHD ambient around it
@@ -301,6 +303,14 @@ struct Tile {
     // instances' blocks were set for these meshes (hlodGen) and this many instances / placements
     uint32_t hlodFar[16] = {};
     float hlodAlpha[16] = {};        // its mesh's opacity this frame (the dissolve band: members take 1 - this); 1 = fully far
+    uint32_t hlodPictures = 0;       // = RenderSettings::hlodStamp when its trees' pictures are chosen tree by tree this frame
+    struct HorizonBlock {            // (hlod.cpp)
+        float nearest = 0, at[3] = {0, 0, 0};   // the member reaching nearest to the camera, seen from 'at'
+        bool known = false;                     // ... with the size of every member
+        uint8_t real = 0;                       // its members: 0 not looked at, 1 some still loading (the stand-in stays), 2 all there
+        uint32_t realMs = 0;                    // ... since
+    };
+    HorizonBlock hblocks[16];
     uint32_t hlodGen = 0, hlodInst = 0, hlodPl = 0;
     std::vector<Model*> models;      // one reference per distinct model
     // Stage 6.10: the instances sorted into a 4x4 grid of chunks (contiguous ranges of instances); the renderer rejects a
@@ -348,6 +358,8 @@ struct Tile {
         uint32_t firstBatch = 0, batchCount = 0;
         uint32_t frame = 0;              // the frame of the decision below
         bool merged = false;             // drawn merged this frame (its members are not drawn alone)
+        uint32_t mergedFrame = 0;        // ... the last frame it was
+        uint8_t lod = 0;                 // ... at this level (both with hysteresis: a camera on a line does not swap)
     };
     std::vector<StaticGroup> sgroups;
     std::vector<StaticBatch> sbatches;
@@ -507,6 +519,8 @@ void streamerSetBoost(bool on);
 // 6.37: false on the login screens - no world tiles are read (the ones loaded are released): the glue scene gets the card and
 // the VRAM to itself. ensureMap and the world switch it back on.
 void streamerSetWorldWanted(bool on);
+void streamerSetNavWanted(bool on);   // the offline world is on: tiles loaded from now bring their walking map
+size_t streamerNavTiles(uint32_t* ids, const uint8_t** blobs, uint32_t* sizes, size_t max);   // those in memory
 // Physics interest is independent of the camera. nullptr disables it.
 void streamerSetCollisionAnchor(const float* feet);
 // Ready tiles for rendering.

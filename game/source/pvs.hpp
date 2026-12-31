@@ -14,6 +14,9 @@ namespace pvs {
 bool load(const char* packPath, uint32_t buildId);
 void unload();
 bool loaded();
+// Whether the loaded file also applies with the camera inside a building: dungeons and raids (their map is one). Not the two
+// continents, where a city's list hid walls and floors of Undercity's canals.
+bool indoorsToo();
 float occRange();   // 6.72: the smallest doodad distance (rs.doodadRange) the loaded file holds for; 0 when none is loaded
 const char* status();   // a line for the log: what was loaded / why not
 

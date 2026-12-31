@@ -36,6 +36,19 @@ uint32_t byLevel(const uint32_t (*t)[2], size_t n, uint32_t level) {
     return s;
 }
 bool clawFamily(uint8_t fam) { return fam == 2 || fam == 4 || fam == 7 || fam == 8 || fam == 11 || fam == 20; }   // cat, bear, crab, raptor, scorpid ...
+// remainders 14 (save 46): the pet's stance / autocast in its owner's profile, so they
+// survive a dismiss, a map change and a relog (upstream: pet_spell.active + reactstate).
+void recordPetState(CharacterProfile& pr, const Entity& pet) {
+    pr.petReact = pet.petReact > 2 ? 1 : pet.petReact;
+    pr.petAutocast = (uint8_t)(pet.petAutocast & 0xF);
+    pr.petStateEntry = pet.entry;
+}
+void applyPetState(const CharacterProfile& pr, Entity& pet) {
+    if (pr.petStateEntry != pet.entry) return;   // another pet's orders: the defaults stand
+    pet.petReact = pr.petReact > 2 ? 1 : pr.petReact;
+    if (pr.petAutocast != 0xFF) pet.petAutocast = (uint8_t)(pr.petAutocast & 0xF);
+}
+void clearPetState(CharacterProfile& pr) { pr.petReact = 1; pr.petAutocast = 0xFF; pr.petStateEntry = 0; }
 }  // namespace
 
 int World::ownerSlotOf(const Entity& owner) const {
@@ -181,7 +194,7 @@ void World::petLearnSpells(Entity& p) {
             for (uint32_t sp : passives) {
                 const SpellInfo& si = *data_->spellInfo(sp);
                 for (int k = 0; k < 3; ++k)
-                    if (si.effect[k] == 6 || si.effect[k] == 35) addEngineAura(p, p, si, k, effectValue(p, si, k, 0), now_);
+                    if (si.effect[k] == 6 || si.effect[k] == 35) addEngineAura(p, p, si, k, effectValue(p, si, k, 0), now_, false, false);
                 UnitSpellState& st = spellState(p);
                 for (int i = 0; i < st.auraCount; ++i)
                     if (st.auras[i].spell == sp) { st.auras[i].passive = true; st.auras[i].endMs = 0; }
@@ -250,7 +263,7 @@ void World::petLearnSpells(Entity& p) {
                 const SpellInfo* si = data_->spellInfo(a.spell);
                 if (!si || !(si->attributes & 0x40u) || hasAuraFrom(p, si->id)) continue;
                 for (int k = 0; k < 3; ++k)
-                    if (si->effect[k] == 6 || si->effect[k] == 35) addEngineAura(p, p, *si, k, effectValue(p, *si, k, 0), now_);
+                    if (si->effect[k] == 6 || si->effect[k] == 35) addEngineAura(p, p, *si, k, effectValue(p, *si, k, 0), now_, false, false);
                 UnitSpellState& st = spellState(p);
                 for (int i = 0; i < st.auraCount; ++i)
                     if (st.auras[i].spell == si->id) { st.auras[i].passive = true; st.auras[i].endMs = 0; }
@@ -333,7 +346,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
         // A hunter's pet is named by its profile instead (callHunterPet), never generated here.
         if (os >= 0 && profileOfMutable(owner).cls == 9) {
             CharacterProfile& pr = profileOfMutable(owner);
-            if (pr.petDemon == entry && !pr.petName.empty()) {
+            if ((pr.petDemon == entry || pr.petStateEntry == entry) && !pr.petName.empty()) {   // remainders 18: its name survives a dismiss too
                 p->petDisplayName = pr.petName;
             } else if (auto np = data_->petNameParts.find(entry);
                        np != data_->petNameParts.end() && !np->second[0].empty() && !np->second[1].empty()) {
@@ -349,6 +362,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
         petStatsForLevel(*p, owner.level);
         p->hp = (int32_t)p->maxHp;
         petLearnSpells(*p);
+        if (os >= 0) applyPetState(profileOfMutable(owner), *p);   // remainders 14: its stance / autocast from before
     } else {
         p->level = std::max<uint8_t>(p->level, 1);
         petLearnSpells(*p);
@@ -395,6 +409,7 @@ void World::unsummonPet(Entity& owner, bool store, uint32_t nowMs) {
     if (p->petHunter) {
         CharacterProfile& pr = profileOfMutable(owner);
         if (store) {
+            recordPetState(pr, *p);
             pr.petEntry = p->entry;
             pr.petLevel = p->level;
             pr.petXp = p->petXp;
@@ -404,7 +419,10 @@ void World::unsummonPet(Entity& owner, bool store, uint32_t nowMs) {
         } else {
             pr.petEntry = 0; pr.petLevel = 0; pr.petDead = false; pr.petName.clear(); pr.petHappiness = 0; pr.petLoyalty = 0; pr.petLoyaltyPts = 0;
             pr.petTrained = false; pr.petTaught.clear(); pr.petTpUsed = 0;
+            clearPetState(pr);
         }
+    } else if (store && p->petKind == 1) {
+        recordPetState(profileOfMutable(owner), *p);   // a dismissed demon keeps its orders for its resummon
     }
     despawnSummon(*p, nowMs);
 }
@@ -447,6 +465,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petHpPct = 100;
     pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
     pr.petRenamed = false; pr.petResetCost = 0; pr.petResetTime = 0;
+    clearPetState(pr); pr.petStateEntry = beast.entry;   // a new pet: defensive, default autocast
     pr.petName = data_ ? data_->petDefaultName(beast.entry) : std::string("Pet");   // pack8: the family name
     if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
@@ -492,6 +511,7 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
                 if (const SpellInfo* si = data_->spellInfo(sp); si && !(si->attributes & 0x40u))
                     petTeachPending_.emplace(sp, t->second);
     petLearnSpells(*p);
+    applyPetState(pr, *p);   // remainders 14: after the hunter spell list, so the slots line up
     if (useSpellEngine()) spellState(*p);
     petDirty_ = true;
     return p;
@@ -970,6 +990,7 @@ void World::recordPet(Entity& owner) {
     CharacterProfile& pr = profileOfMutable(owner);
     Entity* p = petOf(owner);
     if (!p) { if (owner.alive()) pr.petDemon = 0; return; }
+    recordPetState(pr, *p);
     if (p->petHunter) {
         pr.petEntry = p->entry; pr.petLevel = p->level; pr.petDead = !p->alive(); pr.petXp = p->petXp;
         pr.petHappiness = p->petHappiness; pr.petLoyalty = p->petLoyalty; pr.petLoyaltyPts = p->petLoyaltyPts;
@@ -1019,6 +1040,7 @@ void World::companionPets(Entity& b, uint32_t nowMs) {
             for (uint32_t e : kBeasts) if (data_ && data_->creature(e)) ok.push_back(e);
             if (ok.empty()) return;
             pr.petEntry = ok[(size_t)rng_.below((uint32_t)ok.size())];
+            clearPetState(pr); pr.petStateEntry = pr.petEntry;
             pr.petLevel = b.level; pr.petHpPct = 100; pr.petDead = false;
             if (data_ && data_->creature(pr.petEntry)) pr.petName = data_->petDefaultName(pr.petEntry);   // pack8: family name
         }
@@ -1756,6 +1778,8 @@ uint8_t World::stablePet(uint32_t nowMs) {
     s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
     s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
     s.renamed = p.petRenamed; s.resetCost = p.petResetCost; s.resetTime = p.petResetTime;
+    s.react = p.petReact; s.autocast = p.petAutocast;
+    clearPetState(p);
     p.petEntry = 0; p.petLevel = 0; p.petXp = 0; p.petName.clear(); p.petDead = false; p.petHpPct = 100;
     p.petHappiness = 0; p.petLoyalty = 0; p.petLoyaltyPts = 0;
     p.petTrained = false; p.petTaught.clear(); p.petTpUsed = 0;
@@ -1782,7 +1806,9 @@ uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap) {
         s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
         s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
         s.renamed = p.petRenamed; s.resetCost = p.petResetCost; s.resetTime = p.petResetTime;
+        s.react = p.petReact; s.autocast = p.petAutocast;
     }
+    p.petReact = taken.react; p.petAutocast = taken.autocast; p.petStateEntry = taken.entry;
     p.petTrained = taken.trained; p.petTaught = taken.taught; p.petTpUsed = taken.tpUsed;
     p.petRenamed = taken.renamed; p.petResetCost = taken.resetCost; p.petResetTime = taken.resetTime;
     p.petEntry = taken.entry; p.petLevel = taken.level; p.petXp = taken.xp; p.petName = taken.name;

@@ -174,6 +174,9 @@ public:
     // Only the entries of one type whose ids are in 'ids' (a small-reconvert update overlay: the changed
     // entries alone, laid over the player's existing packs by the client). PINF is written as setInfo() set it.
     bool writeOnly(const std::string& path, uint32_t type, const std::unordered_set<uint32_t>& ids) const;
+    // The ids of one type's entries, and one entry's bytes back (the walking map is built from the tiles written).
+    std::vector<uint32_t> ids(uint32_t type) const;
+    bool get(uint32_t type, uint32_t id, std::vector<uint8_t>& out) const;
     // The pool: split into parts of at most partBytes, base.w3dp, base1.w3dp, ... (part numbers in their PINF).
     // Returns the number of parts written, 0 on failure.
     int writeParts(const std::string& basePath, uint64_t partBytes) const;
@@ -727,6 +730,7 @@ struct AllOptions {
 int convertAll(const Options& o, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so);
 int convertExtras(const Options& o, const DataDir& data, const AllOptions& ao);   // grass + animated skies only, as overlay files
 int convertUpdateCreatures(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 24 small reconvert: changed creature models only, as commonu-creatures.w3dp
+int convertUpdateNav(const std::string& packs, const AllOptions& ao, uint32_t fromRevision);   // revision 30 small reconvert: map<ID>u-nav.w3dp from converted map packs
 int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 26 small reconvert: Azeroth grass only, as map<ID>u-grass.w3dp + commonu-grass.w3dp update overlays
 int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 27 small reconvert: every map's grass, as map<ID>u-plants.w3dp + commonu-plants.w3dp update overlays
 int convertUpdateWater(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 28 small reconvert: the water's colours over the day, as the commonu-water.w3dp update overlay

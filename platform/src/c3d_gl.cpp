@@ -16,6 +16,7 @@
 #endif
 
 #include "gxm_replay.hpp"
+#include "gxm_direct.hpp"
 #if defined(__vita__)
 static_assert(sizeof(SceGxmTexture) == gxmreplay::kTexBytes && sizeof(SceGxmColorSurface) == gxmreplay::kColorBytes &&
               sizeof(SceGxmDepthStencilSurface) == gxmreplay::kDepthBytes, "gxm_replay.hpp copies these");
@@ -90,6 +91,7 @@ struct TexRec {
     u32 total = 0;            // bytes of data incl. mip levels
     u32 appliedParam = 0xFFFFFFFF;
     bool skipped = false;     // WoWVita: an upload was put off for lack of GPU memory (uploadFits)
+    uintptr_t chip = 0;       // the chip's description of it (W3D_DIRECT; 0: not asked for yet)
     bool flushed = false;     // WoWVita: the game has written (flushed) its data since it was made: ready to upload early
 };
 
@@ -121,6 +123,7 @@ TexRec* findTexContaining(const void* p) {
 struct View {
     u32 len = 0;
     GLuint gl = 0;
+    uintptr_t chip = 0;       // where the buffer lies for the chip (W3D_DIRECT)
     u32 dirtyLo = 0xFFFFFFFF, dirtyHi = 0;   // flushed since the last upload (offsets in the view)
     int maxCount = -1;                        // index views: the count maxIndex belongs to (-1: not known)
     u32 maxIndex = 0;
@@ -162,6 +165,7 @@ struct CleanView {
     u32 epoch, bytes, offset, maximum;
     GLuint gl;
     uint8_t width;
+    uintptr_t chip;
 };
 struct CleanSet { CleanView entry[4]; unsigned replace; };
 CleanSet g_cleanViews[1024]{};
@@ -256,6 +260,36 @@ struct ViewCache {
     u32 requested = 0;
 };
 ViewCache g_viewCache[512];
+uintptr_t g_viewChip = 0;   // the chip's address of the buffer viewFor found last
+
+// Draws that skip the GL library (directDraw) are not known to it: it would write into, or free, a buffer the chip still
+// reads. So with W3D_DIRECT nothing the chip may have seen is written again: new contents get a new buffer or texture, and the old
+// one is deleted when no frame on its way can use it.
+bool g_direct = W3D_DIRECT;
+u32 g_frameNo = 0;
+constexpr u32 kGraveFrames = 6;
+struct Grave { GLuint id; u32 frame; };
+std::vector<Grave> g_oldTex, g_oldBuf;
+inline void buryAll(std::vector<GLuint>& from, std::vector<Grave>& to) {
+    for (GLuint id : from) to.push_back({id, g_frameNo});
+    from.clear();
+}
+// the ids whose time has come (all at once while direct drawing is not built in)
+std::vector<GLuint> ripe(std::vector<Grave>& v) {
+    std::vector<GLuint> r;
+    size_t n = 0;
+    for (const Grave& g : v) if (!W3D_DIRECT || g_frameNo - g.frame >= kGraveFrames) r.push_back(g.id); else v[n++] = g;
+    v.resize(n);
+    return r;
+}
+inline uintptr_t chipBuffer(GLenum target, u32 len) {   // (the buffer is bound)
+#if W3D_DIRECT
+    return (uintptr_t)glMapBufferRange(target, 0, len, GL_MAP_READ_BIT);   // (read: vitaGL hands out the memory itself, unchanged)
+#else
+    (void)target; (void)len;
+    return 0;
+#endif
+}
 
 GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16idx = false,
                u32* maxIndex = nullptr, uintptr_t* byteOffset = nullptr) {
@@ -274,6 +308,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
             if (hit.epoch != viewEpoch(a - hit.offset).load(std::memory_order_acquire)) continue;
             if (width) { *byteOffset = hit.offset; *maxIndex = hit.maximum; }
             ++g_cleanHits;
+            g_viewChip = hit.chip;
             bindBuf(target, hit.gl);
             return hit.gl;
         }
@@ -296,11 +331,16 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
     if (vc.shared) need = vc.span.bytes; // one upload, no growth as LOD/visibility changes
     if (!need || need > room) return 0;
     View& v = *vc.v;
+    if (W3D_DIRECT && v.gl && (v.len < need || v.dirtyLo < v.dirtyHi)) {   // (see g_direct)
+        g_oldBuf.push_back({v.gl, g_frameNo});
+        v.gl = 0;
+    }
     if (!v.gl || v.len < need) {
         if (!v.gl) glGenBuffers(1, &v.gl);
         bindBuf(target, v.gl);
         v.len = std::max(need, v.len);
         glBufferData(target, v.len, (const void*)base, GL_STATIC_DRAW);
+        v.chip = chipBuffer(target, v.len);
         ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.len;
         v.dirtyLo = 0xFFFFFFFF;
         v.dirtyHi = 0;
@@ -315,6 +355,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
             v.dirtyHi = 0;
         }
     }
+    g_viewChip = v.chip;
     if (byteOffset) *byteOffset = a - base;
     if (maxIndex) {
         const auto scan = [&]() {
@@ -342,7 +383,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
         for (auto& old : bucket.entry)
             if (old.address == a && old.width == width) { slot = &old; break; }
         *slot = {a, viewEpoch(base).load(std::memory_order_relaxed), width ? requested : vc.span.bytes,
-                 (u32)(a - base), width ? *maxIndex : 0, v.gl, width};
+                 (u32)(a - base), width ? *maxIndex : 0, v.gl, width, v.chip};
     }
     return v.gl;
 }
@@ -469,9 +510,15 @@ GLenum glWrap(u32 w) {
     }
 }
 
+void texChanged() {   // the chip has a copy of the description of every texture set: they are to be set again
+#if W3D_DIRECT
+    for (gxmdirect::Word& t : gxmdirect::live.tex) t = 0;
+#endif
+}
 void applyParams(TexRec& r, u32 param) {
     if (r.appliedParam == param) return;
     r.appliedParam = param;
+    texChanged();
     const bool mag = (param >> 1) & 1, min = (param >> 2) & 1, mip = (param >> 24) & 1;
     GLenum minf = min ? GL_LINEAR : GL_NEAREST;
     if (r.maxLevel > 0 && !r.target)
@@ -1290,8 +1337,20 @@ struct GlShadow {
     u32 attribEnabled = 0;
     GLuint boundTex[3] = {};
     int activeUnit = -1;
+    u32 opsKey = 0;   // blending and colour mask, exact (for directDraw)
     u32 opsVer = 0;   // the g_opsVer applyFragmentOps last ran for (0: something was set by hand since)
 } G;
+
+// What the draws without the GL library leave behind. glNeeded(): something was set by hand (a target, a clear, a viewport): the
+// next draw has to be the library's, which opens the scene and sets what it put off.
+bool g_needGl = true, g_wasDirect = false;
+void backToGl() {
+    if (!g_wasDirect) return;
+    g_wasDirect = false;
+    glUseProgram(0);   // (a change of program: the library sends its own shader numbers again)
+    G.program = 0;
+}
+void glNeeded() { g_needGl = true; backToGl(); }
 
 void setCap(GLenum cap, bool on, int& shadow) {
     if (shadow == (int)on) return;
@@ -1328,6 +1387,7 @@ void applyFragmentOps() {
     const GPU_BLENDEQUATION eqA = S.alphaMode ? GPU_BLEND_ADD : S.eqA;
     const bool noBlend = S.eqC == GPU_BLEND_ADD && eqA == GPU_BLEND_ADD && S.sC == GPU_ONE && S.dC == GPU_ZERO && sA == GPU_ONE && dA == GPU_ZERO;
     setCap(GL_BLEND, !noBlend, G.blendEnabled);
+    G.opsKey = (u32)cm << 24 | 1u << 28 | (noBlend ? 1u << 29 : (u32)S.eqC | (u32)eqA << 3 | (u32)S.sC << 6 | (u32)S.dC << 10 | (u32)sA << 14 | (u32)dA << 18);
     if (!noBlend) {
         const GLenum b[6] = {glEq(S.eqC), glEq(eqA), glFactor(S.sC), glFactor(S.dC), glFactor(sA), glFactor(dA)};
         if (memcmp(b, G.blend, sizeof b)) {
@@ -1346,6 +1406,19 @@ void applyFragmentOps() {
     }
 }
 
+// the record of the texture whose pixels start at data (null: none)
+TexRec* texRecAt(const void* data) {
+    // the textures drawn lately: a record stays where it is until the texture is deleted (g_texGen)
+    const uintptr_t a = (uintptr_t)data;
+    TexCache& tc = g_texCache[((a >> 7) ^ (a >> 16)) & 511];
+    if (tc.key == a && tc.gen == g_texGen.load(std::memory_order_acquire)) return tc.rec;
+    std::lock_guard<std::mutex> g(g_texLock);
+    auto it = g_texByData.find(a);
+    if (it == g_texByData.end()) return nullptr;
+    tc.key = a; tc.gen = g_texGen.load(std::memory_order_relaxed); tc.rec = &it->second;
+    return tc.rec;
+}
+
 void bindTextures(Program& p, float flip[6]) {
     for (int u = 0; u < 3; ++u) {
         flip[u * 2] = 1.0f;     // t' = 1 - t
@@ -1353,21 +1426,12 @@ void bindTextures(Program& p, float flip[6]) {
         if (!(p.texMask & (1u << u))) continue;
         void* data = S.texData[u];
         GLuint gl = 0;
-        TexRec* rec = nullptr;
-        if (data) {
-            // the textures drawn lately: a record stays where it is until the texture is deleted (g_texGen)
-            const uintptr_t a = (uintptr_t)data;
-            TexCache& tc = g_texCache[((a >> 7) ^ (a >> 16)) & 511];
-            if (tc.key == a && tc.gen == g_texGen.load(std::memory_order_acquire)) {
-                rec = tc.rec;
-            } else {
-                std::lock_guard<std::mutex> g(g_texLock);
-                auto it = g_texByData.find(a);
-                if (it != g_texByData.end()) {
-                    rec = &it->second;
-                    tc.key = a; tc.gen = g_texGen.load(std::memory_order_relaxed); tc.rec = rec;
-                }
-            }
+        TexRec* rec = data ? texRecAt(data) : nullptr;
+        if (rec && rec->gl && rec->dirty && !rec->target && W3D_DIRECT) {   // (see g_direct)
+            g_oldTex.push_back({rec->gl, g_frameNo});
+            rec->gl = 0;
+            rec->chip = 0;
+            rec->appliedParam = 0xFFFFFFFF;
         }
         // Repeated materials need no GL state change, even if another unit is active.
         if (rec && rec->gl && G.boundTex[u] == rec->gl && !rec->dirty &&
@@ -1391,6 +1455,7 @@ void bindTextures(Program& p, float flip[6]) {
                     rec->dirty = false;
                     const double t0 = nowMs();
                     uploadTex(*rec, (const u8*)data);
+                    texChanged();
                     gpuMemUsed(rec->total);
                     const double dt = nowMs() - t0;
                     std::lock_guard<std::mutex> g(g_workLock);
@@ -1404,6 +1469,9 @@ void bindTextures(Program& p, float flip[6]) {
                 }
             }
             applyParams(*rec, S.texParam[u]);
+#if W3D_DIRECT
+            if (!rec->chip) rec->chip = (uintptr_t)vglGetGxmTexture(GL_TEXTURE_2D);   // (this unit is the active one)
+#endif
             if (rec->target) { flip[u * 2] = 0.0f; flip[u * 2 + 1] = 1.0f; }
         } else if (G.boundTex[u]) {
             glBindTexture(GL_TEXTURE_2D, 0);
@@ -1439,6 +1507,7 @@ struct Layout {
     struct Field { int reg, cnt, off; GLenum type; };
     Field fields[15]; // four-bit loader count, including padding
     int used = 0;
+    int id = -1;      // the same number for the same layout (for directDraw)
     u32 attr[2] = {}, buf[2] = {}, mask = 0;
     u64 permutation = 0;
     GLuint bound = 0;
@@ -1453,6 +1522,15 @@ struct Layout {
         attr[0] = ai.flags[0]; attr[1] = ai.flags[1]; permutation = ai.permutation;
         buf[0] = bc.flags[0]; buf[1] = bc.flags[1];
         used = 0; mask = 0; bound = 0;
+        {
+            struct Known { u32 a0, a1, b0, b1; u64 perm; };
+            static std::vector<Known> known;
+            for (id = 0; id < (int)known.size(); ++id) {
+                const Known& k = known[id];
+                if (k.a0 == attr[0] && k.a1 == attr[1] && k.b0 == buf[0] && k.b1 == buf[1] && k.perm == permutation) break;
+            }
+            if (id == (int)known.size()) known.push_back({attr[0], attr[1], buf[0], buf[1], permutation});
+        }
         const int count = (int)(bc.flags[1] >> 28);
         const u64 perm = (u64)bc.flags[0] | ((u64)(bc.flags[1] & 0xFFFF) << 32);
         int off = 0;
@@ -1504,6 +1582,7 @@ static Program* packedOwner = nullptr;
 // (the drawing thread's copy of the register file, and what of it changed since the last submit)
 static C3D_FVec g_regs[C3D_FVUNIF_COUNT];
 static int g_regsFirst = C3D_FVUNIF_COUNT, g_regsEnd = 0;
+static int g_regsFirstD = C3D_FVUNIF_COUNT, g_regsEndD = 0;   // (the same for the draws without the GL library)
 static void submitVertexConstants(Program& p) {
     static float packed[C3D_FVUNIF_COUNT * 4];
     const int n = std::min(p.numRegs, C3D_FVUNIF_COUNT);
@@ -1533,6 +1612,7 @@ bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
     Program* p = currentProgram();
     if (!p) return false;
+    backToGl();
     if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; ++g_gl.programSwitches; }
     submitVertexConstants(*p);
     // fragment uniforms
@@ -1609,6 +1689,7 @@ GLenum glPrim(GPU_Primitive_t p) {
 }
 
 void bindTarget(Target* t) {
+    glNeeded();
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
     glViewport(0, 0, t->w, t->h);
 }
@@ -1732,6 +1813,7 @@ ComposeInfo composeInfo() {
 }
 
 void compose(const ComposeInfo& ci) {
+    glNeeded();
     glBindFramebuffer(GL_FRAMEBUFFER, compat::displayFramebuffer());
     glViewport(0, 0, compat::displayWidth(), compat::displayHeight());
     glDisable(GL_DEPTH_TEST);
@@ -2147,6 +2229,10 @@ static void eagerUploads(float budgetMs) {
             rec->dirty = false;
         }
         TexRec& r = *rec;
+        if (r.gl && W3D_DIRECT) {
+            g_oldTex.push_back({r.gl, g_frameNo});
+            r.gl = 0; r.chip = 0; r.appliedParam = 0xFFFFFFFF;
+        }
         if (!r.gl) glGenTextures(1, &r.gl);
         if (!any) {
             if (G.activeUnit != 0) { glActiveTexture(GL_TEXTURE0); G.activeUnit = 0; }
@@ -2308,6 +2394,7 @@ void C3D_BindProgram(shaderProgram_s* program) { F.program = program; }
 // Native-resolution subviewport for the wardrobe, in top-screen UI coordinates.
 static void wardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH) {
     if (!S.drawOn) return;
+    glNeeded();
     Target* t = S.drawOn;
     if (w <= 0 || h <= 0 || canvasW <= 0 || canvasH <= 0) {
         glDisable(GL_SCISSOR_TEST);
@@ -2346,15 +2433,36 @@ inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
 }
 }  // namespace
 
+#include "c3d_direct.hpp"
+
+static void drawIndexed(GPU_Primitive_t primitive, int count, GLenum type, const void* indices, GLuint ibo, uintptr_t indexOffset, uintptr_t idxAt, u32 maxIndex);
+
 static void drawArraysNow(GPU_Primitive_t primitive, int first, int size) {
     const bool timing = isOn(g_glTiming);
     const double t0 = timing ? nowMs() : 0.0;
     if (timing) g_gl.timerCalls += 2;
+#if W3D_DIRECT
+    // (the chip only knows draws with an index list: 0, 1, 2 and so on, once for all of them)
+    static GLuint counting = 0;
+    static uintptr_t countingChip = 0;
+    if (g_direct && !counting) {
+        std::vector<u16> list(0xFFFF);
+        for (size_t i = 0; i < list.size(); ++i) list[i] = (u16)i;
+        glGenBuffers(1, &counting);
+        bindBuf(GL_ELEMENT_ARRAY_BUFFER, counting);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, list.size() * 2, list.data(), GL_STATIC_DRAW);
+        countingChip = chipBuffer(GL_ELEMENT_ARRAY_BUFFER, list.size() * 2);
+    }
+    if (g_direct && countingChip && size > 0 && first >= 0 && first + size <= 0xFFFF && S.drawOn) {
+        drawIndexed(primitive, size, GL_UNSIGNED_SHORT, nullptr, counting, (uintptr_t)first * 2, countingChip + (uintptr_t)first * 2, (u32)(first + size - 1));
+    } else
+#endif
     if (size > 0 && prepareDraw((u32)(first + size))) {
         {
             PartTimer pt(&g_gl.driverMs);
             glDrawArrays(glPrim(primitive), first, size);
         }
+        g_needGl = false;
         ++g_gl.draws;
         g_gl.tris += primTris(primitive, size);
     }
@@ -2387,6 +2495,22 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
         if (u16idx) { const u16* q = (const u16*)indices; for (int i = 0; i < count; ++i) maxIndex = std::max<u32>(maxIndex, q[i]); }
         else { const u8* q = (const u8*)indices; for (int i = 0; i < count; ++i) maxIndex = std::max<u32>(maxIndex, q[i]); }
     }
+    drawIndexed(primitive, count, t, indices, ibo, indexOffset, ibo && u16idx && g_viewChip ? g_viewChip + indexOffset : 0, maxIndex);
+}
+
+// ibo 0: the list is at indices; idxAt: its address for the chip (0: not one for it)
+static void drawIndexed(GPU_Primitive_t primitive, int count, GLenum t, const void* indices, GLuint ibo, uintptr_t indexOffset, uintptr_t idxAt, u32 maxIndex) {
+#if !W3D_DIRECT
+    (void)idxAt;
+#else
+    DirectTry dt;
+    if (idxAt && directDraw(primitive, count, idxAt, maxIndex + 1, dt)) {
+        ++g_gl.draws;
+        ++g_directDraws;
+        g_gl.tris += primTris(primitive, count);
+        return;
+    }
+#endif
     if (!prepareDraw(maxIndex + 1)) return;
     {
         PartTimer pt(&g_gl.driverMs);
@@ -2397,6 +2521,10 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
             glDrawElements(glPrim(primitive), count, t, indices);
         }
     }
+    g_needGl = false;
+#if W3D_DIRECT
+    if (dt.program) directLearn(dt, count, idxAt);
+#endif
     ++g_gl.draws;
     g_gl.tris += primTris(primitive, count);
 }
@@ -2416,6 +2544,24 @@ extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* program
     *draws = c.draws; *tris = c.tris; *programSwitches = c.programSwitches; *uniformCalls = c.uniformCalls;
     *bufferViews = c.bufferViews; *bufferUploads = c.bufferUploads; *bufferUploadBytes = c.bufferUploadBytes;
     *texBindCalls = c.texBindCalls; *drawMs = c.drawMs; *viewMs = c.viewMs; *texMs = c.texMs; *driverMs = c.driverMs;
+}
+// `.dbg drawdirect on|off` (on < 0: only asked) and how the draws went since the start; false: not in this build
+extern "C" bool compatDirect(int on, uint32_t* direct, uint32_t* kinds, uint32_t* refused) {
+#if W3D_DIRECT
+    // (on: 1; 0: off, also at the next start; 2: a test, vitaGL draws everything and each draw is compared; -1: only the numbers)
+    if (on >= 0) onDrawThread([&] {
+        g_direct = on != 0;
+        g_checkEvery = on == 2 ? 1 : kCheckEvery;
+        directNote(on ? nullptr : "off\n");
+        g_directSince = 0;
+    });
+    *direct = g_directDraws; *kinds = g_directKinds; *refused = g_directRefused;
+    return g_direct;
+#else
+    (void)on; (void)g_direct;
+    *direct = *kinds = *refused = 0;
+    return false;
+#endif
 }
 extern "C" void compatFloorTest(int noDraws, int noPixels, int timeGpu) {   // (`.dbg profiler floor`)
     g_noDraws = noDraws != 0;
@@ -2642,6 +2788,7 @@ void C3D_SyncMemoryFill(u32* buf0a, u32 buf0v, u32* buf0e, u16 control0, u32* bu
 
 // ------------------------------------------------------------------ render targets
 static Target* newTarget(int w, int h, bool screen, GLuint colorTex, bool depth) {
+    glNeeded();
     Target* t = new Target();
     memset(&t->t, 0, sizeof t->t);
     t->screen = screen;
@@ -2836,22 +2983,27 @@ void C3D_SetFrameBuf(C3D_FrameBuf* fb) {
 }
 
 static void frameBegin() {
+#if W3D_DIRECT
+    if (static bool asked = false; !asked) { asked = true; directStart(); }
+    directFrame();
+#endif
     {
         std::lock_guard<std::mutex> g(g_texLock);
-        if (!g_glTexToDelete.empty()) {
-            glDeleteTextures((GLsizei)g_glTexToDelete.size(), g_glTexToDelete.data());
-            for (GLuint id : g_glTexToDelete)
+        ++g_frameNo;
+        buryAll(g_glTexToDelete, g_oldTex);
+        if (const std::vector<GLuint> gone = ripe(g_oldTex); !gone.empty()) {
+            glDeleteTextures((GLsizei)gone.size(), gone.data());
+            for (GLuint id : gone)
                 for (auto& b : G.boundTex)
                     if (b == id) b = 0xFFFFFFFF;
-            g_glTexToDelete.clear();
         }
     }
     std::lock_guard<std::mutex> g(g_bufLock);
-    if (!g_glBufToDelete.empty()) {
-        glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
+    buryAll(g_glBufToDelete, g_oldBuf);
+    if (const std::vector<GLuint> gone = ripe(g_oldBuf); !gone.empty()) {
+        glDeleteBuffers((GLsizei)gone.size(), gone.data());
         forgetAttribPtrs();   // (the ids may come back for other buffers)
         g_arrayBuf = g_elemBuf = 0xFFFFFFFF;
-        g_glBufToDelete.clear();
     }
 }
 
@@ -2925,6 +3077,7 @@ static void readback(C3D_Tex* tex) {
     if (!t) return;
     const int w = t->w, h = t->h;
     std::vector<u8> px((size_t)w * h * 4);
+    glNeeded();
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
@@ -3074,6 +3227,8 @@ void takeState(const DrawCmd& c) {   // what changed since the draw before
         take(&g_regs[c.regFirst], c.regCount * sizeof(C3D_FVec));
         g_regsFirst = std::min(g_regsFirst, (int)c.regFirst);
         g_regsEnd = std::max(g_regsEnd, c.regFirst + c.regCount);
+        g_regsFirstD = std::min(g_regsFirstD, (int)c.regFirst);
+        g_regsEndD = std::max(g_regsEndD, c.regFirst + c.regCount);
     }
     if (c.parts & kPartOps) { take((void*)(DrawOps*)&S, sizeof(DrawOps)); ++g_opsVer; }
     if (c.parts & kPartAttr) take(&S.attr, sizeof S.attr);
@@ -3113,8 +3268,10 @@ void drawAtOnce(GPU_Primitive_t primitive, int kind, int count, int first, const
         memcpy(&g_regs[r0], &C3D_FVUnif[vs][r0], (size_t)(r1 - r0) * sizeof(C3D_FVec));
         g_regsFirst = std::min(g_regsFirst, r0);
         g_regsEnd = std::max(g_regsEnd, r1);
+        g_regsFirstD = std::min(g_regsFirstD, r0);
+        g_regsEndD = std::max(g_regsEndD, r1);
     }
-    if (isOn(g_noPixels)) glViewport(0, 0, 1, 1);
+    if (isOn(g_noPixels)) { glNeeded(); glViewport(0, 0, 1, 1); }
     if (kind) drawElementsNow(primitive, count, kind == 2 ? C3D_UNSIGNED_SHORT : C3D_UNSIGNED_BYTE, indices);
     else drawArraysNow(primitive, first, count);
 }
@@ -3123,7 +3280,7 @@ void carryOut(const CommandHead* c) {
     switch (c->op) {
         case kOpDraw: {
             const bool cut = isOn(g_noPixels);
-            if (cut) glViewport(0, 0, 1, 1);   // (everything lands on one pixel; the scissor instead made a Vita's frame twice as long)
+            if (cut) { glNeeded(); glViewport(0, 0, 1, 1); }   // (everything lands on one pixel; the scissor instead made a Vita's frame twice as long)
             drawNow(*(const DrawCmd*)c);       // (the next target bound sets its own viewport again)
             break;
         }
@@ -3145,7 +3302,7 @@ void carryOut(const CommandHead* c) {
             wardrobeViewport(v[0], v[1], v[2], v[3], v[4], v[5]);
             break;
         }
-        case kOpNoScissor: glDisable(GL_SCISSOR_TEST); break;
+        case kOpNoScissor: glNeeded(); glDisable(GL_SCISSOR_TEST); break;
         case kOpFrameBegin: frameBegin(); break;
         case kOpFrameEnd: {
             const u64 t0 = nowUs();
@@ -3182,7 +3339,7 @@ void carryOut(const CommandHead* c) {
             S.drawMs = (g_runStartUs - t0) / 1000.0f;
             break;
         }
-        case kOpFlush: glFlush(); break;
+        case kOpFlush: glNeeded(); glFlush(); break;
         case kOpEager: eagerUploads(((const EagerCmd*)c)->budgetMs); break;
         case kOpPrewarm: {
             const int left = prewarmShaders(((const EagerCmd*)c)->budgetMs);
@@ -3190,7 +3347,7 @@ void carryOut(const CommandHead* c) {
             g_prewarmLeft.store(left, std::memory_order_release);
             break;
         }
-        case kOpCall: { const CallCmd& k = *(const CallCmd*)c; k.fn(k.arg); break; }
+        case kOpCall: { const CallCmd& k = *(const CallCmd*)c; glNeeded(); k.fn(k.arg); break; }
         default: break;
     }
 }

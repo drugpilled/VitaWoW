@@ -110,7 +110,7 @@ void applyLanguage() {
     setText(ID_OPEN, T("Open folder"));
     setText(ID_CANCEL, T("Cancel"));
     setText(ID_HORIZON, T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)"));
-    setText(ID_PVS, T("Also make the city visibility lists (capitals; slow, up to an hour)"));
+    setText(ID_PVS, T("Also make the visibility lists (capitals, dungeons and raids; slow)"));
     for (size_t i = 0; i < w3vita::presets().size(); ++i) {
         setText(ID_PRESET0 + (int)i, T(w3vita::presets()[i].button));
         setText(ID_WHAT0 + (int)i, T(w3vita::presets()[i].what));
@@ -195,7 +195,9 @@ std::wstring browse(const wchar_t* title) {
 
 // ---- running the steps (as w3dgui: one process per step, its output into the window and the step's log file)
 bool g_barCounting = false;
-volatile long long g_progDone = 0, g_progTotal = 0;   // the running step's progress ("@progress done total" lines of w3dconv)
+volatile long long g_progDone = 0, g_progTotal = 0;   // the running step's progress ("@progress done total" lines of w3dconv / w3docc)
+volatile long g_stepNo = 0;   // the running step: the bar starts over when it changes
+long g_barStep = 0;
 
 int runStep(const std::wstring& exe, const w3gui::Step& st, const std::wstring& outDir) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -283,6 +285,7 @@ DWORD WINAPI worker(LPVOID p) {
         addLine(L"=== " + head + L" ===");
         setStatus(head);
         g_progDone = 0; g_progTotal = 0;   // (a step that reports nothing keeps the moving bar)
+        InterlockedIncrement(&g_stepNo);
         if (st.needsPack && failed) { addLine(T("Skipped: an earlier step failed.")); continue; }
         const std::wstring exe = g_exeDir + (st.exe.empty() ? L"w3dconv.exe" : widen(st.exe));
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -348,12 +351,17 @@ void tick() {
     if (g_thread && !finished) {   // the bar: counting while the step reports its progress (tiles), moving while it does not (sound, interface)
         const long long d = g_progDone, t = g_progTotal;
         HWND bar = GetDlgItem(g_wnd, ID_BAR);
+        if (g_barStep != g_stepNo) {   // a new step: from empty
+            g_barStep = g_stepNo;
+            SendMessageW(bar, PBM_SETPOS, 0, 0);
+        }
         if (t > 0 && !g_barCounting) {
             SendMessageW(bar, PBM_SETMARQUEE, FALSE, 0);
             SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) & ~(LONG_PTR)PBS_MARQUEE);
             SendMessageW(bar, PBM_SETRANGE32, 0, 1000);
             g_barCounting = true;
         } else if (t <= 0 && g_barCounting) {
+            SendMessageW(bar, PBM_SETPOS, 0, 0);   // (or the full bar of the step before stays painted)
             SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) | PBS_MARQUEE);
             SendMessageW(bar, PBM_SETMARQUEE, TRUE, 30);
             g_barCounting = false;
@@ -526,7 +534,7 @@ void createControls() {
     }
     mk(L"BUTTON", T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
     y += 24;
-    mk(L"BUTTON", T("Also make the city visibility lists (capitals; slow, up to an hour)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
+    mk(L"BUTTON", T("Also make the visibility lists (capitals, dungeons and raids; slow)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
     y += 24;
     mk(L"BUTTON", L"Uncap player model triangle count (may reduce performance)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_UNCAPPED_PLAYERS);
     y += 24;

@@ -5480,6 +5480,16 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         lavaPulseMs_ += (int32_t)dt;
         if (lavaPulseMs_ >= 1000) { lavaPulseMs_ -= 2000; world_.environmentalDamage(3, 605 + world_.rng().below(6), nowMs); }
     } else lavaPulseMs_ = std::max<int32_t>(0, lavaPulseMs_ - (int32_t)dt * 10);   // regenerates 10x out of the hazard
+    {   // remainders 11 (T3): Naxxramas slime (LiquidType 21, SpellId 28801) - its own query,
+        // because upstream casts it whether or not drowning is on and even flying low through
+        // it; surface above the feet is in/under, on the surface (water-walking) is not
+        float slvl = 0.0f;
+        uint8_t slf = 0xFF;
+        const bool slime = !ghost_ && p->alive() && world_.currentMap() == 533 && world_.liquidInfo &&
+                           world_.liquidInfo(p->x, p->y, p->z + 2.0f, &slvl, &slf) && slf != 0xFF &&
+                           (slf & 0x03) == 3 && slvl > p->z;
+        world_.naxxSlimeTick(*p, slime, nowMs);
+    }
     // T3: the Feign Death bar (mirror type 2) mirrors the aura: sent when feigning starts (or the
     // aura is refreshed), stopped when it ends for any reason; running out kills (offline_spells.cpp)
     uint32_t feignSpell = 0, feignLeft = 0, feignMax = 0;
@@ -8007,7 +8017,8 @@ void OfflineSession::update(uint32_t nowMs) {
     const uint32_t maxHpBefore = beforeRegen ? beforeRegen->maxHp : 0;
     const uint32_t maxPowerBefore = beforeRegen ? beforeRegen->maxPower : 0;
     world_.setPlayerInvulnerable(godMode_ || godHold_);
-    world_.step(nowMs);    ++stats.steps;
+    { const SimCost::Timer timed(world_.cost, SimCost::Step); world_.step(nowMs); }
+    ++stats.steps;
     if (!world_.diag.empty()) { if (trace) for (const std::string& d : world_.diag) trace(d); world_.diag.clear(); }
     if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends
         const uint64_t was = controlSent_, now = world_.steered();
@@ -8023,7 +8034,8 @@ void OfflineSession::update(uint32_t nowMs) {
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     durabilityTick();      // WoWVita: worn-down and repaired items
     if (nowMs - lastWardrobeScan_ >= 2000) { lastWardrobeScan_ = nowMs; unlockAppearances(); }   // transmog: what the character holds is unlocked
-    companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
+    { const SimCost::Timer timed(world_.cost, SimCost::Companions); companionTick(nowMs); }
+    // WoWVita step 8: companions' gear, forms, resurrections, returned items
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
     raidResetTick();       // remainders 21: raid reset warnings at 3600/900/300/60 s left
     environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava

@@ -41,6 +41,7 @@ Thread g_thread = nullptr;
 std::atomic<bool> g_quit{false};
 uint32_t g_useClock = 0;
 uint32_t g_cellReads = 0;
+bool g_indoors = false;
 
 int findTile(int tx, int ty) {
     uint32_t lo = 0, hi = (uint32_t)g_tilesv.size();   // sorted by (tx, ty)
@@ -121,6 +122,7 @@ void unload() {
     if (g_file) std::fclose(g_file);
     g_file = nullptr;
     g_h = nullptr;
+    g_indoors = false;
     g_tilesv.clear();
     g_cellOff.clear();
     g_sortedOffs.clear();
@@ -130,6 +132,7 @@ void unload() {
 }
 
 bool loaded() { return g_h != nullptr; }
+bool indoorsToo() { return g_indoors; }
 float occRange() { return g_h ? g_h->occRange : 0.0f; }
 const char* status() { return g_status; }
 
@@ -141,6 +144,10 @@ bool load(const char* packPath, uint32_t buildId) {
     char* slash = std::strrchr(path, '/');
     if (dot && (!slash || dot > slash)) *dot = 0;
     if (std::strlen(path) + 5 >= sizeof path) return false;
+    // map0 / map1 are the continents; every other map<ID> is an instance
+    const char* name = std::strrchr(path, '/');
+    name = name ? name + 1 : path;
+    const bool instance = !std::strncmp(name, "map", 3) && std::strcmp(name, "map0") && std::strcmp(name, "map1");
     std::strcat(path, ".pvs");
     FILE* f = std::fopen(path, "rb");
     if (!f) { std::snprintf(g_status, sizeof g_status, "no %.150s", path); return false; }
@@ -170,6 +177,7 @@ bool load(const char* packPath, uint32_t buildId) {
             return fail("damaged cell table");
     g_hdr = h;
     g_h = &g_hdr;
+    g_indoors = instance;
     g_tilesv.swap(tiles);
     g_cellOff.swap(offs);
     g_sortedOffs.clear();

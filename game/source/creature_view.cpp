@@ -1135,10 +1135,35 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
     out.clear();
     ++frame_;
     ready_ = 0;
-    for (const CreatureSeen& c : seen) {
+    for (const CreatureSeen& c : seen) units_[c.guid].frame = frame_;
+    // the ones drawn a moment ago that are no longer listed: drawn on where they were, fading
+    static std::vector<CreatureSeen> leaving;
+    leaving.clear();
+    for (auto& [guid, u] : units_) {
+        if (u.frame == frame_) continue;
+        const uint32_t gone = nowMs - u.lastSeenMs;
+        if (!fadeOut || u.shownFade <= 0.0f || u.listed.vanishAtOnce || gone >= kFadeOutMs) { u.shownFade = 0; continue; }
+        CreatureSeen c = u.listed;
+        c.leaving = true;
+        c.speed = 0;
+        c.moveFlags = 0;
+        c.farFade = u.shownFade * (1.0f - (float)gone / (float)kFadeOutMs);
+        leaving.push_back(c);
+    }
+    for (size_t n = 0; n < seen.size() + leaving.size(); ++n) {
+        const CreatureSeen& c = n < seen.size() ? seen[n] : leaving[n - seen.size()];
         Unit& u = units_[c.guid];
         u.frame = frame_;
-        u.lastSeenMs = nowMs ? nowMs : 1;
+        if (!c.leaving) {
+            // back while it was still fading out: it fades in again from about where it had got to
+            const uint32_t gone = u.lastSeenMs ? nowMs - u.lastSeenMs : 0;
+            if (fadeOut && u.shownMs && u.shownFade > 0.0f && gone > 100 && gone < kFadeOutMs) {
+                const uint32_t had = (uint32_t)(u.shownFade * (1.0f - (float)gone / (float)kFadeOutMs) * (float)kFadeMs);
+                u.shownMs = std::max(1u, nowMs - had);
+            }
+            u.lastSeenMs = nowMs ? nowMs : 1;
+            u.listed = c;
+        }
         u.drawn = false;
         // A display that broke while loading stayed broken for as long as the unit was listed. Others leave and come
         // back; our own character is always listed, so one failure on arrival hid it until the next login.
@@ -1203,7 +1228,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         }
         if (!u.disp || !u.disp->ready()) continue;
         const uint8_t* blob = u.disp->model->blob;
-        if (!c.isGo) { noteModel(blob, c.displayId); noteUnit(c); }
+        if (!c.isGo && !c.leaving) { noteModel(blob, c.displayId); noteUnit(c); }
         if (!u.shownMs) u.shownMs = nowMs ? nowMs : 1;
         if (!c.isGo && u.disp->model->h) {   // 6.74: sizes, once per display - the three terms and the model's height (to see which one is off)
             static uint32_t said[80];
@@ -1224,7 +1249,8 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         {   // stage 6.12: appearing (kFadeMs from the first frame drawn), and fading out at the far edge
             const uint32_t age = nowMs - u.shownMs;
             float f = fadeIn && age < kFadeMs ? (float)age / (float)kFadeMs : 1.0f;
-            if (fadeIn) f = std::min(f, c.farFade);
+            if (fadeIn || c.leaving) f = std::min(f, c.farFade);
+            if (!c.leaving) u.shownFade = f;
             ci.fade = f >= 0.97f ? 1.0f : f;
             if (c.veiled) ci.fade = std::min(ci.fade, 0.4f);
             if (c.ghost) { ci.fade = std::min(ci.fade, 0.5f); ci.tint = 0x00FFC890u; }   // 6.62: R 0x90, G 0xC8, B 0xFF
@@ -1262,14 +1288,13 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             out.push_back(mi);
         }
         AnimChoice a = u.anim.update(blob, c, riding, nowMs);
-        if (a.bowPull && !c.dead) {
+        if (a.bowPull && !c.dead && !c.leaving) {
             BowPull p;
             p.guid = c.guid;
             p.pos[0] = c.pos[0]; p.pos[1] = c.pos[1]; p.pos[2] = c.pos[2];
             bowPulls_.push_back(p);
         }
-        notePlay(c, blob, a, riding);
-        noteIdleLarge(c, blob, a, u.disp->d);
+        if (!c.leaving) { notePlay(c, blob, a, riding); noteIdleLarge(c, blob, a, u.disp->d); }
         u.last = a;
         u.lastBlob = blob;
         ci.seq = a.seq;
@@ -1318,7 +1343,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         }
         out.push_back(ci);
         u.drawn = true;
-        ++ready_;
+        if (!c.leaving) ++ready_;
     }
     // #358: at most kGraceUnits are kept that way. Running through a city drops units all the time, and every
     // one held its model and textures for the whole grace, on top of the crowd that is drawn.

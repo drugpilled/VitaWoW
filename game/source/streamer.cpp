@@ -32,7 +32,6 @@
 #include "collision_retry.hpp"
 #include "collision_reserve.hpp"
 #include "terrain_guard.hpp"
-#include "los_terrain.hpp"
 #include "terrain_sweep.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
@@ -225,7 +224,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
         // Small-reconvert update overlays: one data category re-made by an update script instead of a full
         // reconvert. Each category has its own slot (commonu-creatures.w3dp; the grass pair
         // commonu-grass.w3dp + map<ID>u-grass.w3dp; the plants set
-        // commonu-plants.w3dp + a map<ID>u-plants.w3dp per map; commonu-water.w3dp; commonu-spells.w3dp), so sequential updates compose instead of overwriting
+        // commonu-plants.w3dp + a map<ID>u-plants.w3dp per map; commonu-water.w3dp; commonu-spells.w3dp; map<ID>u-nav.w3dp), so sequential updates compose instead of overwriting
         // each other; the pre-category slots (commonu.w3dp / map<ID>u.w3dp) are still read, categorised by
         // their entry types. Unlike extras below, an applicable overlay's entries WIN ties and its revision
         // counts as installed -- but only under the whole contract: it applies on exactly its from-revision
@@ -238,6 +237,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             std::vector<Slot> slots;
             const std::string mapBase = std::string(p).substr(0, strlen(p) - 5);   // ".../map<ID>"
             if (strlen(p) > 5 && !strcmp(p + strlen(p) - 5, ".w3dp")) {
+                slots.push_back({mapBase + "u-nav.w3dp", W3D_UPDATE_NAV, true, false});
                 slots.push_back({mapBase + "u-grass.w3dp", W3D_UPDATE_GRASS, true, false});
                 slots.push_back({std::string(dir) + "commonu-grass.w3dp", W3D_UPDATE_GRASS, false, false});
                 slots.push_back({mapBase + "u-plants.w3dp", W3D_UPDATE_PLANTS, true, false});
@@ -338,7 +338,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             // step from the same conversion; half a pair applies and credits nothing.
             struct Group { uint32_t category; std::vector<const Cand*> files; uint32_t from, to; };
             std::vector<Group> groups;
-            for (uint32_t category : {W3D_UPDATE_SPELLS, W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
+            for (uint32_t category : {W3D_UPDATE_NAV, W3D_UPDATE_SPELLS, W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
                 std::vector<const Cand*> chosen;
                 for (bool mapSlot : {true, false}) {
                     const Cand* best = nullptr;
@@ -547,7 +547,7 @@ bool Model::texturesReady() const {
 // ================================================================== internals
 namespace {
 
-enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground, Grass };
+enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground, Grass, Nav };
 
 struct Job {
     JobKind kind;
@@ -648,6 +648,7 @@ float readKey(const float a[3], uint8_t cls) {
 }
 
 struct CollLoad;
+static bool g_navWanted = false;   // the offline world is being entered or played: tiles bring their walking map
 static LocalLightCatalog g_localLights;
 struct TileExt : Tile {
     // The pack index stays immutable until all tile jobs are drained.
@@ -661,6 +662,9 @@ struct TileExt : Tile {
     bool collLinear = false;         // t->coll came from the linear heap (the normal heap was full)
     uint8_t* grndRead = nullptr;     // unpublished worker buffer; never exposed by tile queries
     uint8_t* liqRead = nullptr;
+    uint8_t* nav = nullptr;           // the walking map (NAVM), for the offline world's creatures
+    uint32_t navSize = 0;
+    bool navReady = false;
 };
 // One COLL read; outlives a tile released while it is in flight (tile = nullptr then).
 struct CollLoad {
@@ -1030,7 +1034,7 @@ void finishJob(Job* j, u64 t1) {
     }
     if (j->ok && j->kind != JobKind::Placement && j->kind != JobKind::Collision && j->kind != JobKind::Display &&
         j->kind != JobKind::CharInfo && j->kind != JobKind::CharImg && j->kind != JobKind::Item &&
-        j->kind != JobKind::Liquid && j->kind != JobKind::Ground && j->kind != JobKind::Grass) {   // CPU-only data needs no flush
+        j->kind != JobKind::Liquid && j->kind != JobKind::Ground && j->kind != JobKind::Grass && j->kind != JobKind::Nav) {   // CPU-only data needs no flush
         // Write the data back from THIS core's L1 cache: ARM11 MPCore cache
         // maintenance is per-core, and the GPU/GX engine read memory directly,
         // so a flush issued later on the main core may not see these lines.
@@ -1552,6 +1556,7 @@ void finishTileRelease(TileExt* t) {
     freeColl(t->grndRead,false);
     freeColl(t->liqRead,false);
     if (t->grass) { free(t->grass); t->grass = nullptr; }
+    if (t->nav) { free(t->nav); t->nav = nullptr; }
     if (t->coll) { freeColl(t->coll, t->collLinear); g_stats.collBytes -= t->collSize; t->coll = nullptr; }
     if (t->collLoad) t->collLoad->tile = nullptr;   // freed when the read completes
     g_tiles.erase(std::remove(g_tiles.begin(), g_tiles.end(), t), g_tiles.end());
@@ -1641,6 +1646,14 @@ bool requestTile(int tx, int ty) {
     requestLiquid(t,t->liquidEntry);
     // Exact ground is read with terrain; a transient failure retries near the player.
     requestGround(t,t->groundEntry);
+    if (const W3dEntry* ne = g_navWanted ? g_index->find(W3D_ENTRY_NAV, id) : nullptr) {
+        t->nav = (uint8_t*)malloc(ne->size);
+        if (t->nav) {
+            t->navSize = ne->size;
+            submit(JobKind::Nav, ne, t->nav, t);
+            t->pendingJobs++;
+        }
+    }
     if (const W3dEntry* gre = g_index->find(W3D_ENTRY_GRASS, id)) {   // WoWVita: the ground effects (grass), CPU-only
         t->grass = (uint8_t*)malloc(gre->size);
         if (t->grass) {
@@ -1994,6 +2007,7 @@ void onJobDone(Job* j) {
         case JobKind::Liquid:
         case JobKind::Ground:
         case JobKind::Grass:
+        case JobKind::Nav:
         case JobKind::Placement: {
             TileExt* t = (TileExt*)j->owner;
             t->pendingJobs--;
@@ -2102,6 +2116,10 @@ void onJobDone(Job* j) {
             if (j->kind == JobKind::Liquid) { freeColl(t->liqRead,false); t->liqRead = nullptr; }
             if (j->kind == JobKind::Ground) { freeColl(t->grndRead,false); t->grndRead = nullptr; }
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
+            if (j->kind == JobKind::Nav) {
+                if (j->ok && !t->doomed) t->navReady = true;
+                else if (t->nav) { free(t->nav); t->nav = nullptr; }
+            }
             if (t->pendingJobs == 0) {
                 if (t->doomed) finishTileRelease(t);
                 else if (!t->th) releaseTile(t); // failed TERR: free the slot; retry only after backoff
@@ -2294,7 +2312,7 @@ bool orphaned(const Job* j) {
         case JobKind::Display: return ((const CreatureDisplay*)j->owner)->refs <= 0;
         case JobKind::Item: return ((const ItemDisplay*)j->owner)->refs <= 0;
         case JobKind::CharImg: return ((const CharImg*)j->owner)->refs <= 0;
-        case JobKind::Terrain: case JobKind::Water: case JobKind::Liquid: case JobKind::Ground: case JobKind::Grass: case JobKind::Placement:
+        case JobKind::Terrain: case JobKind::Water: case JobKind::Liquid: case JobKind::Ground: case JobKind::Grass: case JobKind::Nav: case JobKind::Placement:
             return ((const TileExt*)j->owner)->doomed;
         case JobKind::Collision: {
             const CollLoad* c = (const CollLoad*)j->owner;
@@ -3083,6 +3101,17 @@ void streamerSetView(float yaw) {
 
 void streamerSetBoost(bool on) { g_boost = on; }
 void streamerSetWorldWanted(bool on) { g_worldWanted = on; }
+void streamerSetNavWanted(bool on) { g_navWanted = on; }
+size_t streamerNavTiles(uint32_t* ids, const uint8_t** blobs, uint32_t* sizes, size_t max) {
+    size_t n = 0;
+    for (const TileExt* t : g_tiles)
+        if (n < max && !t->doomed && t->navReady && t->nav) {
+            ids[n] = w3d_tile_id(t->tx, t->ty);
+            blobs[n] = t->nav;
+            sizes[n++] = t->navSize;
+        }
+    return n;
+}
 void streamerSetCollisionAnchor(const float* feet) {
     g_havePhysicsFeet = feet && std::isfinite(feet[0]) && std::isfinite(feet[1]) && std::isfinite(feet[2]) &&
                        std::abs(feet[0]) <= 64.0f*kTileSize && std::abs(feet[1]) <= 64.0f*kTileSize;
@@ -4037,9 +4066,7 @@ int streamerFloorsAt(float wx, float wy, int max, float* zs, uint16_t* flags) { 
 static bool buildingFloorNear(const uint8_t* coll, float x, float y, float zFeet) {
     static const float kOff[9][2] = {{0, 0}, {2.5f, 0}, {-2.5f, 0}, {0, 2.5f}, {0, -2.5f}, {1.8f, 1.8f}, {-1.8f, 1.8f}, {1.8f, -1.8f}, {-1.8f, -1.8f}};
     for (const auto& o : kOff) {
-        float below=0,above=0;
-        if ((w3d_coll_query_filtered(coll,x+o[0],y+o[1],zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
-            below>zFeet-3.0f) return true;
+        if (w3d_coll_floor_over(coll, x + o[0], y + o[1], zFeet - 3.0f, zFeet + kStepHeight, W3D_COLL_M2)) return true;
     }
     return false;
 }
@@ -4489,29 +4516,10 @@ bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float 
     return true;
 }
 
-// WoWVita: line of sight for the offline server (vMaNGOS IsWithinLOS: vmaps). The terrain along the segment (a hill between
-// the two) and the collision of buildings in the tiles it crosses; where nothing is loaded the answer is "yes" (as a
-// server without vmaps answers).
+// WoWVita: line of sight for the offline server, as vMaNGOS has it (Map::isInLineOfSight: the vmaps, which hold buildings
+// and objects but not the ground, and M2 doodads left out): a hill between two units does not block. Where nothing is loaded
+// the answer is "yes", as a server without vmaps answers.
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2) {
-    const float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
-    const float len = std::sqrt(dx * dx + dy * dy);
-    const int steps = los_terrain::sampleSteps(len);
-    for (int s = 1; s < steps; ++s) {   // the ground: sampled every 2 yards (not the ends: where the two stand)
-        const float f = (float)s / (float)steps;
-        const float sx = x1 + dx * f, sy = y1 + dy * f, eye = z1 + dz * f;
-        float g;
-        bool hole = false;
-        if (!streamerGroundHeightEx(sx, sy, &g, &hole)) continue;
-        // In a cave or building the terrain overhead is the roof over a building floor, not a hill
-        // between the two: counting it blocked every shot and aggro check beyond point blank in
-        // caves (#270/#271). The building's own collision below still blocks real walls.
-        // Asked only where the ground does stand in the way: the floor search is up to nine collision
-        // queries, and running it at every sample of every sight line made crowded places crawl (#358).
-        if (los_terrain::sampleBlocks(g, eye, hole, [&] {
-                Tile* t = tileAt(sx, sy);
-                return t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
-            })) return false;
-    }
     return streamerWallsClear(x1, y1, z1, x2, y2, z2);
 }
 

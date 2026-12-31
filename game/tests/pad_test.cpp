@@ -268,6 +268,33 @@ int main() {
         pmod.cancelTransient();
         q = press(pmod, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT);
         CHECK(!q.context, "modal zeroing: SELECT held into it opens no menu");
+        // a loading screen / portal / cinematic owns the buttons the same way
+        // (main.cpp treats them as modal notices and calls cancelTransient):
+        // Circle/Square/START held through one answer/open nothing on the way
+        // out, and a fresh press after letting go works as usual
+        Pad pscene;
+        press(pscene, f, 0, KEY_A);   // Circle down as the loading screen lands
+        pscene.cancelTransient();
+        q = press(pscene, f, KEY_A, 0);
+        CHECK(!q.cancel, "scene-owned: Circle held through loading cancels nothing");
+        q = press(pscene, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_A);
+        CHECK(!q.cancel, "scene-owned: Circle let go after loading cancels nothing");
+        CHECK(press(pscene, f, 0, KEY_A).cancel, "scene-owned: Circle fresh after loading cancels again");
+        press(pscene, f, 0, KEY_Y);   // Square down as the cinematic starts
+        pscene.cancelTransient();
+        for (int k = 0; k < 40; ++k) q = press(pscene, f, KEY_Y, 0);
+        CHECK(!q.interact && q.dir == 0, "scene-owned: Square held through a cinematic interacts/auto-runs nowhere");
+        q = press(pscene, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_Y);
+        CHECK(!q.interact, "scene-owned: Square let go after a cinematic interacts nowhere");
+        CHECK(press(pscene, f, 0, KEY_Y).interact, "scene-owned: Square fresh after a cinematic interacts again");
+        press(pscene, f, 0, KEY_START);
+        pscene.cancelTransient();
+        q = press(pscene, f, KEY_START, 0);
+        CHECK(!q.menu, "scene-owned: START held through a portal opens no menu");
+        q = press(pscene, f, KEY_START | KEY_B, KEY_B);
+        CHECK(q.jump && !q.menu, "scene-owned: START held through a portal suppresses no fresh Cross");
+        press(pscene, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_START | KEY_B);
+        CHECK(press(pscene, f, 0, KEY_START).menu, "scene-owned: START fresh after a portal opens the menu again");
         // START held: later presses are START's too, and stay dead after it lets go
         Pad pstart;
         press(pstart, f, 0, KEY_START);

@@ -37,7 +37,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
-10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
+10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
+    reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
+    transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
+    position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
 12. Objects: no chair sit action; used-object state is lost on save.

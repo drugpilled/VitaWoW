@@ -53,7 +53,21 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     save 46, current and stabled pets; the Infernal's break-free is done - see section 3 item 18.)
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
-16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
+16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
+    carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
+    1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
+    (a pet always swims, never flies). Engine: (a) Unit::IsInAccessablePlaceFor - a ground-only (or flying) creature does not
+    aggro a target in the water, a water-only one none on land (both aggro paths; a flyer has no 3 yd height limit);
+    (b) a ground-only creature does not step into water deeper than 1.5 yd (GetMinSwimDepth) and a water-only one does not
+    leave the water (moveToward; one already in the wrong place may step out), so a chase ends at the shoreline and the existing
+    unreachable timer (3 s evade mode, 24 s EnterEvadeMode) takes over; (c) CanFly creatures spawn and respawn flying
+    (SetFly(CanFly)), keep their spawn height, fly straight (no walking map), pursue the target's height in the chase and on
+    the way home (melee reach is 3D for them), and a dead flyer falls to the ground (FallGround); (d) a water-only swimmer moves
+    freely between the sea floor and its float line and pursues the target's depth. Cost: liquid + ground lookups only for
+    creatures of a restricted inhabit type (ground-only ~2100 entries), cached per 0.4 yd; nothing for the default type.
+    Not ported: the slope limit (MOVE_EXCLUDE_STEEP_SLOPES) and magma/slime avoidance - they need the navmesh (skipped);
+    random flyer wander is the horizontal circle at the spawn height (no 3D random point); a flyer's spline flight packets
+    are the existing scriptFly ones; summoned creatures do not take SetFly(CanFly). Test: ONLY_MOVEMENT.
 17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
 18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
     Skeram's auras 2313 / 26525 / 26526 are in the pack (tools/offline_data/add_spells.py). Skeram's turned companion
@@ -207,9 +221,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
-20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): swim height, water-only shoreline stopping, liquid and
-    slope restrictions, vertical pursuit. Not pathfinding in itself, so it stays open; it overlaps the skipped navmesh work,
-    so the owner may want to fold it into the skip.
+20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime
+    restrictions, which belong to the skipped navmesh work.
 21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
     creatures pin their grid) is not modelled; the pack has no such field.
 22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
@@ -234,7 +247,7 @@ Still absent from the pack (checked):
 |---|---|
 | spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
-| `INHB` (creature inhabit type) | capability-aware movement (item 20) |
+| `INHB` (creature inhabit type) | now in the pack (item 16) |
 | battlemaster entries | accepted (battlegrounds) |
 
 Not re-verified one by one: the other ids the older rows name ("rides EK_SPELLS / EK_TEXTS for the rebuild"); the ones probed

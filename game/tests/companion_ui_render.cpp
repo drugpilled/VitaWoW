@@ -1504,6 +1504,22 @@ int main(int argc, char** argv) {
             require(ui.pageSignature(s, false) != tradeSig, "their acceptance changing is a new page");
             s.trade.theyAccepted = false;
             require(ui.pageSignature(s, false) == tradeSig, "the same trade offer is the same page");
+            // the offered instance itself: enchant / random property / durability
+            // tell twins of one entry apart, in the page and on Accept's stamp
+            s.trade.theirs.slots[0].entry = 9102; s.trade.theirs.slots[0].count = 1;
+            shot("21zi3_trade_instance");
+            const uint64_t tradeInstSig = ui.pageSignature(s, false);
+            const uint64_t acceptStamp = stampOf(GameUi::Act::TradeAccept);
+            s.trade.theirs.slots[0].enchant = 7;
+            require(ui.pageSignature(s, false) != tradeInstSig, "a trade enchant changing is a new page");
+            shot("21zi4_trade_enchant");
+            require(stampOf(GameUi::Act::TradeAccept) != acceptStamp, "Accept's stamp follows the enchant");
+            s.trade.theirs.slots[0].enchant = 0; s.trade.theirs.slots[0].randomProperty = 9;
+            require(ui.pageSignature(s, false) != tradeInstSig, "a trade random property changing is a new page");
+            s.trade.theirs.slots[0].randomProperty = 0;
+            s.trade.theirs.slots[0].durability = 40; s.trade.theirs.slots[0].maxDurability = 50;
+            require(ui.pageSignature(s, false) != tradeInstSig, "trade durability changing is a new page");
+            s.trade.theirs.slots[0] = TradeSlotView{};
             s.trade.phase = TradeState::Phase::None; s.trade.with = 0;
             const uint64_t noTradeSig = ui.pageSignature(s, false);
             s.trade.mine.gold = 999;
@@ -1531,6 +1547,26 @@ int main(int argc, char** argv) {
                 shot("21zj3_vendor_stock");
                 require(stampOf(GameUi::Act::VendorBuy) != buyStamp, "Buy's stamp follows the stock");
                 s.vendor.items[0].stock = 3;
+                // Buy 5 names the total for five, and is untappable past the purse
+                s.vendor.items[0].stock = 10; s.vendor.items[0].price = 100;
+                shot("21zj3b_buy5");
+                {
+                    const GameUi::Button* b5 = nullptr;
+                    for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::VendorBuy && b.arg == 5) b5 = &b;
+                    require(b5 != nullptr, "Buy 5 tappable when five are affordable");
+                    int glyphs = 0;
+                    for (const auto& q : ui.screen().q) {
+                        if (q.mode != kHudAlpha) continue;
+                        const int cx = (q.x0 + q.x1) / (2 * kHudSub), cy = (q.y0 + q.y1) / (2 * kHudSub);
+                        if (cx >= b5->x && cx < b5->x + b5->w && cy >= b5->y && cy < b5->y + b5->h) ++glyphs;
+                    }
+                    require(glyphs == 2 * 8, "Buy 5 label drawn whole with the total (5s 0c)");
+                }
+                s.vendor.items[0].price = 30000;   // five for 15g, purse is 10g
+                shot("21zj3c_buy5_unaffordable");
+                for (const auto& b : ui.buttons())
+                    require(!(b.act == GameUi::Act::VendorBuy && b.arg == 5), "Buy 5 untappable when five are unaffordable");
+                s.vendor.items[0].price = 100; s.vendor.items[0].stock = 3;
                 ui.vendorMode_ = 1; ui.vendorSel_ = 0;
                 shot("21zj4_vendor_sell");
                 const uint64_t sellItemStamp = stampOf(GameUi::Act::VendorSell);
@@ -1538,6 +1574,11 @@ int main(int argc, char** argv) {
                 ui.vendorSel_ = 1;
                 shot("21zj5_vendor_sell_item");
                 require(stampOf(GameUi::Act::VendorSell) != sellItemStamp, "Sell's stamp follows the item");
+                // Sell junk names its total: 12 silk at 25c is 3s
+                s.items_[9106].quality = 0; s.items_[9106].sellPrice = 25;
+                shot("21zj5b_sell_junk_total");
+                glyphsIn(GameUi::Act::VendorSellJunk, "Sell junk (1) 3s 0c");
+                s.items_[9106].quality = 1; s.items_[9106].sellPrice = 0;
                 // companion repairs: member + quote, all + total
                 const std::vector<PartyMember> savedParty = s.party.members;
                 PartyMember mate; mate.guid = 0xC01; mate.name = "Mate";
@@ -1565,6 +1606,25 @@ int main(int argc, char** argv) {
                 worn->fields[UF::ITEM_FIELD_DURABILITY] = 80;
                 shot("21zj9_repair_mine_price");
                 require(stampOf(GameUi::Act::VendorRepair) != ownRepairStamp, "own Repair's stamp follows its price");
+                // a quote past the purse (or no quote) asks first: repair-all
+                // pays item by item, so it must not spend silently on a partial
+                {
+                    GameUi::Output ro;
+                    const uint32_t repairsBefore = s.repairs;
+                    me->fields[UF::PLAYER_FIELD_COINAGE] = 50;   // quote is 2s
+                    ui.doAction(s, in, GameUi::Act::VendorRepair, 0, ro);
+                    require(ui.confirmText_.find("more than you have") != std::string::npos &&
+                            s.repairs == repairsBefore, "repair past the purse asks, spends nothing");
+                    ui.doAction(s, in, GameUi::Act::ConfirmNo, 0, ro);
+                    me->fields[UF::PLAYER_FIELD_COINAGE] = 100000;
+                    const auto durRow = s.durCosts[38];
+                    s.durCosts.erase(38);   // no tables: the price is unknown
+                    ui.doAction(s, in, GameUi::Act::VendorRepair, 0, ro);
+                    require(ui.confirmText_.find("price unknown") != std::string::npos &&
+                            s.repairs == repairsBefore, "repair at an unknown price asks, spends nothing");
+                    ui.doAction(s, in, GameUi::Act::ConfirmNo, 0, ro);
+                    s.durCosts[38] = durRow;
+                }
                 worn->fields[UF::ITEM_FIELD_DURABILITY] = 0;
                 worn->fields[UF::ITEM_FIELD_MAXDURABILITY] = 0;
                 s.items_[9101].cls = 0; s.items_[9101].subclass = 0;
@@ -1589,8 +1649,25 @@ int main(int argc, char** argv) {
                 require(ui.pageSignature(s, false) != buybackSig, "a buyback row changing is a new page");
                 putBuyback(1, 0); putBuyback(2, 702);
                 require(ui.pageSignature(s, false) != buybackSig, "a buyback row moving slot is a new page");
-                putBuyback(0, 0); putBuyback(2, 0);
-                s.objects.objs_.erase(701); s.objects.objs_.erase(702);
+                // the pager offsets the rows: page two shows rows 5-7, not 1-4 again
+                for (uint64_t g = 703; g <= 707; ++g) addObj(g, 9106, 1, false);
+                for (int i = 0; i < 7; ++i) putBuyback(i, 701 + (uint64_t)i);
+                ui.vendorSel_ = -1; ui.vendorPage_ = 1;
+                shot("21zj10b_buyback_page2");
+                {
+                    int picks[3] = {-1, -1, -1}, np = 0;
+                    bool pager = false;
+                    for (const auto& b : ui.buttons()) {
+                        if (b.act == GameUi::Act::VendorPick && np < 3) picks[np++] = b.arg;
+                        if (b.act == GameUi::Act::PagePrev) pager = true;
+                    }
+                    require(np == 3 && picks[0] == 4 && picks[1] == 5 && picks[2] == 6,
+                            "buyback page two rows are offset by the page");
+                    require(pager, "buyback draws its pager");
+                }
+                ui.vendorPage_ = 0;
+                for (int i = 0; i < 7; ++i) putBuyback(i, 0);
+                for (uint64_t g = 701; g <= 707; ++g) s.objects.objs_.erase(g);
                 s.vendor.open = false; s.vendor.npc = 0; s.vendor.items.clear(); s.vendor.canRepair = false;
                 ui.vendorMode_ = 0; ui.vendorSel_ = -1;
             }
@@ -1628,6 +1705,11 @@ int main(int argc, char** argv) {
                 require(unstableStamp != 0 && stampOf(GameUi::Act::StableStable) != 0 &&
                         stampOf(GameUi::Act::StableBuy) != 0, "stable buttons carry their pet / slot stamps");
                 glyphsIn(GameUi::Act::StableBuy, "Buy a slot 50s 0c");
+                s.stableSlotPrices.erase(2);   // not in the tables: no made-up price, like the bank's
+                require(s.stableSlotPrice() == 0, "unknown stable price is unknown");
+                shot("21zm1b_stable_unknown_price");
+                glyphsIn(GameUi::Act::StableBuy, "Buy a slot");
+                s.stableSlotPrices[2] = 5000;
                 s.stable.pets[1].number = 13;
                 shot("21zm2_stable_pet");
                 require(stampOf(GameUi::Act::StableUnstable) != unstableStamp, "Take out's stamp follows the pet");

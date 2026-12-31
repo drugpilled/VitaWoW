@@ -358,6 +358,8 @@ Repair	Réparer
 Repair mine (worn+bags)	Réparer les miens (portés+sacs)
 Repair mine (worn+bags): none	Réparer les miens (portés+sacs) : rien
 Repair mine (worn+bags) up to	Réparer les miens (portés+sacs) jusqu'à
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Prix de réparation inconnu : seuls certains objets, pour tout votre argent. Réparer ?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Réparer jusqu'à %s dépasse votre argent : seuls certains objets, pour tout. Réparer ?
 This vendor has nothing to sell.	Ce vendeur n'a rien à vendre.
 Buy 5	Achetez-en 5
 tap an item	appuyez sur un élément
@@ -2769,7 +2771,7 @@ Multiplies the experience for killing creatures	Multiplie l'expérience pour tue
 XP from quests	XP des quêtes
 Multiplies the experience quests give	Multiplie l'expérience que donnent les quêtes
 Item drops	Butin d'objets
-Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multiplie le butin hors groupe (tués, coffres, poches, récolte, quête) ; parts de groupe égales
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multiplie le butin hors groupe (tués, coffres, poches, récolte, quête) ; parts de groupe égales si Groupes de butin est activé
 Money drops	Butin d'argent
 Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplie l'argent de butin (tués, coffres, vol à la tire) et l'or de quête au niveau max ; argent de quête égal
 Respawn time	Temps de réapparition
@@ -2807,7 +2809,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid re
 Holidays	Fêtes
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'hiver, Sanssaint, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
-Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Souple : héritages évolutifs pour les recrues, réparations des compagnons 1/4. Stricte : équipement ordinaire, réparations 1/2.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Souple : héritages pour les recrues, réparations 1/4. Stricte : équipement ordinaire pour les recrues, réparations 1/2.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
 Hardcore	Stricte
 Casual	Souple

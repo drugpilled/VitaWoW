@@ -359,6 +359,8 @@ Repair	Reparar
 Repair mine (worn+bags)	Reparar os meus (vestidos+bolsas)
 Repair mine (worn+bags): none	Reparar os meus (vestidos+bolsas): nada
 Repair mine (worn+bags) up to	Reparar os meus (vestidos+bolsas) até
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Preço do reparo desconhecido: pode consertar só alguns itens, gastando o que você tem. Reparar?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Reparar até %s é mais do que você tem: pode consertar só alguns itens, gastando tudo. Reparar?
 This vendor has nothing to sell.	Este vendedor não tem nada para vender.
 Buy 5	Comprar 5
 tap an item	toque em um item
@@ -2770,7 +2772,7 @@ Multiplies the experience for killing creatures	Multiplica a experiência por ma
 XP from quests	XP de missões
 Multiplies the experience quests give	Multiplica a experiência que missões dão
 Item drops	Saque de itens
-Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multiplica saque sem grupo (mortes, baús, bolsos, coleta, missão); cotas de grupo iguais
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multiplica saque sem grupo (mortes, baús, bolsos, coleta, missão); cotas de grupo iguais com Grupos de saque ligado
 Money drops	Saque de dinheiro
 Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplica dinheiro de saque (mortes, baús, furto) e ouro de missão no nível máx.; dinheiro de missão igual
 Respawn time	Tempo de reaparecimento
@@ -2808,7 +2810,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide per
 Holidays	Eventos festivos
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Noturnália, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
-Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Leve: heranças que escalam para os novos, reparos dos companheiros 1/4. Estrita: equipamento comum, reparos 1/2.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Leve: heranças para os novos, reparos 1/4. Estrita: equipamento comum para os novos, reparos 1/2.
 Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
 Hardcore	Estrita
 Casual	Leve

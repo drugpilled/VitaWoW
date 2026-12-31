@@ -213,6 +213,8 @@ int main() {
         std::fputs("# mine\n"
                    "# Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.\n"
                    "# Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.\n"
+                   "# Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.\n"
+                   "# Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged\n"
                    "Rate.XP.Kill=2banana\nDurability=off banana\nParty.Hardcore=1e-9999\n", f);
         std::fclose(f);
         realmResetDefaults();
@@ -229,7 +231,9 @@ int main() {
         assert(all.find("# mine") != std::string::npos);
         assert(all.find("new hires get scaling") == std::string::npos);   // stale generated help gone
         assert(all.find("New hires only") == std::string::npos);   // the next wording too (repairs reprice everyone)
-        assert(all.find("Casual: scaling heirlooms for new hires, companion repairs 1/4") != std::string::npos);
+        assert(all.find("Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires") != std::string::npos);
+        assert(all.find("group shares unchanged while Loot groups is on") != std::string::npos);
+        assert(all.find("group shares unchanged\n") == std::string::npos);   // the caveat-less wording is gone
     }
     for (int be = 0; be <= 1; ++be) {
         f = std::fopen(path, "wb"); assert(f);

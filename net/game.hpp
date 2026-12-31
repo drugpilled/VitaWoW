@@ -505,7 +505,10 @@ struct AuctionWindow {
     uint32_t lastAction = 0, lastError = 0xFFFFFFFFu;   // SMSG_AUCTION_COMMAND_RESULT
 };
 // Trade with a player (SMSG_TRADE_STATUS / _EXTENDED, vMaNGOS TradeHandler).
-struct TradeSlotView { uint32_t entry = 0, display = 0, count = 0; };
+struct TradeSlotView {   // one offered instance: its enchant / random property / durability tell twins apart
+    uint32_t entry = 0, display = 0, count = 0;
+    uint32_t enchant = 0, randomProperty = 0, maxDurability = 0, durability = 0;
+};
 struct TradeOffer { uint32_t gold = 0; TradeSlotView slots[7]; };
 struct TradeState {
     enum class Phase : uint8_t { None, Asked, Proposed, Open };   // Asked: they want to trade with us
@@ -1017,7 +1020,7 @@ public:
     std::unordered_map<uint32_t, float> durQuality;
     bool loadTooltipItemSets(const char* path);
     uint32_t bankBagSlotPrice() const;    // the next bank bag slot; 0 = not in the tables
-    uint32_t stableSlotPrice() const;     // the next stable slot (the offline fallback when no table)
+    uint32_t stableSlotPrice() const;     // the next stable slot; 0 = not in the tables
     int64_t repairAllCost() const;        // worn + bags, before any reputation discount; -1 = cannot tell
     std::vector<std::string> itemSetTooltip(const ItemInfo& info);
     SpellNames spellNames;

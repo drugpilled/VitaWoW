@@ -358,6 +358,8 @@ Repair	Reparieren
 Repair mine (worn+bags)	Meine reparieren (getragen+Taschen)
 Repair mine (worn+bags): none	Meine reparieren (getragen+Taschen): nichts
 Repair mine (worn+bags) up to	Meine reparieren (getragen+Taschen) bis
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Reparaturpreis unbekannt: vielleicht nur manche Gegenstände, für alles Geld. Reparieren?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Reparatur bis %s ist mehr als du hast: vielleicht nur manche Gegenstände, für alles. Reparieren?
 This vendor has nothing to sell.	Dieser Verkäufer hat nichts zu verkaufen.
 Buy 5	Kaufen Sie 5
 tap an item	Tippen Sie auf ein Element
@@ -2769,7 +2771,7 @@ Multiplies the experience for killing creatures	Multipliziert die Erfahrung für
 XP from quests	EP von Quests
 Multiplies the experience quests give	Multipliziert die Erfahrung, die Quests geben
 Item drops	Gegenstandsdrops
-Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multipliziert Beute ohne Gruppe (Kills, Truhen, Taschen, Sammeln, Questbeute); Gruppenanteile gleich
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multipliziert Beute ohne Gruppe (Kills, Truhen, Taschen, Sammeln, Questbeute); Gruppenanteile gleich, solange Beutegruppen an sind
 Money drops	Gelddrops
 Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multipliziert Beutegeld (Kills, Truhen, Taschendiebstahl) und Questgold auf Max-Level; Questgeld gleich
 Respawn time	Respawn-Zeit
@@ -2807,7 +2809,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben 
 Holidays	Feiertage
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Schlotternächte, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
 Party Management	Gruppenverwaltung
-Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Locker: mitwachsende Erbstücke für Neue, Begleiter-Reparaturen 1/4. Streng: normale Ausrüstung, Reparaturen 1/2.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Locker: Erbstücke für Neue, Reparaturen 1/4. Streng: normale Ausrüstung für Neue, Reparaturen 1/2.
 Gear wears on death and in combat; repairs cost	Ausrüstung verschleißt bei Tod und im Kampf; Reparaturen kosten
 Hardcore	Streng
 Casual	Locker

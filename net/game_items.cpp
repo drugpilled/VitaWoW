@@ -158,10 +158,10 @@ uint32_t GameSession::bankBagSlotPrice() const {
 }
 
 uint32_t GameSession::stableSlotPrice() const {
-    const uint32_t slot = (uint32_t)stable.slots + 1;
-    const auto it = stableSlotPrices.find(slot);
-    if (it != stableSlotPrices.end()) return it->second;
-    return slot == 1 ? 500u : 5000u;   // as the offline world charges without the table
+    // No table row, no price shown (like the bank's): a made-up fallback could
+    // name less than this server charges.
+    const auto it = stableSlotPrices.find((uint32_t)stable.slots + 1);
+    return it == stableSlotPrices.end() ? 0 : it->second;
 }
 
 // What Repair (worn + bags) will charge, by the same tables and rounding the

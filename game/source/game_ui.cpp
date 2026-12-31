@@ -282,6 +282,8 @@ uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) c
             return confirmFold(key2(m.id, m.item), (uint64_t)m.money << 32 | m.itemCount);
         }
         case Act::BankBuySlot: return confirmFold(key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc), g.bankBagSlotPrice());
+        case Act::VendorRepair:   // this smith, this quoted price, this purse: Yes re-checks all three
+            return confirmFold(key2(g.vendor.npc, (uint64_t)(g.repairAllCost() + 1)), g.money());
         case Act::Destroy: {
             const std::vector<w3n::InvItem> items = listed(g);
             if (selected_ < 0 || selected_ >= (int)items.size()) return key2(0, 0);
@@ -1863,7 +1865,24 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (vendorSel_ >= 0 && vendorSel_ < (int)bb.size()) { g.buybackItem(bb[vendorSel_], now); vendorSel_ = -1; }
             break;
         }
-        case Act::VendorRepair: g.repairAll(now); break;
+        case Act::VendorRepair: {
+            // Repair-all pays item by item until the money runs out, so a quote
+            // past the purse (or no quote at all) must never spend silently on
+            // a partial repair: ask, saying so. A reputation discount can only
+            // lower the "up to" quote, so this stays a question, not a refusal.
+            const int64_t cost = g.repairAllCost();
+            if (!confirmed_ && (cost < 0 || cost > (int64_t)g.money())) {
+                confirm(cost < 0 ? std::string(tr("Repair price unknown: it may fix only some items, spending what you have. Repair?",
+                                                  "Цена ремонта неизвестна: починят лишь часть вещей, потратив ваши деньги. Ремонтировать?"))
+                                 : ui::trFormat("Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?",
+                                                "Ремонт до %s дороже ваших денег: починят лишь часть вещей, потратив всё. Ремонтировать?",
+                                                {w3n::moneyText((uint32_t)cost).c_str()}),
+                        Act::VendorRepair, 0, confirmTargetKey(g, Act::VendorRepair, 0));
+                break;
+            }
+            g.repairAll(now);
+            break;
+        }
         case Act::VendorCompRepair:
             if (!in.offline) break;
             vendorMode_ = arg ? 3 : 0; vendorPage_ = 0;

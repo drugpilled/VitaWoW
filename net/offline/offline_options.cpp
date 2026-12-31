@@ -39,7 +39,7 @@ Opt* table(int& n) {
         {"Durability", "Durability", "Gear wears on death and in combat; repairs cost", &g_durability, nullptr, nullptr, 0, 0, true},
         {"Rate.XP.Kill", "XP from kills", "Multiplies the experience for killing creatures", nullptr, &g_realm.xpKill, kRates, 4, 1.0f, false},
         {"Rate.XP.Quest", "XP from quests", "Multiplies the experience quests give", nullptr, &g_realm.xpQuest, kRates, 4, 1.0f, false},
-        {"Rate.Drop.Item", "Item drops", "Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged", nullptr, &g_realm.dropItems, kRates, 4, 1.0f, false},
+        {"Rate.Drop.Item", "Item drops", "Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on", nullptr, &g_realm.dropItems, kRates, 4, 1.0f, false},
         {"Rate.Drop.Money", "Money drops", "Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged", nullptr, &g_realm.dropMoney, kRates, 4, 1.0f, false},
         {"Rate.Respawn", "Respawn time", "x0.5 = creatures come back twice as fast", nullptr, &g_realm.respawn, kRespawn, 4, 1.0f, false},
         {"Group.XP", "Group XP", "Companions share kill XP like a group; off: full solo XP", &g_realm.groupXp, nullptr, nullptr, 0, 0, true},
@@ -58,7 +58,7 @@ Opt* table(int& n) {
         {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
         {"Holidays", "Holidays", "Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time", &g_realm.holidays, nullptr, nullptr, 0, 0, true},
-        {"Party.Hardcore", "Party Management", "Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.", &g_realm.partyHardcore, nullptr, nullptr, 0, 0, false},
+        {"Party.Hardcore", "Party Management", "Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.", &g_realm.partyHardcore, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);
     return t;
@@ -295,6 +295,8 @@ bool realmLoad(const char* path) {
         if (t == "# Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. "
                  "Changes only affect newly hired companions.") return true;
         if (t == "# Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.") return true;
+        if (t == "# Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.") return true;
+        if (t == "# Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged") return true;
         return false;
     };
     bool durabilitySeen = false;

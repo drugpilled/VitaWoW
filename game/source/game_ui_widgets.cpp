@@ -875,8 +875,14 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
         for (uint64_t v : petFeedShown_) mix(v);
     }
     if (pn == Panel::Trade) {   // the gold and who has accepted too: an Accept queued on one offer must not seal another
-        for (const auto& sl : g.trade.theirs.slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
-        for (const auto& sl : g.trade.mine.slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
+        for (const auto& sl : g.trade.theirs.slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
+        for (const auto& sl : g.trade.mine.slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
         mix(g.trade.mine.gold); mix(g.trade.theirs.gold);
         mix((g.trade.weAccepted ? 1 : 0) | (g.trade.theyAccepted ? 2 : 0));
     }

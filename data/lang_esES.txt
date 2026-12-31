@@ -358,6 +358,8 @@ Repair	Reparar
 Repair mine (worn+bags)	Reparar lo mío (puesto+bolsas)
 Repair mine (worn+bags): none	Reparar lo mío (puesto+bolsas): nada
 Repair mine (worn+bags) up to	Reparar lo mío (puesto+bolsas) hasta
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Precio de reparación desconocido: puede arreglar solo algunos objetos, gastando lo que tienes. ¿Reparar?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Reparar hasta %s es más de lo que tienes: puede arreglar solo algunos objetos, gastándolo todo. ¿Reparar?
 This vendor has nothing to sell.	Este vendedor no tiene nada que vender.
 Buy 5	Compra 5
 tap an item	toca un elemento
@@ -2769,7 +2771,7 @@ Multiplies the experience for killing creatures	Multiplica la experiencia por ma
 XP from quests	XP por misiones
 Multiplies the experience quests give	Multiplica la experiencia que dan las misiones
 Item drops	Botín de objetos
-Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multiplica botín sin grupo (muertes, cofres, bolsillos, recolección, misión); cuotas de grupo iguales
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multiplica botín sin grupo (muertes, cofres, bolsillos, recolección, misión); cuotas de grupo iguales con Grupos de botín activado
 Money drops	Botín de dinero
 Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplica dinero de botín (muertes, cofres, carterismo) y oro de misión a nivel máx.; dinero de misión igual
 Respawn time	Tiempo de reaparición
@@ -2807,7 +2809,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Los jefes de banda 
 Holidays	Festividades
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Festival de Invierno, Halloween, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
 Party Management	Gestión de grupo
-Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Relajada: herencia escalable para los nuevos, reparaciones de compañeros 1/4. Estricta: equipo ordinario, reparaciones 1/2.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Relajada: herencia para los nuevos, reparaciones 1/4. Estricta: equipo ordinario para los nuevos, reparaciones 1/2.
 Gear wears on death and in combat; repairs cost	El equipo se desgasta al morir y en combate; las reparaciones cuestan
 Hardcore	Estricta
 Casual	Relajada

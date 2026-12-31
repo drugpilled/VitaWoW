@@ -459,6 +459,26 @@ int main() {
         tr.u8(0); tr.u32(1234);   // slot entry truncated
         s.handle(0x121, tr.b, 1000);
         CHECK(s.trade.theirs.gold == 111, "truncated trade offer (gold) dropped whole");
+        // A whole extended offer keeps the instance fields (enchant, random
+        // property, durability) that tell twins of one entry apart.
+        s.trade.phase = TradeState::Phase::Open;
+        Writer trFull;
+        trFull.u8(1); trFull.u32(0); trFull.u32(0); trFull.u32(222); trFull.u32(0);
+        for (int i = 0; i < 7; ++i) {
+            trFull.u8((uint8_t)i);
+            trFull.u32(i == 0 ? 1234 : 0); trFull.u32(55); trFull.u32(1);   // entry, display, count
+            trFull.u32(0); trFull.u64(0);                                   // wrapped, gift creator
+            trFull.u32(i == 0 ? 77 : 0); trFull.u64(0);                     // enchant, creator
+            trFull.u32(0); trFull.u32(0);                                   // charges, suffix factor
+            trFull.u32(i == 0 ? 88 : 0); trFull.u32(0);                     // random property, lock
+            trFull.u32(i == 0 ? 50 : 0); trFull.u32(i == 0 ? 40 : 0);       // max durability, durability
+        }
+        s.handle(0x121, trFull.b, 1000);
+        CHECK(s.trade.theirs.gold == 222 && s.trade.theirs.slots[0].entry == 1234 &&
+              s.trade.theirs.slots[0].enchant == 77 && s.trade.theirs.slots[0].randomProperty == 88 &&
+              s.trade.theirs.slots[0].maxDurability == 50 && s.trade.theirs.slots[0].durability == 40,
+              "trade instance fields parsed");
+        s.trade.phase = TradeState::Phase::None;
         // #367: a cooldown list that does not parse costs its cooldowns, never the pet's bar.
         auto petSpells = [](uint64_t guid, bool truncateCd) {
             Writer w;

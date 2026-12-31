@@ -8,7 +8,7 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Settings tidied up", "Settings are tidier, and Controls shows what every button does. Buttons act on the person, item or price they showed, and bank, stable and repair prices show before you pay. No reconvert needed."},
+    {"Settings tidied up", "Settings are tidier, and Controls shows what every button does. Buttons act on the person, item or price they showed; bank, stable, repair, Buy 5 and Sell junk prices show before you pay, and buyback pages properly. No reconvert needed."},
     {"Faster dungeons, if you want", "A new optional PC step lets dungeons and raids skip drawing what is hidden behind walls. Making the city version of these files also takes about half the time. No reconvert needed."},
     {"Smoother everywhere", "The game should run smoother in every place. Stutters every few seconds, the freeze when saving offline and the one after loading screens should be gone or much shorter, and going back into the offline world is quicker. No reconvert needed."},
     {"Your pet remembers its orders", "Your pet keeps its stance and autocast after you log out, and a stabled pet keeps its own too. No reconvert needed."},

@@ -389,10 +389,13 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
             const w3n::VendorItem& it = v.items[vendorSel_];
             btn(2, by, 70, 22, tr("Buy", "Купить"), Act::VendorBuy, 1, it.price <= g.money() ? Style::Primary : Style::Disabled, Font::Small).guid =
                 stampId(it.slot, it.entry, it.price, it.stock);   // queued identity: this stock at this price
-            if (it.unlimited() || it.stock >= 5)
-                btn(76, by, 64, 22, tr("Buy 5", "Купить 5"), Act::VendorBuy, 5, Style::Normal, Font::Small).guid =
+            if (it.unlimited() || it.stock >= 5) {
+                const uint64_t total5 = (uint64_t)it.price * 5;   // the price of all five, not one
+                btn(76, by, 100, 22, std::string(tr("Buy 5", "Купить 5")) + " " + w3n::moneyText((uint32_t)total5),
+                    Act::VendorBuy, 5, total5 <= g.money() ? Style::Normal : Style::Disabled, Font::Small).guid =
                     stampId(it.slot, it.entry, it.price, it.stock);
-            btn(144, by, 52, 22, tr("Info", "Инфо"), Act::ItemInfo, 1, Style::Normal, Font::Small);
+            }
+            btn(180, by, 44, 22, tr("Info", "Инфо"), Act::ItemInfo, 1, Style::Normal, Font::Small);
         } else {
             list_.text(6, by + 6, tr("tap an item", "выберите товар"), kGrey);
         }
@@ -418,7 +421,8 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
         }
         // 7.03: left of the pager (it sat under the page arrows on the right): after Sell / Info, or in place of the hint
         const int jx = vendorSel_ >= 0 ? 132 : 2, jw = pages > 1 ? kTouchW - 96 - jx : kTouchW - 2 - jx;
-        if (junkN) btn(jx, by, std::min(jw, 110), 22, std::string(tr("Sell junk", "Хлам")) + " (" + std::to_string(junkN) + ")",
+        if (junkN) btn(jx, by, std::min(jw, 200), 22, std::string(tr("Sell junk", "Хлам")) + " (" + std::to_string(junkN) + ") " +
+                                           w3n::moneyText(junkTotal),
                        Act::VendorSellJunk, 0, Style::Normal, Font::Small).guid =
                        stampId(junkN, junkTotal);   // queued identity: this many greys for this much
         if (vendorSel_ >= 0) {
@@ -432,14 +436,20 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
     } else {
         std::vector<w3n::BuybackItem> bb = g.buybackItems();
         const int count = (int)bb.size();
-        pageOf(count);
+        const int pages = pageOf(count);
         if (!count) list_.text(10, top + 6, tr("Nothing sold here yet.", "Вы ещё ничего не продали."), kGrey, true, Font::Normal);
-        for (int r = 0; r < rows && r < count; ++r) rowBox(r, r, bb[r].entry, bb[r].count, bb[r].price, bb[r].price > g.money(), "", true,
-                                                          stampId(bb[r].guid, bb[r].slot, bb[r].entry, (uint64_t)bb[r].count << 32 | bb[r].price));
-        if (vendorSel_ >= 0) btn(2, by, 90, 22, tr("Buy back", "Выкупить"), Act::VendorBuyback, 0, Style::Primary, Font::Small).guid =
+        for (int r = 0; r < rows; ++r) {
+            const int idx = vendorPage_ * rows + r;   // the page's rows, like Buy and Sell (not always the first page)
+            if (idx >= count) break;
+            rowBox(r, idx, bb[idx].entry, bb[idx].count, bb[idx].price, bb[idx].price > g.money(), "", true,
+                   stampId(bb[idx].guid, bb[idx].slot, bb[idx].entry, (uint64_t)bb[idx].count << 32 | bb[idx].price));
+        }
+        if (vendorSel_ >= 0) btn(2, by, 90, 22, tr("Buy back", "Выкупить"), Act::VendorBuyback, 0,
+                                 bb[vendorSel_].price <= g.money() ? Style::Primary : Style::Disabled, Font::Small).guid =
             stampId(bb[vendorSel_].guid, bb[vendorSel_].slot, bb[vendorSel_].entry,
                     (uint64_t)bb[vendorSel_].count << 32 | bb[vendorSel_].price);   // this item in this slot, not a twin
         else list_.text(6, by + 6, tr("tap an item to buy it back", "выберите, что выкупить"), kGrey);
+        pager(by, vendorPage_, pages);
     }
 }
 
@@ -1206,7 +1216,9 @@ void GameUi::drawTrade(w3n::GameSession& g, const Input& in) {
     // displayed, gold, who has accepted) - never a changed offer under the press.
     uint64_t offerStamp = stampId(t.with, (uint64_t)t.phase);
     for (const w3n::TradeOffer* o : {&t.mine, &t.theirs}) {
-        for (const auto& sl : o->slots) offerStamp = stampId(offerStamp, sl.entry, sl.count, sl.display);
+        for (const auto& sl : o->slots)
+            offerStamp = stampId(stampId(offerStamp, sl.entry, sl.count, sl.display), sl.enchant, sl.randomProperty,
+                                 (uint64_t)sl.durability << 32 | sl.maxDurability);   // this instance, not a twin of the entry
         offerStamp = stampId(offerStamp, o->gold);
     }
     offerStamp = stampId(offerStamp, (t.weAccepted ? 1 : 0) | (t.theyAccepted ? 2 : 0));
@@ -1444,8 +1456,10 @@ void GameUi::drawStable(w3n::GameSession& g, const Input& in) {
     }
     if (haveCurrent) btn(2, by, 100, 22, tr("Stable it", "Сдать в стойло"), Act::StableStable, 0, Style::Normal, Font::Small).guid = currentPet;
     if (stableSel_ > 1) btn(106, by, 100, 22, haveCurrent ? tr("Swap", "Обменять") : tr("Take out", "Забрать"), Act::StableUnstable, 0, Style::Primary, Font::Small).guid = pickedPet;
-    if (st.slots < 2)   // at the maximum there is no slot to buy: no button
-        btn(210, by, 104, 22, std::string(tr("Buy a slot", "Купить место")) + " " + w3n::moneyText(g.stableSlotPrice()),
+    if (st.slots < 2) {   // at the maximum there is no slot to buy: no button
+        const uint32_t price = g.stableSlotPrice();   // 0 = not in the tables: no price shown, like the bank's
+        btn(210, by, 104, 22, std::string(tr("Buy a slot", "Купить место")) + (price ? " " + w3n::moneyText(price) : std::string()),
             Act::StableBuy, 0, Style::Normal, Font::Small).guid =
-            stampId((uint64_t)st.slots + 1, g.stableSlotPrice());   // this slot at this price
+            stampId((uint64_t)st.slots + 1, price);   // this slot at this price
+    }
 }

@@ -2057,7 +2057,7 @@ void GameUi::drawSettings(const Input& in) {
         opt(184, 62, "800x240", c.topMode == 1, 96);
         opt(248, 62, "3D", c.topMode == 2, 97);
         y += rs;
-        const char* vn[3] = {tr("Music", "Музыка"), tr("Effects", "Эффекты"), tr("Ambience", "Окружение")};
+        const char* vn[3] = {tr("Music", "Музыка"), tr("Sound effects", "Звуковые эффекты"), tr("Ambience", "Окружение")};   // volumes, not the visual Effects row above
         const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};
         for (int i = 0; i < 3; ++i) {
             label(vn[i]);

@@ -1495,7 +1495,10 @@ static uint64_t answerModalSignature(const w3n::GameSession& gs, const GameUi& u
     // trade panel is a new arrival - Square must not seal an offer never seen.
     for (const w3n::TradeOffer* o : {&gs.trade.mine, &gs.trade.theirs}) {
         mix(o->gold);
-        for (const w3n::TradeSlotView& sl : o->slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
+        for (const w3n::TradeSlotView& sl : o->slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
     }
     for (const w3n::InvItem& it : gs.trade.myItems) mix(it.guid);
     mix((gs.trade.weAccepted ? 1 : 0) | (gs.trade.theyAccepted ? 2 : 0));

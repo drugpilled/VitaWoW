@@ -305,6 +305,14 @@ EPIC_EVENT_TEXTS = {4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125,
                     9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728}
 EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127}
 EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699}
+# A Pawn on the Eternal Board (8519, silithus.cpp npc_anachronos_the_ancient, ported in offline_kalimdor.cpp): the quest only that
+# scene completes, the scene's cast (Anachronos, Fandral, the Kaldorei Infantry and the Qiraji army), its lines, the dragons'
+# transforms and the spells they cast on the army. 9422 (Scouring the Desert) is Silithus's outdoor PvP: not admitted.
+AQ_GATE_QUESTS = {8519}
+AQ_GATE_CREATURES = {15381, 15382, 15423, 15414, 15421, 15422, 15424}
+AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 10901, 10907, 10902, 10915, 10916, 10917, 10930,
+                 10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935}
+AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -1131,6 +1139,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
+    texts.update(AQ_GATE_TEXTS)   # A Pawn on the Eternal Board's lines
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -2042,6 +2051,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summon_entries.update(e for e in (8138, 14500, 14482, 14483, 14502, 14506, 14504, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in EPIC_EVENT_CREATURES if e in templates)   # pack2: Kindal's darters, Eris's event, the Ancients
+    summon_entries.update(e for e in AQ_GATE_CREATURES if e in templates)   # A Pawn on the Eternal Board's cast
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in CURED_CRITTERS if e in templates)   # Curing the Sick: the cured entry is the objective (see CURED_CRITTERS)
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
@@ -2563,6 +2573,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
     event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
     event_done.update(EK_EVENT_QUESTS)   # Eastern Kingdoms dungeons: quests their scripts complete (offline_ek_dungeons*.cpp)
+    event_done.update(AQ_GATE_QUESTS)   # A Pawn on the Eternal Board: the scene in offline_kalimdor.cpp completes it
     event_done.update(EPIC_EVENT_QUESTS)   # pack4: Kindal's darters (2969), Eris's defence (7622), the Irontree Ancients (7632)
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
@@ -2879,6 +2890,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                  25174, 26083, 27680, 26527, 19813, 26038})   # Sartura Cleave/Whirlwind/hard+soft Enrage, Royal Guard Knockback/Whirlwind
     want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
     want.update(EK_SPELLS)   # the Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp)
+    want.update(AQ_GATE_SPELLS)   # A Pawn on the Eternal Board's transforms and the spells cast on the army
     want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells
     want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,

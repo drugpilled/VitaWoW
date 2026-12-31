@@ -191,6 +191,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
             if (m != goSpawnState_.end()) { auto st = m->second.find(c.idx); if (st != m->second.end()) { e.goState = st->second; scriptState = true; } }
         }
         if (scriptState) { e.goHomeState = e.goState; e.goLootState = 0; e.goCooldownMs = 0; e.goFlags &= ~0x01u; }
+        if (e.entry >= 176146 && e.entry <= 176148) aqGateObjectSpawned(e);   // (Silithus: the Ahn'Qiraj gate, open once the gong was rung)
         e.dead = true;   // (the loot code's "a corpse may be looted")
         goActive_[c.idx] = 1;
         goRespawnAt_[c.idx] = 0;

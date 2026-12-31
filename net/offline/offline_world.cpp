@@ -2784,7 +2784,7 @@ void World::step(uint32_t nowMs) {
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
         if (!followers_.empty()) tickFollowers(now_);
         tickEkQuests(now_);   // EK audit
-        if (grenka_.active || !magnets_.empty() || kindal_.active) tickKalimdorSummons(now_);
+        if (grenka_.active || !magnets_.empty() || kindal_.active || aqg_.active || aqGong_.active) tickKalimdorSummons(now_);
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         ++steps;
     }

@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"The Ahn'Qiraj gate event", "Silithus: the Crystalline Tear now calls Anachronos, and \"A Pawn on the Eternal Board\" plays out with the dragonflights at the gate. Ringing the Scarab Gong opens the Ahn'Qiraj gate for good. No reconvert needed."},
     {"No more flicker under auctioneers", "The platforms the auctioneers stand on in Ironforge no longer flicker. No reconvert needed."},
     {"Tank companion stays beside you", "Your tank companion now runs at your right side instead of running into you and shuffling over. No reconvert needed."},
     {"Relics equip again", "Paladins, druids and shamans can equip their libram, idol or totem again. No reconvert needed."},
     {"Faster everywhere", "The game should run smoother in every place, not only in cities. What you see is unchanged. No reconvert needed."},
-    {"Rear touchpad: four quarters", "Every press on the rear touchpad now counts: top-left L2, top-right R2, bottom-left L3, bottom-right R3. Grip-case triggers should no longer miss. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

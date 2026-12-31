@@ -696,6 +696,8 @@ void World::kalimdorAreaTrigger(uint32_t id, uint32_t nowMs) {
 
 void World::tickKalimdorSummons(uint32_t nowMs) {
     if (kindal_.active) tickKindal(nowMs);   // pack4: Freedom for All Creatures' darters
+    if (aqg_.active) tickAqGate(nowMs);      // A Pawn on the Eternal Board
+    if (aqGong_.active) tickAqGong(nowMs);   // Bang a Gong!
     // Grenka's waves
     if (grenka_.active) {
         Entity* g = entity(grenka_.grenka);
@@ -789,6 +791,425 @@ void World::tickKalimdorSummons(uint32_t nowMs) {
     magnets_.erase(std::remove_if(magnets_.begin(), magnets_.end(), [&](const GhostMagnet& m) {
         const Entity* go = gameObject(m.go);
         return (!go || !go->used || nowMs >= m.untilMs) && m.spectres.empty(); }), magnets_.end());
+}
+
+
+// ---------------------------------------------------------------- the Ahn'Qiraj gate (silithus.cpp)
+//   A Pawn on the Eternal Board (8519, npc_anachronos_the_ancientAI): the Crystalline Tear (a quest-giver object) calls
+//   Anachronos the Ancient. The dragons and Fandral Staghelm arrive, the Kaldorei Infantry and the Qiraji army fight at the
+//   gate; Merithra, Arygos and Caelestrasz each turn into a dragon and cast on the army; Anachronos stops time and he and
+//   Fandral close the gate (barrier, glyphs, roots), Fandral shatters the Scepter, the army is gone, the gate returns to the
+//   state it had, and Anachronos finishes the quest. The scene runs 55 stages on the original's timers; the movements that
+//   end a stage (the dragons running to the quest trigger, the walks to the gate and the scepter) are waited for.
+//   Bang a Gong! (8743, scarab_gongAI): the first turn-in rings the gong for the realm and opens the gate - roots, runes
+//   (5 s later), barrier (8 s later). Offline there is no realm to be first on, so the turn-in always opens it, and the
+//   gate stays open (questDone(8743): see aqGateObjectSpawned). The announcement to the world (broadcast text 11427) and the
+//   war-effort game events the gong starts are the realm-wide event (multiplayer), not here. 9422 (Scouring the Desert) is
+//   Silithus's outdoor PvP and is not in the pack. In-house: the dragons do not fly (they run and go 20 s later), Merithra's
+//   Wake (a fog object) is not shown, and the gate objects hide and show by the client's destroy / create.
+namespace {
+constexpr uint32_t NPC_MERITHRA = 15378, NPC_CAELESTRASZ = 15379, NPC_ARYGOS = 15380, NPC_ANACHRONOS = 15381,
+                   NPC_ANACHRONOS_TRIGGER = 15454, NPC_FANDRAL = 15382, NPC_KALDOREI = 15423, NPC_QI_WASP = 15414,
+                   NPC_QI_DRONE = 15421, NPC_QI_TANK = 15422, NPC_CONQUEROR = 15424;
+constexpr uint32_t GO_AQ_BARRIER = 176146, GO_AQ_ROOTS = 176147, GO_AQ_RUNES = 176148, GO_TEAR = 180633, GO_GONG = 180717;
+constexpr uint32_t QUEST_PAWN = 8519, QUEST_BANG_A_GONG = 8743, ITEM_SCEPTER = 20738;
+constexpr uint32_t SPELL_GREEN = 25105, SPELL_RED = 25106, SPELL_BLUE = 25107, SPELL_BRONZE = 25108, SPELL_WAKE = 25145,
+                   SPELL_WAKE_VISUAL = 25172, SPELL_VENGEANCE = 25149, SPELL_VENGEANCE_VISUAL = 25168, SPELL_MOLTEN_RAIN = 25150,
+                   SPELL_MOLTEN_RAIN_VISUAL = 25169, SPELL_MOLTEN_RAIN_DAMAGE = 25170, SPELL_TIME_STOP = 25158,
+                   SPELL_TIME_STOPPED = 25171, SPELL_GLYPH = 25166, SPELL_BARRIER = 25159, SPELL_ANCIENTS = 25167,
+                   SPELL_SHATTER = 25182, SPELL_HOVER = 17131;
+constexpr uint32_t SOUND_ROOTS = 7114, SOUND_DOOR = 7115, SOUND_RUNES = 7116, SCENE_BLOCK_MS = 15 * 60 * 1000;
+constexpr uint32_t FLAG_SPAWNING = 0x2u, FLAG_IMMUNE_NPC = 0x200u, FLAG_NOT_SELECTABLE = 0x02000000u;
+constexpr int EMOTE_SHOUT = 22, EMOTE_YES = 273, EMOTE_LIFTOFF = 254, EMOTE_BEG = 20, STAND_KNEEL = 8;
+constexpr int GATE_OPEN_IF_CLOSED = 0, GATE_PREPARE_CLOSE = 1, GATE_CLOSE = 2, GATE_RESET = 3, GATE_CLOSE_QUIETLY = 4;
+// what the scene waits for (AqGateScene::wait)
+enum : uint8_t { W_NONE = 0, W_MERITHRA, W_ARYGOS, W_CAELESTRASZ, W_ANA_GATE, W_FANDRAL_SCEPTER, W_FANDRAL_EPILOGUE,
+                 W_ANA_SCEPTER1, W_ANA_SCEPTER2, W_ANA_EXIT };
+struct Pt { float x, y, z, o; };
+constexpr Pt kBoardNpcs[4] = {{-8029.301f, 1534.612f, 2.609f, 3.121f}, {-8034.227f, 1536.580f, 2.609f, 6.161f},
+                              {-8031.935f, 1532.658f, 2.609f, 1.012f}, {-8034.106f, 1534.224f, 2.609f, 0.290f}};
+constexpr uint32_t kBoardEntries[4] = {NPC_FANDRAL, NPC_ARYGOS, NPC_CAELESTRASZ, NPC_MERITHRA};
+constexpr Pt kConquerors[3] = {{-8092.12f, 1508.32f, 2.94f, 0}, {-8096.54f, 1525.84f, 2.83f, 0}, {-8097.81f, 1541.74f, 2.88f, 0}};
+constexpr Pt kMove[10] = {{-8250.951f, 1500.241f, 110.0f, 0}, {-8107.867f, 1526.102f, 2.645f, 0}, {-8103.861f, 1525.923f, 2.677f, 0},
+                          {-8110.313f, 1522.049f, 2.618f, 0}, {-8100.921f, 1527.740f, 2.871f, 0}, {-8115.270f, 1515.926f, 3.305f, 0},
+                          {-8116.879f, 1530.615f, 3.762f, 0}, {-7997.790f, 1548.664f, 3.738f, 0}, {-8061.933f, 1496.196f, 2.556f, 0},
+                          {-8008.705f, 1446.063f, 44.104f, 0}};
+}  // namespace
+
+void World::aqGateObjectSpawned(Entity& go) {
+    if (go.entry != GO_AQ_BARRIER && go.entry != GO_AQ_ROOTS && go.entry != GO_AQ_RUNES) return;
+    const int slot = go.entry == GO_AQ_BARRIER ? 0 : go.entry == GO_AQ_RUNES ? 1 : 2;
+    if (aqGateOpen()) go.goState = 0;   // the gong was rung: open (GO_STATE_ACTIVE)
+    if (aqg_.force[slot] >= 0) go.goState = (uint8_t)aqg_.force[slot];   // what the scene has made of it
+    go.goHomeState = go.goState;
+}
+
+void World::aqAnimateGate(Entity* go, int phase, uint32_t nowMs) {
+    if (!go || !go->used) return;
+    (void)nowMs;
+    const int slot = go->entry == GO_AQ_BARRIER ? 0 : go->entry == GO_AQ_RUNES ? 1 : 2;
+    auto visible = [&](bool v) {   // SetVisible: the client's create / destroy (a state change on a shown gate animates, on a new one it does not)
+        if (v && go->hidden) { go->hidden = false; emit(SimEvent::Appear, go->guid, 0, 0, 0); }
+        else if (!v && !go->hidden) { go->hidden = true; emit(SimEvent::Vanish, go->guid, 0, 0, 0); }
+    };
+    auto closeIt = [&] { go->goHomeState = 1; setObjectState(*go, 1); aqg_.force[slot] = 1; };   // ResetDoorOrButton, GO_STATE_READY
+    switch (phase) {
+        case GATE_OPEN_IF_CLOSED:   // closed: open it without the animation
+            if (go->goState == 1) {
+                aqg_.wasOpen = false;
+                go->goState = go->goHomeState = 0;
+                aqg_.force[slot] = 0;
+                visible(false);
+            }
+            break;
+        case GATE_PREPARE_CLOSE: visible(true); break;   // the open gate shown, ready to close
+        case GATE_CLOSE: closeIt(); break;
+        case GATE_CLOSE_QUIETLY: visible(false); closeIt(); visible(true); break;
+        case GATE_RESET:   // back to what it was
+            if (aqg_.wasOpen) {
+                go->goState = go->goHomeState = 0;
+                aqg_.force[slot] = 0;
+                visible(false);
+                visible(true);
+            }
+            break;
+    }
+}
+
+void World::aqSetupGate(int phase, uint32_t nowMs) {
+    if (phase == GATE_OPEN_IF_CLOSED) {
+        aqg_.barrier = aqg_.runes = aqg_.roots = 0;
+        for (Entity& o : goPool_) {
+            if (!o.used) continue;
+            if (o.entry == GO_AQ_BARRIER) aqg_.barrier = o.guid;
+            else if (o.entry == GO_AQ_RUNES) aqg_.runes = o.guid;
+            else if (o.entry == GO_AQ_ROOTS) aqg_.roots = o.guid;
+        }
+    }
+    aqAnimateGate(aqg_.barrier ? gameObject(aqg_.barrier) : nullptr, phase, nowMs);
+    aqAnimateGate(aqg_.runes ? gameObject(aqg_.runes) : nullptr, phase, nowMs);
+    aqAnimateGate(aqg_.roots ? gameObject(aqg_.roots) : nullptr, phase, nowMs);
+}
+
+void World::aqQuestAccepted(uint32_t quest, uint64_t giver, uint32_t nowMs) {
+    if (quest != QUEST_PAWN || !giver || !player_) return;
+    Entity* tear = gameObject(giver);   // QuestAcceptGO_crystalline_tear
+    if (tear && tear->entry == GO_TEAR) aqSceneBegin(*tear, nowMs);
+}
+
+void World::aqSceneBegin(Entity& tear, uint32_t nowMs) {
+    if (aqg_.active || nowMs < aqg_.blockedUntil) return;   // (Anachronos goes invisible for 15 min after an abort: no new scene)
+    if (nearestOfEntry(NPC_ANACHRONOS, tear.x, tear.y, 180.0f)) return;   // a scene is already in progress
+    Entity* a = summonCreature(NPC_ANACHRONOS, tear.x, tear.y, tear.z, 3.75f, 0, nowMs);
+    if (!a) return;
+    const uint32_t keepBlock = aqg_.blockedUntil;
+    aqg_ = AqGateScene();
+    aqg_.blockedUntil = keepBlock;
+    aqg_.active = true;
+    aqg_.player = player_->guid;
+    aqg_.anachronos = a->guid;
+    aqg_.at = nowMs + 100;   // BeginScene
+    a->unitFlags |= FLAG_SPAWNING;   // (Reset: not attackable)
+    emit(SimEvent::UnitField, a->guid, 0, 46, (int32_t)a->unitFlags, 0, 0);
+}
+
+void World::aqSceneEnd(uint32_t nowMs) {
+    (void)nowMs;
+    aqg_.active = false;
+    aqg_.at = 0;
+    aqg_.wait = W_NONE;
+    for (int8_t& f : aqg_.force) f = -1;   // the gate objects are as questDone(8743) says again
+}
+
+void World::aqSceneAbort(uint32_t nowMs) {   // AbortScene: the army and the cast go, the gate closes quietly, no new scene for 15 min
+    for (uint64_t g : aqg_.army)
+        if (Entity* e = entity(g); e && e->used) { e->despawnMs = nowMs + 1; emit(SimEvent::Vanish, e->guid, 0, 0, 0); }
+    for (uint64_t g : {aqg_.fandral, aqg_.merithra, aqg_.caelestrasz, aqg_.arygos})
+        if (Entity* e = g ? entity(g) : nullptr; e && e->used) { e->despawnMs = nowMs + 1; emit(SimEvent::Vanish, e->guid, 0, 0, 0); }
+    aqSetupGate(GATE_CLOSE_QUIETLY, nowMs);
+    if (Entity* a = entity(aqg_.anachronos); a && a->used && a->alive()) {
+        a->hidden = true;   // SetVisibility(OFF): he blocks new attempts until the time is up
+        emit(SimEvent::Vanish, a->guid, 0, 0, 0);
+        a->despawnMs = nowMs + SCENE_BLOCK_MS;
+    }
+    aqg_.blockedUntil = nowMs + SCENE_BLOCK_MS;
+    aqSceneEnd(nowMs);
+}
+
+void World::aqSceneStage(uint32_t nowMs) {
+    Entity* ana = entity(aqg_.anachronos);
+    if (!ana) return;
+    auto get = [&](uint64_t g) -> Entity* { Entity* e = g ? entity(g) : nullptr; return e && e->used && e->alive() ? e : nullptr; };
+    Entity* fandral = get(aqg_.fandral);
+    Entity* merithra = get(aqg_.merithra);
+    Entity* cael = get(aqg_.caelestrasz);
+    Entity* arygos = get(aqg_.arygos);
+    Entity* pl = player_;
+    auto say = [&](Entity* e, int32_t id) { if (e) aiSay(*e, id, -1, pl); };
+    auto cast = [&](Entity* e, uint32_t spell) { if (e && data_ && data_->spellInfo(spell)) castSpell(*e, spell, e->guid, nullptr, nowMs, true, 0); };
+    auto face = [&](Entity* e, Entity* to) { if (e && to) e->o = std::atan2(to->y - e->y, to->x - e->x); };
+    auto walkTo = [&](Entity* e, const Pt& p, bool run) {
+        if (!e) return;
+        Brain& b = brain(*e, nowMs);
+        b.scriptMove = 1; b.scriptX = p.x; b.scriptY = p.y; b.runMode = run ? 1 : 0;
+        e->aiNoMelee = true;
+    };
+    auto flagsOn = [&](Entity* e, uint32_t f) { if (e) { e->unitFlags |= f; emit(SimEvent::UnitField, e->guid, 0, 46, (int32_t)e->unitFlags, 0, 0); } };
+    auto flyAway = [&](Entity* e) { if (!e) return; walkTo(e, kMove[0], true); e->despawnMs = nowMs + 20000; };   // ForcedDespawn(20000)
+    auto armyCast = [&](uint32_t spell, bool conquerorsOnly) {   // DoCastTriggerSpellOnEnemies
+        for (uint64_t g : aqg_.army)
+            if (Entity* q = get(g); q && q->entry != NPC_KALDOREI && (!conquerorsOnly || q->entry == NPC_CONQUEROR)) cast(q, spell);
+    };
+    auto toTrigger = [&](Entity* d, uint8_t waitFor) {   // send a dragon to the attack point
+        if (!d) { aqg_.at = nowMs + 1000; return; }
+        float tx = -8075.68f, ty = 1523.58f;
+        if (Entity* t = entity(aqg_.trigger); t && t->used) { tx = t->x; ty = t->y; }
+        walkTo(d, Pt{tx, ty, 0, 0}, true);
+        flagsOn(d, FLAG_NOT_SELECTABLE | FLAG_SPAWNING | FLAG_IMMUNE_NPC);
+        aqg_.wait = waitFor;
+    };
+    uint32_t next = 0;   // ms to the next stage; 0: it waits for a walk
+    switch (aqg_.stage) {
+        case 0:   // the other dragons (and Fandral) arrive
+            for (int i = 0; i < 4; ++i) {
+                Entity* e = summonCreature(kBoardEntries[i], kBoardNpcs[i].x, kBoardNpcs[i].y, kBoardNpcs[i].z, kBoardNpcs[i].o, 0, nowMs);
+                if (!e) continue;
+                (kBoardEntries[i] == NPC_FANDRAL ? aqg_.fandral : kBoardEntries[i] == NPC_MERITHRA ? aqg_.merithra :
+                 kBoardEntries[i] == NPC_CAELESTRASZ ? aqg_.caelestrasz : aqg_.arygos) = e->guid;
+                if (kBoardEntries[i] != NPC_FANDRAL) { e->npcFlags = 0; emit(SimEvent::UnitField, e->guid, 0, 147, 0, 0, 0); }   // (no flags)
+            }
+            if (Entity* t = nearestOfEntry(NPC_ANACHRONOS_TRIGGER, ana->x, ana->y, 60.0f)) aqg_.trigger = t->guid;
+            next = 2000; break;
+        case 1: say(ana, 10909); next = 3000; break;
+        case 2: {   // the armies, and the gate opened (if it was shut) so they can come through
+            auto spawnAt = [&](uint32_t entry, uint32_t faction) {
+                const float a = (float)rng_.below(6283) / 1000.0f, d = 20.0f * std::sqrt((float)rng_.below(1000) / 1000.0f);
+                Entity* e = summonCreature(entry, kConquerors[1].x + std::cos(a) * d, kConquerors[1].y + std::sin(a) * d, kConquerors[1].z, 0, 0, nowMs);
+                if (e) { setFactionOf(*e, faction); aqg_.army.push_back(e->guid); }
+                return e;
+            };
+            for (int i = 0; i < 20; ++i) spawnAt(NPC_KALDOREI, 1608);
+            auto qiraji = [&](Entity* q) {   // JustSummoned: hostile to the Kaldorei, who fight back; no NPC can bring one down
+                if (!q) return;
+                for (uint64_t g : aqg_.army)
+                    if (Entity* k = get(g); k && k->entry == NPC_KALDOREI) addThreat(*q, k->guid, 100);
+                Entity* near = nullptr;
+                float best = 40.0f;
+                for (uint64_t g : aqg_.army)
+                    if (Entity* k = get(g); k && k->entry == NPC_KALDOREI && std::hypot(k->x - q->x, k->y - q->y) < best) { best = std::hypot(k->x - q->x, k->y - q->y); near = k; }
+                if (near) { addThreat(*near, q->guid, 100); q->victim = q->target = near->guid; near->victim = near->target = q->guid; }
+                brain(*q, nowMs).invincibleHp = 1;   // (UNIT_FLAG_IMMUNE_TO_NPC)
+                flagsOn(q, FLAG_IMMUNE_NPC);
+            };
+            for (int i = 0; i < 6; ++i) {
+                qiraji(spawnAt(NPC_QI_WASP, 14));
+                qiraji(spawnAt(NPC_QI_DRONE, 14));
+                qiraji(spawnAt(NPC_QI_TANK, 14));
+            }
+            for (const Pt& c : kConquerors) {
+                Entity* e = summonCreature(NPC_CONQUEROR, c.x, c.y, c.z, 0, 0, nowMs);
+                if (e) { setFactionOf(*e, 14); aqg_.army.push_back(e->guid); qiraji(e); }
+            }
+            aqSetupGate(GATE_OPEN_IF_CLOSED, nowMs);
+            emit(SimEvent::Emote, ana->guid, 0, EMOTE_SHOUT, 0, 0, 0);
+            next = 3000; break;
+        }
+        case 3: face(fandral, ana); say(fandral, 10910); next = 6000; break;
+        case 4: face(fandral, merithra); if (merithra) aiSay(*merithra, 10912, -1, pl); next = 2000; break;
+        case 5: say(merithra, 10911); next = 3000; break;
+        case 6: if (arygos) { aiSay(*arygos, 10913, -1, pl); emit(SimEvent::Emote, arygos->guid, 0, EMOTE_YES, 0, 0, 0); } next = 4000; break;
+        case 7: say(cael, 10914); next = 9000; break;
+        case 8: say(merithra, 10908); next = 5000; break;
+        case 9: toTrigger(merithra, W_MERITHRA); next = 0; break;
+        case 10: cast(merithra, SPELL_GREEN); next = 2000; break;
+        case 11: if (merithra) emit(SimEvent::Emote, merithra->guid, 0, EMOTE_LIFTOFF, 0, 0, 0); next = 1000; break;
+        case 12:
+            say(arygos, 10904);
+            if (merithra) { cast(merithra, SPELL_HOVER); cast(merithra, SPELL_WAKE); }
+            next = 3000; break;
+        case 13: armyCast(SPELL_WAKE_VISUAL, true); next = 5000; break;
+        case 14: flyAway(merithra); next = 1000; break;
+        case 15: toTrigger(arygos, W_ARYGOS); next = 0; break;
+        case 16: cast(arygos, SPELL_BLUE); next = 2000; break;
+        case 17: if (arygos) emit(SimEvent::Emote, arygos->guid, 0, EMOTE_LIFTOFF, 0, 0, 0); next = 1000; break;
+        case 18: if (arygos) { cast(arygos, SPELL_HOVER); cast(arygos, SPELL_VENGEANCE); } next = 3000; break;
+        case 19: armyCast(SPELL_VENGEANCE_VISUAL, false); next = 3000; break;
+        case 20: aqSetupGate(GATE_PREPARE_CLOSE, nowMs); flyAway(arygos); next = 1000; break;
+        case 21: say(cael, 10907); next = 1000; break;
+        case 22: toTrigger(cael, W_CAELESTRASZ); next = 0; break;
+        case 23: cast(cael, SPELL_RED); next = 2000; break;
+        case 24: if (cael) emit(SimEvent::Emote, cael->guid, 0, EMOTE_LIFTOFF, 0, 0, 0); next = 1000; break;
+        case 25: if (cael) { cast(cael, SPELL_HOVER); cast(cael, SPELL_MOLTEN_RAIN); } next = 3000; break;
+        case 26: armyCast(SPELL_MOLTEN_RAIN_VISUAL, false); armyCast(SPELL_MOLTEN_RAIN_DAMAGE, false); next = 5000; break;
+        case 27: flyAway(cael); face(ana, fandral); say(ana, 10915); next = 5000; break;
+        case 28: face(fandral, ana); say(fandral, 10916); next = 3000; break;
+        case 29: say(ana, 10917); next = 1000; break;
+        case 30: walkTo(ana, kMove[1], true); next = 1000; break;   // Anachronos to the gate
+        case 31: walkTo(fandral, kMove[2], true); aqg_.wait = W_ANA_GATE; next = 0; break;   // Fandral too; time stops when Anachronos is there
+        case 32: cast(ana, SPELL_BARRIER); aqAnimateGate(aqg_.barrier ? gameObject(aqg_.barrier) : nullptr, GATE_CLOSE, nowMs); next = 5000; break;
+        case 33: cast(ana, SPELL_GLYPH); aqAnimateGate(aqg_.runes ? gameObject(aqg_.runes) : nullptr, GATE_CLOSE, nowMs); next = 4000; break;
+        case 34: say(ana, 10920); next = 3000; break;
+        case 35:
+            if (fandral) {
+                cast(fandral, SPELL_ANCIENTS);
+                aqAnimateGate(aqg_.roots ? gameObject(aqg_.roots) : nullptr, GATE_CLOSE, nowMs);
+                say(fandral, 10921);
+            }
+            next = 9000; break;
+        case 36: if (fandral) { aiSay(*fandral, 10922, -1, pl); setStandState(*fandral, STAND_KNEEL); face(ana, fandral); } next = 1000; break;
+        case 37: say(ana, 10923); next = 6000; break;
+        case 38: say(ana, 10924); next = 5000; break;
+        case 39: say(ana, 10925); next = 15000; break;
+        case 40: setVirtualItem(*ana, 0, ITEM_SCEPTER); if (fandral) aiSay(*ana, 10926, -1, fandral); next = 1500; break;
+        case 41: setVirtualItem(*ana, 0, 0); emit(SimEvent::Emote, ana->guid, 0, EMOTE_BEG, 0, 0, 0); next = 1500; break;
+        case 42:
+            if (fandral) { setVirtualItem(*fandral, 0, ITEM_SCEPTER); setStandState(*fandral, 0); aiSay(*fandral, 10927, -1, pl); }
+            next = 3000; break;
+        case 43: say(fandral, 10928); next = 9000; break;
+        case 44:
+            if (fandral) { cast(fandral, SPELL_SHATTER); aiSay(*fandral, 10929, -1, pl); setVirtualItem(*fandral, 0, 0); }
+            next = 3000; break;
+        case 45:   // Fandral walks to the broken scepter; Anachronos speaks
+            if (fandral) { walkTo(fandral, kMove[3], false); aqg_.wait = W_FANDRAL_SCEPTER; }
+            say(ana, 10931);
+            next = 0; break;
+        case 46:
+            if (fandral) { walkTo(fandral, kMove[7], false); fandral->despawnMs = nowMs + 15000; }
+            next = 4000; break;
+        case 47: say(ana, 10933); next = 1000; break;
+        case 48: walkTo(ana, kMove[5], false); aqg_.wait = W_ANA_SCEPTER1; next = 0; break;
+        case 49: walkTo(ana, kMove[6], false); setStandState(*ana, 0); aqg_.wait = W_ANA_SCEPTER2; next = 0; break;
+        case 50:   // complete the quest
+            if (player_ && questInLog(QUEST_PAWN) && !questComplete(QUEST_PAWN) && !questFailed(QUEST_PAWN)) questEventHappens(QUEST_PAWN);   // GroupEventHappens
+            setStandState(*ana, 0);
+            next = 4000; break;
+        case 51: walkTo(ana, kMove[8], true); aqg_.wait = W_ANA_EXIT; next = 0; break;
+        case 52:   // (SPELL_BRONZE_DRAGON_TRANSFORM was removed from the 2.0 client)
+            flagsOn(ana, FLAG_NOT_SELECTABLE | FLAG_SPAWNING | FLAG_IMMUNE_NPC);
+            cast(ana, SPELL_BRONZE);
+            next = 1000; break;
+        case 53: emit(SimEvent::Emote, ana->guid, 0, EMOTE_LIFTOFF, 0, 0, 0); next = 1000; break;
+        case 54:   // he flies off and is gone 5 s later
+            ana->despawnMs = nowMs + 5000;
+            walkTo(ana, kMove[9], true);
+            aqSceneEnd(nowMs);
+            return;
+        default: aqSceneEnd(nowMs); return;
+    }
+    ++aqg_.stage;
+    aqg_.at = next ? nowMs + next : 0;
+}
+
+void World::tickAqGate(uint32_t nowMs) {
+    Entity* ana = entity(aqg_.anachronos);
+    if (!ana || !ana->used || !ana->alive()) {   // JustDied (or gone): AbortScene
+        if (ana && ana->used && !ana->alive()) aqSceneAbort(nowMs);
+        else aqSceneEnd(nowMs);
+        return;
+    }
+    // the walks the scene waits on (MovementInform / SummonedMovementInform)
+    auto arrived = [&](uint64_t g) {
+        Entity* e = g ? entity(g) : nullptr;
+        if (!e || !e->used || !e->alive()) return true;   // (gone: nothing to wait for)
+        auto it = brains_.find(g);
+        return it == brains_.end() || it->second.scriptMove == 2;
+    };
+    auto get = [&](uint64_t g) -> Entity* { Entity* e = g ? entity(g) : nullptr; return e && e->used && e->alive() ? e : nullptr; };
+    auto say = [&](uint64_t g, int32_t id) { if (Entity* e = get(g)) aiSay(*e, id, -1, player_); };
+    auto go = [&](uint32_t ms) { aqg_.wait = W_NONE; aqg_.at = nowMs + ms; };
+    switch (aqg_.wait) {
+        case W_MERITHRA: if (arrived(aqg_.merithra)) { say(aqg_.merithra, 10903); go(5000); } break;
+        case W_ARYGOS: if (arrived(aqg_.arygos)) { say(aqg_.arygos, 10901); go(4000); } break;
+        case W_CAELESTRASZ: if (arrived(aqg_.caelestrasz)) { say(aqg_.caelestrasz, 10902); go(3000); } break;
+        case W_ANA_GATE:   // time stops: the army is frozen
+            if (arrived(aqg_.anachronos)) {
+                say(aqg_.anachronos, 10930);
+                if (data_ && data_->spellInfo(SPELL_TIME_STOP)) castSpell(*ana, SPELL_TIME_STOP, ana->guid, nullptr, nowMs, true, 0);
+                for (uint64_t g : aqg_.army) {   // DoTimeStopArmy
+                    Entity* q = get(g);
+                    if (!q) continue;
+                    q->victim = q->target = 0; q->threatCount = 0;
+                    q->unitFlags |= FLAG_SPAWNING | FLAG_NOT_SELECTABLE;
+                    emit(SimEvent::UnitField, q->guid, 0, 46, (int32_t)q->unitFlags, 0, 0);
+                    Brain& b = brain(*q, nowMs);
+                    b.scriptMove = 2; q->moving = false;
+                    if (data_ && data_->spellInfo(SPELL_TIME_STOPPED)) castSpell(*q, SPELL_TIME_STOPPED, q->guid, nullptr, nowMs, true, 0);
+                }
+                go(7000);
+            }
+            break;
+        case W_FANDRAL_SCEPTER:   // then on to the epilogue spot
+            if (arrived(aqg_.fandral)) {
+                if (Entity* f = get(aqg_.fandral)) {
+                    Brain& b = brain(*f, nowMs);
+                    b.scriptMove = 1; b.scriptX = kMove[4].x; b.scriptY = kMove[4].y;
+                }
+                aqg_.wait = W_FANDRAL_EPILOGUE;
+            }
+            break;
+        case W_FANDRAL_EPILOGUE:
+            if (arrived(aqg_.fandral)) {
+                if (Entity* f = get(aqg_.fandral)) { aiSay(*f, 10932, -1, player_); f->o = std::atan2(ana->y - f->y, ana->x - f->x); }
+                for (uint64_t g : aqg_.army)   // DoUnsummonArmy: DisappearAndDie
+                    if (Entity* q = entity(g); q && q->used) { q->despawnMs = nowMs + 1; emit(SimEvent::Vanish, q->guid, 0, 0, 0); }
+                aqg_.army.clear();
+                aqSetupGate(GATE_RESET, nowMs);
+                go(8000);
+            }
+            break;
+        case W_ANA_SCEPTER1:
+            if (arrived(aqg_.anachronos)) {
+                aiSay(*ana, 10934, -1, player_);
+                setStandState(*ana, STAND_KNEEL);
+                go(2000);
+            }
+            break;
+        case W_ANA_SCEPTER2:
+            if (arrived(aqg_.anachronos)) {
+                aiSay(*ana, 10935, -1, player_);
+                setStandState(*ana, STAND_KNEEL);
+                go(4000);
+            }
+            break;
+        case W_ANA_EXIT: if (arrived(aqg_.anachronos)) go(1000); break;
+        default: break;
+    }
+    if (aqg_.at && nowMs >= aqg_.at) {
+        aqg_.at = 0;
+        aqSceneStage(nowMs);
+    }
+}
+
+void World::aqQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
+    if (quest != QUEST_BANG_A_GONG || !ender || ender->objType != 5 || ender->entry != GO_GONG) return;
+    // BeginAQOpeningEvent: the Pawn scene still running is aborted first; a barrier already open means there is nothing to open
+    if (aqg_.active) aqSceneAbort(nowMs);
+    for (const Entity& o : goPool_)
+        if (o.used && o.entry == GO_AQ_BARRIER && o.goState == 0) return;
+    aqGong_ = AqGong();
+    aqGong_.active = true;
+    aqGong_.gong = ender->guid;
+    aqGong_.step = 0;
+    aqGong_.at = nowMs + 1000;
+}
+
+void World::tickAqGong(uint32_t nowMs) {
+    if (!aqGong_.active || nowMs < aqGong_.at) return;
+    Entity* gong = entity(aqGong_.gong);
+    auto find = [&](uint32_t entry) -> Entity* {
+        for (Entity& o : goPool_) if (o.used && o.entry == entry) return &o;
+        return nullptr;
+    };
+    auto open = [&](uint32_t entry, uint32_t sound) {
+        if (Entity* o = find(entry)) { o->goHomeState = 0; setObjectState(*o, 0); }   // UseDoorOrButton
+        if (gong && sound) emit(SimEvent::PlaySound, gong->guid, 0, sound, 0, 0, 0);
+    };
+    switch (aqGong_.step) {
+        case 0: open(GO_AQ_ROOTS, SOUND_ROOTS); aqGong_.at = nowMs + 5000; break;
+        case 1: open(GO_AQ_RUNES, SOUND_RUNES); aqGong_.at = nowMs + 8000; break;
+        default: open(GO_AQ_BARRIER, SOUND_DOOR); aqGong_ = AqGong(); return;
+    }
+    ++aqGong_.step;
 }
 
 }  // namespace offline

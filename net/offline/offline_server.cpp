@@ -1875,6 +1875,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (hk.kind == 2 && hk.id == v->entry) { world_.cppQuestHook(2, v->entry); sendQuestLog(); }
                 return;
             }
+            if (opt >= 10000 && opt < 30000 && !v && npc == dbGossipNpc_) {   // 13b: an object's gossip option
+                Entity* g = world_.gameObject(npc);
+                if (g && std::hypot(g->x - p->x, g->y - p->y) < 15.0f) goGossipSelect(npc, *g, opt - 10000, nowMs);
+                return;
+            }
             if (opt >= 10000 && opt < 30000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
                 if (Entity* mv = world_.entity(npc)) dbGossipSelect(npc, *mv, opt - 10000, nowMs);
                 return;
@@ -2332,6 +2337,7 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
     if (what == World::GoLoot || what == World::GoQuestCredit || what == World::GoToggled || what == World::GoNothing) world_.objectScripts(*go, nowMs);
     go = world_.gameObject(guid);
     if (!go) return;
+    if (t && t->type == 10 && !t->data[7] && t->data[19]) goGossipSend(guid, *go, t->data[19], nowMs);   // 13b: GameObject::Use goober gossipID
     switch (what) {
         case World::GoLoot:
             sendLootWindow(*go);
@@ -2341,6 +2347,7 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
                 // nothing to give or take (Holly Preserver without The Hero of the Day ...): the object's own gossip text when its
                 // menu has one (a window), else a line - never the default NPC greeting, which reads as a person talking
                 uint32_t text = 0;
+                if (t && t->data[3] && goGossipSend(guid, *go, t->data[3], nowMs)) break;   // 13b: its options (a menu with only text: below)
                 if (t && t->data[3])
                     if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end()) {
                         int32_t bestCond = -1;   // GetGossipTextId: highest fitting condition id
@@ -2704,9 +2711,71 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
     }
     // a plain gossip option: actionMenu > 0 submenu, == 0 stay at this menu (no packet), < 0 close
     // and TalkedToCreature quest credit
+    if (auto pi = data_->gossipPoi.find(((uint64_t)o.menu << 32) | o.id); pi != data_->gossipPoi.end()) sendGossipPoi(pi->second);   // 13c
     if (o.actionMenu > 0) dbGossipSend(npc, v, (uint32_t)o.actionMenu, true, nowMs);
     else if (o.actionMenu < 0) { close(); world_.questCredit(v.entry, v.guid); }
     runScript();
+    sendQuestLog();
+    return true;
+}
+
+// 13c: PlayerMenu::SendPointOfInterest(poi_id): SMSG_GOSSIP_POI = flags, x, y, icon, data, name
+void OfflineSession::sendGossipPoi(uint32_t poi) {
+    auto it = data_ ? data_->pois.find(poi) : decltype(data_->pois.end())();
+    if (!data_ || it == data_->pois.end()) return;   // (upstream: a nonexistent POI is logged and ignored)
+    Writer w;
+    w.u32(it->second.flags); w.f32(it->second.x); w.f32(it->second.y); w.u32(it->second.icon); w.u32(it->second.data);
+    w.cstr(it->second.name);
+    send(0x224, w.b);
+}
+
+// 13b: Player::PrepareGossipMenu(GameObject) - only GOSSIP options show (the creature flag test does not apply); a
+// gameobject does not greet: no options and no text of its own, nothing is sent
+bool OfflineSession::goGossipSend(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p || !data_ || !menu) return false;
+    std::vector<const GossipOptionDef*> opts;
+    if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
+        for (const GossipOptionDef& o : it->second) {
+            if (o.condition && !world_.conditionMet(o.condition, p, &go)) continue;
+            if (o.optionId != 1) continue;
+            opts.push_back(&o);
+        }
+    uint32_t text = 0, script = 0;
+    int32_t bestCond = -1;
+    if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
+        for (const GossipMenuRow& m : it->second) {
+            if (m.condition && !world_.conditionMet(m.condition, p, &go)) continue;
+            if ((int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; script = m.script; }
+        }
+    if (opts.empty() && !(text && data_->npcTexts.count(text))) return false;
+    if (opts.size() > 15) opts.resize(15);
+    dbGossipNpc_ = guid; dbGossipMenu_ = menu; dbGossipOpts_ = opts;
+    Writer w;
+    w.u64(guid);
+    w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
+    w.u32((uint32_t)opts.size());
+    for (size_t i = 0; i < opts.size(); ++i) {
+        w.u32(10000u + (uint32_t)i); w.u8(opts[i]->icon); w.u8(opts[i]->boxCoded);
+        const std::string& t = loc(LocSurface::GossipOption, locGossipOptionId(opts[i]->menu, opts[i]->id), LocField::Text, opts[i]->text);
+        w.cstr(t.empty() ? std::string("...") : t);
+    }
+    w.u32(0);   // (no quests)
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+    if (script) world_.runDbScript(kScriptGossip, script, &go, p, nowMs);
+    return true;
+}
+
+bool OfflineSession::goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) {
+    if (opt >= dbGossipOpts_.size()) return false;
+    const GossipOptionDef o = *dbGossipOpts_[opt];
+    Entity* p = world_.player();
+    if (!p) return false;
+    if (o.boxCoded) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); return true; }
+    if (auto pi = data_->gossipPoi.find(((uint64_t)o.menu << 32) | o.id); pi != data_->gossipPoi.end()) sendGossipPoi(pi->second);
+    if (o.actionMenu > 0) goGossipSend(guid, go, (uint32_t)o.actionMenu, nowMs);
+    else if (o.actionMenu < 0) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); world_.questCredit(go.entry, go.guid); }
+    if (o.script) world_.runDbScript(kScriptGossip, o.script, &go, p, nowMs);
     sendQuestLog();
     return true;
 }

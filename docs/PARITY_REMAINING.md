@@ -47,10 +47,14 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across
     logout is done: respawn timers and pool draws of open-world objects persist, save 47; instances reset, as upstream. Not saved,
     as upstream does not: a half-mined vein, an opened chest's loot, door states.)
-13. Gossip: no map POIs, no object gossip options. (NPCs pause while you talk: DONE 2026-12-31, Creature::PauseOutOfCombatMovement,
+13. Gossip: (NPCs pause while you talk: DONE 2026-12-31, Creature::PauseOutOfCombatMovement,
     180 s from the last hello / quest hello / list inventory / gossip select, random and waypoint movement only, not in combat, not
     for creatures flagged NO_MOVEMENT_PAUSE; escorting NPCs are not paused (engine escorts are not generators). The battlemaster
-    hello is not ported - no battlegrounds offline.)
+    hello is not ported - no battlegrounds offline. Object gossip options and map POIs: DONE 2026-12-31. Gossip menus of questgiver
+    (data3) and goober (data19) objects, plain gossip options only, as PrepareGossipMenu(GameObject); a menu with quests shows its
+    quests, not its options, here. SMSG_GOSSIP_POI is sent from the options' action_poi_id (GPOI section, 250 points); the client
+    announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
+    tools/offline_data/add_gossip_pois.py.)
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; the Infernal's break-free is done - see section 3 item 18.)
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
@@ -202,7 +206,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
-17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options,
+17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).

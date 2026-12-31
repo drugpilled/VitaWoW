@@ -80,6 +80,7 @@ inline ProtoSystem protoSystemOf(uint16_t op) {
         case 0x17E:  // SMSG_GOSSIP_COMPLETE
         case 0x17F:  // CMSG_NPC_TEXT_QUERY
         case 0x180:  // SMSG_NPC_TEXT_UPDATE
+        case 0x224:  // SMSG_GOSSIP_POI
             return ProtoSystem::Gossip;
         // Questing (game_quests.cpp): giver windows, log updates, quest query.
         case 0x05C:  // CMSG_QUEST_QUERY

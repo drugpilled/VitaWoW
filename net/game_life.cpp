@@ -580,6 +580,16 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             return true;
         }
+        case 0x224: {   // SMSG_GOSSIP_POI: u32 flags, f32 x, f32 y, u32 icon, u32 data, string name
+            GossipPoi p;
+            p.flags = r.u32(); p.x = r.f32(); p.y = r.f32(); p.icon = r.u32(); p.data = r.u32();
+            p.name = capUtf8(r.cstr(), kMaxTitleBytes);
+            if (r.bad || life() != Life::Alive) return true;
+            p.set = true;
+            gossipPoi = p;
+            if (!p.name.empty()) addSystem(p.name, nowMs);
+            return true;
+        }
         case SMSG_GOSSIP_COMPLETE:   // the server closes the NPC's windows (after accepting a quest, ...)
             gossip = GossipMenu();
             questDialog = QuestDialog();

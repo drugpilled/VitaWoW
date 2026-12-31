@@ -311,6 +311,7 @@ struct GossipOptionDef {
     int32_t actionMenu = 0;
     uint8_t boxCoded = 0;
 };
+struct PoiDef { float x = 0, y = 0; uint32_t icon = 0, flags = 0, data = 0; std::string name; };   // points_of_interest (13c)
 struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
 struct EscortAction { uint32_t point = 0; uint8_t kind = 0; uint32_t a = 0; float x = 0, y = 0, z = 0, o = 0; };   // 1 say 2 summon 3 complete 4 run 5 cast
 struct EscortDef {
@@ -789,6 +790,8 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> addonDisplay;                      // CADI: creature_addon.display_id by database guid
     std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order
     std::unordered_map<uint32_t, NpcTextDef> npcTexts;
+    std::unordered_map<uint32_t, PoiDef> pois;                               // GPOI: points_of_interest by entry
+    std::unordered_map<uint64_t, uint32_t> gossipPoi;                        // GPOI: (menu << 32 | option id) -> action_poi_id
     std::unordered_map<uint32_t, std::vector<EscortDef>> escorts;            // by creature entry
     std::unordered_map<uint32_t, QuestHooks> questHooks;
     std::vector<uint32_t> goSpawnGuid;                                       // GOBJ order -> database guid

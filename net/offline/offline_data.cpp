@@ -84,7 +84,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("CSPL"): case fourcc("EVAI"): case fourcc("EVSC"): case fourcc("BTXT"): case fourcc("LTXT"): case fourcc("WAYP"): case fourcc("CGRP"): case fourcc("CLNK"):
         case fourcc("CADD"): case fourcc("CADI"): case fourcc("FTPL"): case fourcc("FACT"): case fourcc("OKRP"): case fourcc("RSPL"): case fourcc("QREP"): case fourcc("IRSP"):
         case fourcc("AHC1"): case fourcc("QRXP"): case fourcc("QSKL"): case fourcc("IREP"): case fourcc("ATTP"): case fourcc("MAPT"): case fourcc("GYZN"): case fourcc("WTHR"):
-        case fourcc("ATQR"): case fourcc("SCR2"): case fourcc("COND"): case fourcc("WPS2"): case fourcc("GOSP"): case fourcc("BTX2"): case fourcc("BTSN"): case fourcc("QGRT"):
+        case fourcc("ATQR"): case fourcc("SCR2"): case fourcc("COND"): case fourcc("WPS2"): case fourcc("GOSP"): case fourcc("GPOI"): case fourcc("BTX2"): case fourcc("BTSN"): case fourcc("QGRT"):
         case fourcc("RSVN"): case fourcc("ATRG"): case fourcc("SPGR"): case fourcc("SHOK"): case fourcc("ESCT"): case fourcc("ITM3"): case fourcc("ENCH"): case fourcc("QMAL"):
         case fourcc("ESC2"): case fourcc("HOOK"): case fourcc("CRLV"): case fourcc("PETX"): case fourcc("PETL"): case fourcc("PETC"): case fourcc("CSPR"): case fourcc("MAPS"):
         case fourcc("MAP2"): case fourcc("SPWH"): case fourcc("SPDS"): case fourcc("VND2"): case fourcc("GEVT"): case fourcc("WPWD"): case fourcc("FGEN"): case fourcc("CEQP"):
@@ -1785,6 +1785,20 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("COND"): ok = readConditions(b, out); break;
             case fourcc("WPS2"): ok = readWaypoints2(b, out); break;
             case fourcc("GOSP"): ok = readGossip(b, out); break;
+            case fourcc("GPOI"): {   // 13c: u32 n, n x {entry, f32 x, f32 y, icon, flags, data, name}; u32 m, m x {menu, option id, poi}
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t id = b.u32();
+                    PoiDef p; p.x = b.f32(); p.y = b.f32(); p.icon = b.u32(); p.flags = b.u32(); p.data = b.u32(); p.name = b.str();
+                    if (!b.bad) out.pois[id] = std::move(p);
+                }
+                const uint32_t m = b.u32();
+                if (b.bad || m > 200000) { ok = false; break; }
+                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t menu = b.u32(), id = b.u32(), poi = b.u32(); if (!b.bad) out.gossipPoi[((uint64_t)menu << 32) | id] = poi; }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("BTX2"): ok = readTexts(b, out); break;
             case fourcc("BTSN"): {   // broadcast_text.sound_id: u32 n, n x {u32 text id, u32 sound id}
                 const uint32_t n = b.u32();

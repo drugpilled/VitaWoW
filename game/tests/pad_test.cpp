@@ -66,6 +66,19 @@ int main() {
     CHECK(press(pt, t, 0, KEY_A).slot == 16 + 5, "toggled ZR: A is slot 21");
     press(pt, t, 0, KEY_ZR);
     CHECK(press(pt, t, 0, KEY_A).cancel, "toggled off again");
+#if defined(W3D_COMPAT)
+    {   // Toggle governs the physical shoulders too: tap L1, the set stays; tap again, off.
+        // (It used to follow the held shoulder whatever the setting said.)
+        Pad ps;
+        press(ps, t, 0, KEY_L);
+        CHECK(press(ps, t, 0, KEY_DUP).slot == 8, "toggle: tap L1, set 1 stays after release");
+        press(ps, t, 0, KEY_L);
+        CHECK(press(ps, t, 0, KEY_DUP).slot == 0, "toggle: tap L1 again, set 0");
+        // Circle + D-pad in set 0: both reach the UI, which lets the cancel win (game_ui)
+        PadOut both = press(ps, t, 0, KEY_A | KEY_DUP);
+        CHECK(both.cancel && both.slot == 0, "Circle + D-pad: cancel and slot both reported");
+    }
+#endif
     {   // holding Square alone toggles auto-run; holding a bound Square slot (shoulder held, or a
         // toggled-on section) must not - the shoulders arrive as ZL / ZR on the Vita
         Pad pa;

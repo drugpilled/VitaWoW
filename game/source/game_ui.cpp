@@ -149,6 +149,7 @@ void GameUi::setTab(Tab t) {
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
         useOnPick_ = false; useOnSpell_ = 0;
         drag_ = Drag();
+        if (focusOn_) focusStale_ = true;   // the old spot is some other button on the new tab
     }
     if (t == Tab::Gear) { tab_ = Tab::Bags; subBags_ = 1; }
     else {
@@ -164,7 +165,7 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
     const uint8_t key = (uint8_t)((g.life() == w3n::Life::Dead ? 1 : 0) | (g.resurrectOffer.active ? 2 : 0) | (g.spiritHealerConfirm ? 4 : 0));
     const uint8_t fresh = (uint8_t)(key & ~deathKey_);
     deathKey_ = key;
-    if (fresh && !pinned_ && tab_ != Tab::Combat) setTab(Tab::Combat);   // a death, an offer, a question: where they are answered
+    if (fresh && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && tab_ != Tab::Combat) setTab(Tab::Combat);   // a death, an offer, a question: where they are answered (Auto tabs off: stay put)
 }
 
 void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
@@ -1301,7 +1302,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         }
         shownSection_ = section;
     }
-    if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; dirty_ = true; }
+    if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; dirty_ = true; }
     if (p && p->freeCamera) out.freeCamera = true;
     if (p && p->tabDelta) {   // SELECT + D-pad left / right
         std::vector<Tab> order = tabOrder();
@@ -1338,7 +1339,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->interact) { interactAction(g, in, out); dirty_ = true; }
-    if (p->context) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; dirty_ = true; }
+    if (p->context) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; if (focusOn_) focusStale_ = true; dirty_ = true; }
     if (p->chat) openChat(g, in, out);
     if (p->nextTarget) {
         uint64_t t = g.pickTarget(in.pos, in.yaw, 50.0f, g.target(), in.nowMs);
@@ -1384,8 +1385,8 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }
-    if (p->slot >= 0) useSlot(g, in, p->slot, out);
-    if (p->compSlot >= 0) useCompanionKey(g, in, p->compSlot, out);
+    if (p->slot >= 0 && !p->cancel) useSlot(g, in, p->slot, out);   // Circle + D-pad: the cancel, not the slot too
+    if (p->compSlot >= 0 && !p->cancel) useCompanionKey(g, in, p->compSlot, out);
     return out;
 }
 
@@ -1519,6 +1520,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 }
             }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
+            if (focusOn_ && tab_ != Tab::Settings) focusStale_ = true;   // Settings lands on its sub-tab above
             break;
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);
@@ -1947,7 +1949,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 262: in.cfg->dayLight = !in.cfg->dayLight; break;   // WoWVita (main.cpp reads both every frame)
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
                 case 273: in.cfg->grass = (in.cfg->grass + 1) % 4; break;   // WoWVita: grass density
-                case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; break;   // WoWVita: grass render distance (separate from density)
+                case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; if (!in.cfg->grass) in.cfg->grass = 1; break;   // WoWVita: grass distance; with density none it would cycle invisibly, so grass comes on low
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 272: g_unstuckRequest = true; break;   // WoWVita: main.cpp moves the character to the last solid ground (or up)
                 case 274: in.cfg->companionClassIcons = !in.cfg->companionClassIcons; break;
@@ -1968,7 +1970,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 275: in.cfg->compass = !in.cfg->compass; break;
-                case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
+                case 276:   // quest direction: with no compass it would toggle invisibly
+                    if (!in.cfg->compass) { in.cfg->compass = true; in.cfg->compassQuest = true; }
+                    else in.cfg->compassQuest = !in.cfg->compassQuest;
+                    break;
                 case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita (#267): L2 / R2 key section
                 case 282: in.cfg->l3r3Keys = !in.cfg->l3r3Keys; break;             // WoWVita (#267): L3 / R3 key section
                 case 283: in.cfg->darkMode = !in.cfg->darkMode; ui::setDarkMode(in.cfg->darkMode); break;   // WoWVita: dark mode, applies at once

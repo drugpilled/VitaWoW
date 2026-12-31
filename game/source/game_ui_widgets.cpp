@@ -578,6 +578,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         const Button& b = press_.button;   // a thin highlight on what the finger is on
         list_.outline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, hudAlpha(kGold, 200));
     }
+    if (focusOn_ && focusStale_) { focusStale_ = false; focusFirst(); }   // the page changed under the old spot
     if (focusOn_)   // WoWVita: menu buttons - the focused button, a double gold frame
         if (const Button* b = hit(focusX_, focusY_)) {
             list_.outline(b->x - 2, b->y - 2, b->w + 4, b->h + 4, kGold);
@@ -589,6 +590,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
 // ------------------------------------------------------------------ WoWVita: menu buttons (the D-pad between tap regions)
 bool GameUi::focusable(const Button& b) const {
     if (b.w <= 0 || b.h <= 0) return false;
+    if (b.act == Act::Pin || b.act == Act::Enlarge) return false;   // header chrome, touch only: Up from a sub-tab landed on it
     const int cx = b.cx(), cy = b.cy();
     if (cx < 0 || cy < 0 || cx >= kTouchW || cy >= kTouchH) return false;
     return hit(cx, cy) == &b;   // (not covered by an overlay drawn later, not scrolled out of a list)
@@ -598,20 +600,24 @@ void GameUi::setFocus(bool on) {
     if (on == focusOn_) return;
     focusOn_ = on;
     dirty_ = true;
-    if (on) {   // start on the first button of the window's content (top left), else the first there is
-        const Button* best = nullptr;
-        for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
-            if (focusable(b) && b.act != Act::Tab && b.y >= kTop && (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
-                best = &b;
-        if (!best)
-            for (const Button& b : buttons_)
-                if (focusable(b)) { best = &b; break; }
-        if (best) { focusX_ = best->cx(); focusY_ = best->cy(); }
-    }
+    focusStale_ = false;
+    if (on) focusFirst();
+}
+
+void GameUi::focusFirst() {   // the first button of the window's content (top left), else the first there is
+    const Button* best = nullptr;
+    for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
+        if (focusable(b) && b.act != Act::Tab && b.y >= kTop && (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
+            best = &b;
+    if (!best)
+        for (const Button& b : buttons_)
+            if (focusable(b)) { best = &b; break; }
+    if (best) { focusX_ = best->cx(); focusY_ = best->cy(); }
 }
 
 bool GameUi::focusSnap() {
     if (!focusOn_) return false;
+    if (focusStale_) { focusStale_ = false; focusFirst(); return hit(focusX_, focusY_) != nullptr; }
     if (const Button* b = hit(focusX_, focusY_))
         if (focusable(*b)) return true;
     const Button* best = nullptr;
@@ -651,17 +657,20 @@ void GameUi::focusMove(int dx, int dy) {
         const int along = dx ? ox * dx : oy * dy;
         if (along <= 2) continue;
         int off = dx ? oy : ox;
+        if (off < 0) off = -off;
         bool sameRow = false;
-        if (cur) {   // a button overlapping the current one across the move counts as straight on
-            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) { off = 0; sameRow = true; }
-            if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off = 0;
+        if (cur) {   // a button overlapping the current one across the move is straight on, but
+                     // the centre distance still breaks ties: a wide button's whole next row
+                     // overlaps it, and zeroing the offset sent Down to the row's leftmost
+                     // button (the Fight tab, the first sub-tab) wherever the focus sat
+            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) { off /= 4; sameRow = true; }
+            if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off /= 4;
         }
         if (dx && cur && !sameRow && along > 48) continue;   // no far diagonal jump sideways
-        if (off < 0) off = -off;
         const bool nearRow = dy && along <= 56;
         if ((tier == 0) != nearRow) continue;
-        if (!nearRow && off * (dx ? 3 : 2) > along) continue;
-        const int64_t score = nearRow ? (int64_t)off + (int64_t)along * 4
+        if (!nearRow && off * (dx ? 3 : 2) > along && !(dy && cur && b.x < cur->x + cur->w && b.x + b.w > cur->x)) continue;
+        const int64_t score = nearRow ? (int64_t)off + (int64_t)along * 16   // the nearest row first, then the nearest centre in it
                                       : (int64_t)along + (int64_t)off * 3;
         if (score < bestScore) { bestScore = score; best = &b; }
     }

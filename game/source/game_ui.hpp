@@ -144,6 +144,7 @@ public:
     // its tabs switch it in the window, an active section switches it too
     int bindTier() const { return bindTier_; }
     bool dragging() const { return drag_.active; }
+    bool cancelPending() const { return drag_.active || bindArmed_ || place_.on || card_; }   // Circle cancels this before it closes a window
 
     enum class Act : uint8_t {
         Tab, Release, Reclaim, ResAccept, ResDecline, HealerYes, HealerNo, HealerTalk, LootItem, LootMoney, LootAll, LootClose,
@@ -394,8 +395,10 @@ private:
     std::vector<Button> buttons_;     // tap regions of the last draw
     bool gamePage_ = true, dirty_ = true;
     bool focusOn_ = false;   // WoWVita: menu buttons
+    bool focusStale_ = false;   // the page under the focus changed: re-land on its first button at the next draw
     int focusX_ = 0, focusY_ = 0;
     bool focusable(const Button& b) const;
+    void focusFirst();   // land on the first content button of the page as drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;

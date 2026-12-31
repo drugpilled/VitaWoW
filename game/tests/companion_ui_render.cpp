@@ -509,6 +509,45 @@ int main(int argc, char** argv) {
                 "Graphics page 2 opens with focus on the Graphics sub-tab, not the back button");
         ui.setFocus(false);
         ui.subSettings_ = 0;
+        // Down from the wide pinned button lands by centre, not on the leftmost tab;
+        // Up from a sub-tab stays (the header pin/enlarge are not D-pad targets);
+        // Up from a first-row button lands on the sub-tab above it, not the first one
+        {
+            shot("34j_settings_focus_centre");
+            ui.setFocus(true);
+            const GameUi::Button* pinned = nullptr;
+            for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::SubView && b.arg == 6) pinned = &b;
+            require(pinned != nullptr, "overview button pinned below Controls");
+            ui.focusX_ = pinned->cx(); ui.focusY_ = pinned->cy();
+            ui.focusMove(0, 1);
+            const auto* tab = ui.hit(ui.focusX(), ui.focusY());
+            require(tab && tab->act == GameUi::Act::Tab && tab->cx() > 100,
+                    "Down from the pinned button lands on a centre tab, not Fight");
+            ui.focusMove(0, -1);
+            ui.focusMove(0, -1);
+            const int upY = ui.focusY();
+            ui.focusMove(0, -1);
+            require(ui.focusY() >= upY - 20, "Up never lands on the header pin/enlarge");
+            ui.setFocus(false);
+        }
+        // Auto tabs off: death does not switch tabs either; quest-dir and grass-distance
+        // never toggle invisibly
+        {
+            GameUi::Output ao;
+            cfg.autoTabs = false; cfg.compass = false; cfg.compassQuest = true;
+            cfg.grass = 0; cfg.grassDist = 1;
+            ui.setTab(GameUi::Tab::Settings);
+            s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 0;
+            ui.update(s, in, true);
+            require(ui.tab() == GameUi::Tab::Settings, "Auto tabs off: death stays on the tab");
+            s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 100;
+            ui.update(s, in, true);
+            ui.doAction(s, in, GameUi::Act::Setting, 276, ao);
+            require(cfg.compass && cfg.compassQuest, "quest dir with no compass: compass comes on, marker shown");
+            ui.doAction(s, in, GameUi::Act::Setting, 269, ao);
+            require(cfg.grass == 1 && cfg.grassDist == 2, "grass distance with density none: grass comes on low");
+            cfg.autoTabs = true; cfg.grass = 2;
+        }
         // the Realm stock reset asks first: it sits beside the paging button, and one
         // stray tap used to wipe every custom rule at once
         {

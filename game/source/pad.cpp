@@ -304,8 +304,15 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     }
     auto pressed = [&](u32 k) { return (d & k) != 0; };
 #if defined(W3D_COMPAT)
-    // WoWVita: shoulder buttons select hotbar sets, including the Triangle slot.
-    {
+    // WoWVita: shoulder buttons select hotbar sets, including the Triangle slot. Hold/Toggle
+    // governs them like ZL/ZR: in Toggle a tap of L1/R1 switches the set and it stays, instead
+    // of the set following the held shoulder whatever the setting says. (ZL/ZR themselves
+    // already toggled above, whichever source they arrive from.)
+    if (cfg.toggleModifiers) {
+        if (d & KEY_L) toggled_ ^= 1;
+        if (d & KEY_R) toggled_ ^= 2;
+        o.set = toggled_;
+    } else {
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
         o.set |= (sL ? 1 : 0) | (sR ? 2 : 0);
     }

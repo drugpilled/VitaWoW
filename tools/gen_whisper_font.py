@@ -3,7 +3,7 @@
 #   python3 tools/gen_whisper_font.py game/source/whisper_font.h
 import sys
 from PIL import Image, ImageDraw, ImageFont
-SIZE, W, H, PAD = 15, 256, 256, 1
+SIZE, W, H, PAD = 8, 128, 128, 1
 f = ImageFont.truetype("tools/fonts/Nosifer-Regular.ttf", SIZE)
 atlas = Image.new("L", (W, H), 0)
 d = ImageDraw.Draw(atlas); d.fontmode = "L"

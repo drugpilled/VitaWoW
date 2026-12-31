@@ -1226,6 +1226,193 @@ int main(int argc, char** argv) {
             ui.setTab(GameUi::Tab::Social);
             ui.subSocial_ = 6; ui.socialSel_ = -1; ui.page_ = 0;
         }
+        // Money identity: a queued press on a price / amount / item must drop when
+        // that changes under it, not land on the new one. The page identity follows
+        // trade gold and acceptance, auction prices and counts, and a letter's
+        // money / COD / attachment count (each gated to its own panel); the buttons
+        // that move, use, equip, destroy, split, take, delete, bid, buy, sell and
+        // send carry the item / letter / amount they act on.
+        {
+            auto btnOf = [&](GameUi::Act act) -> const GameUi::Button* {
+                for (const auto& b : ui.buttons()) if (b.act == act) return &b;
+                return nullptr;
+            };
+            auto stampOf = [&](GameUi::Act act) {
+                const GameUi::Button* b = btnOf(act);
+                require(b != nullptr, "money button drawn");
+                return b->guid;
+            };
+            WorldObject* me = s.objects.find(selfGuid);
+            me->fields.resize(UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * kSlotBankBagEnd + 8, 0);
+            auto putGuid = [&](uint32_t slot, uint64_t g) {
+                me->fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * slot] = (uint32_t)g;
+                me->fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * slot + 1] = (uint32_t)(g >> 32);
+            };
+            auto addObj = [&](uint64_t g, uint32_t entry, uint32_t count, bool container) {
+                WorldObject o;
+                o.guid = g; o.type = container ? ObjType::Container : ObjType::Item;
+                o.fields.assign(UF::CONTAINER_FIELD_SLOT_1 + 2u * 36 + 2, 0);
+                o.fields[UF::OBJECT_ENTRY] = entry;
+                o.fields[UF::ITEM_FIELD_STACK_COUNT] = count;
+                if (container) o.fields[UF::CONTAINER_FIELD_NUM_SLOTS] = 6;
+                s.objects.objs_[g] = o;
+            };
+            addItem(s, 9110, "Test Bag", 1, 18, 0);
+            // bags: Use / Equip / Destroy / Split / Move carry the selected item
+            s.items_[9104].spellId[0] = 12345;   // the elixir is usable
+            addObj(600, 9110, 1, true);
+            putGuid(kSlotBagFirst, 600);         // a second bag, so Move has somewhere to go
+            ui.setTab(GameUi::Tab::Bags);
+            ui.subBags_ = 0; ui.bagFilter_ = -1; ui.page_ = 0; ui.selected_ = 3;   // the elixir, guid 504
+            shot("21p_bags_money");
+            require(stampOf(GameUi::Act::Use) == 504 && stampOf(GameUi::Act::Destroy) == 504,
+                    "Use / Destroy carry the selected item's guid");
+            ui.moveOpen_ = true;
+            shot("21q_bags_move");
+            require(stampOf(GameUi::Act::MoveTo) == 504, "MoveTo carries the item it moves");
+            ui.moveOpen_ = false; ui.splitOpen_ = true; ui.splitCount_ = 1;
+            shot("21r_bags_split");
+            require(stampOf(GameUi::Act::SplitDo) == 504, "SplitDo carries the stack it splits");
+            ui.splitOpen_ = false; ui.selected_ = 0;   // the breastplate, guid 501
+            shot("21s_bags_equip");
+            require(stampOf(GameUi::Act::Equip) == 501 && stampOf(GameUi::Act::Destroy) == 501,
+                    "Equip / Destroy carry the selected item's guid");
+            s.items_[9104].spellId[0] = 0;
+            putGuid(kSlotBagFirst, 0);
+            s.objects.objs_.erase(600);
+            // bank: Deposit / Withdraw / EquipBag carry the item, BuySlot the count bought
+            addObj(601, 9106, 4, false);
+            putGuid(kSlotBankFirst, 601);
+            addObj(602, 9110, 1, true);
+            putGuid(kSlotBackpackFirst + 7, 602);   // a bag in the backpack to put in a bank slot
+            me->fields[UF::PLAYER_BYTES_2] = 2u << 16;   // two bank bag slots bought
+            s.bank.open = true; s.bank.npc = 0xBA11;
+            ui.bankMode_ = 0; ui.bankSel_ = 0; ui.bankBagSel_ = -1; ui.page_ = 0;
+            shot("21t_bank_withdraw");
+            require(stampOf(GameUi::Act::BankWithdraw) == 601, "BankWithdraw carries the item it takes out");
+            require(stampOf(GameUi::Act::BankBuySlot) == 3, "BankBuySlot carries how many slots are bought");
+            ui.bankMode_ = 1; ui.bankSel_ = 0; ui.page_ = 0;
+            shot("21u_bank_deposit");
+            require(stampOf(GameUi::Act::BankDeposit) == 501, "BankDeposit carries the item it puts in");
+            int bagIdx = -1;
+            const std::vector<InvItem> sell = ui.sellable(s);
+            for (int i = 0; i < (int)sell.size(); ++i) if (sell[(size_t)i].guid == 602) bagIdx = i;
+            require(bagIdx >= 0, "the test bag is in the bags list");
+            ui.bankSel_ = bagIdx;
+            shot("21v_bank_equip_bag");
+            require(stampOf(GameUi::Act::BankEquipBag) == 602, "BankEquipBag carries the bag it puts there");
+            addObj(603, 9110, 1, true);
+            putGuid(kSlotBankBagFirst, 603);
+            ui.bankMode_ = 0; ui.bankSel_ = -1; ui.bankBagSel_ = 0; ui.page_ = 0;
+            shot("21w_bank_bag_out");
+            require(stampOf(GameUi::Act::BankWithdraw) == 603, "bag-to-bags carries the bank bag's guid");
+            s.bank.open = false; s.bank.npc = 0;
+            putGuid(kSlotBankFirst, 0); putGuid(kSlotBackpackFirst + 7, 0); putGuid(kSlotBankBagFirst, 0);
+            me->fields[UF::PLAYER_BYTES_2] = 0;
+            s.objects.objs_.erase(601); s.objects.objs_.erase(602); s.objects.objs_.erase(603);
+            ui.bankSel_ = ui.bankBagSel_ = -1;
+            // mail: the page follows a letter's money / COD / count, Take / Delete
+            // carry the letter, Send carries the attachment and the money
+            MailEntry letter;
+            letter.id = 77; letter.sender = 0xB01; letter.subject = "Coins";
+            letter.item = 9106; letter.itemCount = 2; letter.money = 500; letter.cod = 300;
+            s.mail.open = true; s.mail.box = 0xB0B; s.mail.listed = true; s.mail.mails = {letter};
+            ui.mailView_ = 1; ui.mailSel_ = 0; ui.page_ = 0;
+            shot("21x_mail_letter");
+            require(stampOf(GameUi::Act::MailTakeMoney) == 77 && stampOf(GameUi::Act::MailTakeItem) == 77 &&
+                    stampOf(GameUi::Act::MailDelete) == 77, "Take / Delete carry the letter's id");
+            const uint64_t mailSig = ui.pageSignature(s, false);
+            s.mail.mails[0].money = 501;
+            require(ui.pageSignature(s, false) != mailSig, "a letter's money changing is a new page");
+            s.mail.mails[0].money = 500; s.mail.mails[0].cod = 301;
+            require(ui.pageSignature(s, false) != mailSig, "a letter's COD changing is a new page");
+            s.mail.mails[0].cod = 300; s.mail.mails[0].itemCount = 3;
+            require(ui.pageSignature(s, false) != mailSig, "a letter's attachment count changing is a new page");
+            s.mail.mails[0].itemCount = 2;
+            require(ui.pageSignature(s, false) == mailSig, "the same letter is the same page");
+            s.mail.open = false;
+            const uint64_t noMailSig = ui.pageSignature(s, false);
+            s.mail.mails[0].money = 999;
+            require(ui.pageSignature(s, false) == noMailSig, "a letter's money off the mailbox does not yank the page");
+            s.mail.mails[0].money = 500; s.mail.open = true;
+            ui.mailView_ = 2; ui.mailItem_ = 0; ui.mailMoney_ = 123;
+            shot("21y_mail_send");
+            const uint64_t sendStamp = stampOf(GameUi::Act::MailSend);
+            require(sendStamp != 0, "Send carries a stamp");
+            ui.mailMoney_ = 124;
+            shot("21z_mail_send_money");
+            require(stampOf(GameUi::Act::MailSend) != sendStamp, "Send's stamp follows the money");
+            ui.mailMoney_ = 123; ui.mailItem_ = 1;
+            shot("21za_mail_send_item");
+            require(stampOf(GameUi::Act::MailSend) != sendStamp, "Send's stamp follows the attachment");
+            s.mail.open = false; s.mail.box = 0; s.mail.mails.clear();
+            ui.mailView_ = 0; ui.mailSel_ = -1; ui.mailItem_ = -1; ui.mailMoney_ = 0;
+            // auction: the page follows bid / buyout / next bid / count on results
+            // and own auctions; Bid / Buy / Create carry auction-or-item + price
+            AuctionItem lot;
+            lot.id = 9001; lot.item = 9102; lot.count = 2;
+            lot.startBid = 1000; lot.bid = 1500; lot.minOutbid = 100; lot.buyout = 5000;
+            AuctionItem own = lot; own.id = 9002;
+            s.auction.open = true; s.auction.npc = 0xA11; s.auction.results = {lot}; s.auction.owned = {own};
+            ui.auctionMode_ = 0; ui.auctionSel_ = 0; ui.page_ = 0;
+            shot("21zb_auction_bid");
+            const uint64_t bidStamp = stampOf(GameUi::Act::AuctionBid);
+            const uint64_t buyStamp = stampOf(GameUi::Act::AuctionBuyout);
+            require(bidStamp != 0 && buyStamp != 0 && bidStamp != buyStamp, "Bid / Buy carry their price stamps");
+            const uint64_t ahSig = ui.pageSignature(s, false);
+            s.auction.results[0].bid = 1600;   // the next bid rises with it
+            require(ui.pageSignature(s, false) != ahSig, "a result's bid changing is a new page");
+            shot("21zc_auction_bid_raised");
+            require(stampOf(GameUi::Act::AuctionBid) != bidStamp, "Bid's stamp follows the next bid");
+            s.auction.results[0].bid = 1500; s.auction.results[0].buyout = 5001;
+            require(ui.pageSignature(s, false) != ahSig, "a result's buyout changing is a new page");
+            shot("21zd_auction_buyout");
+            require(stampOf(GameUi::Act::AuctionBuyout) != buyStamp, "Buy's stamp follows the buyout");
+            s.auction.results[0].buyout = 5000; s.auction.results[0].count = 3;
+            require(ui.pageSignature(s, false) != ahSig, "a result's count changing is a new page");
+            s.auction.results[0].count = 2; s.auction.owned[0].bid = 1600;
+            require(ui.pageSignature(s, false) != ahSig, "an own auction's bid changing is a new page");
+            s.auction.owned[0].bid = 1500;
+            require(ui.pageSignature(s, false) == ahSig, "the same auctions are the same page");
+            ui.auctionMode_ = 2; ui.auctionSellItem_ = 0; ui.auctionBid_ = 1000; ui.auctionBuyout_ = 2000; ui.page_ = 0;
+            shot("21ze_auction_sell");
+            const uint64_t sellStamp = stampOf(GameUi::Act::AuctionSell);
+            require(sellStamp != 0, "Create carries a stamp");
+            ui.auctionBid_ = 1001;
+            shot("21zf_auction_sell_price");
+            require(stampOf(GameUi::Act::AuctionSell) != sellStamp, "Create's stamp follows the starting bid");
+            ui.auctionBid_ = 1000; ui.auctionBuyout_ = 2001;
+            shot("21zg_auction_sell_buyout");
+            require(stampOf(GameUi::Act::AuctionSell) != sellStamp, "Create's stamp follows the buyout");
+            ui.auctionBuyout_ = 2000; ui.auctionSellItem_ = 1;
+            shot("21zh_auction_sell_item");
+            require(stampOf(GameUi::Act::AuctionSell) != sellStamp, "Create's stamp follows the item");
+            s.auction.open = false; s.auction.npc = 0; s.auction.results.clear(); s.auction.owned.clear();
+            ui.auctionMode_ = 0; ui.auctionSel_ = -1; ui.auctionSellItem_ = -1; ui.auctionBid_ = ui.auctionBuyout_ = 0;
+            // trade: the page follows both sides' gold and who has accepted
+            s.trade.phase = TradeState::Phase::Open; s.trade.with = 0xB01;
+            s.trade.mine.gold = 100; s.trade.theirs.gold = 200;
+            ui.page_ = 0;
+            shot("21zi_trade_gold");
+            const uint64_t tradeSig = ui.pageSignature(s, false);
+            s.trade.mine.gold = 101;
+            require(ui.pageSignature(s, false) != tradeSig, "our trade gold changing is a new page");
+            s.trade.mine.gold = 100; s.trade.theirs.gold = 201;
+            require(ui.pageSignature(s, false) != tradeSig, "their trade gold changing is a new page");
+            s.trade.theirs.gold = 200; s.trade.weAccepted = true;
+            require(ui.pageSignature(s, false) != tradeSig, "our acceptance changing is a new page");
+            s.trade.weAccepted = false; s.trade.theyAccepted = true;
+            require(ui.pageSignature(s, false) != tradeSig, "their acceptance changing is a new page");
+            s.trade.theyAccepted = false;
+            require(ui.pageSignature(s, false) == tradeSig, "the same trade offer is the same page");
+            s.trade.phase = TradeState::Phase::None; s.trade.with = 0;
+            const uint64_t noTradeSig = ui.pageSignature(s, false);
+            s.trade.mine.gold = 999;
+            require(ui.pageSignature(s, false) == noTradeSig, "trade gold off the trade panel does not yank the page");
+            s.trade.mine.gold = s.trade.theirs.gold = 0;
+            ui.setTab(GameUi::Tab::Social);
+            ui.subSocial_ = 6; ui.socialSel_ = -1; ui.page_ = 0;
+        }
         PadOut none;
         in.pad = &none;
         ui.companionSent_.clear();

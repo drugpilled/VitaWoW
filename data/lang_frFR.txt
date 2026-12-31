@@ -94,6 +94,7 @@ Mobs	Foules
 Quests	Quêtes
 Mail!	Courrier !
 All	Tous
+All creatures	Toutes les créatures
 Group	Groupe
 Whisp.	Fouet.
 Chan.	Chan.
@@ -949,6 +950,7 @@ uses 2x the internal width	utilise 2x la largeur interne
 {X}: tap set, hold target menu	{X} : toucher ensemble, maintenir menu de cible
 {Y}: enter a name	{Y} : entrer un nom
 {Y}: hold look (D-pad zoom), tap clear target	{Y} : maintenir regarder (zoom croix directionnelle), toucher effacer la cible
+{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring	{Y} : maintenir regarder (zoom), toucher effacer ; {L} + {Y} : anneau de visée
 %s %s heals %s for %s.	%s %s soigne %s pour %s.
 %s %s hits %s for %s.	%s %s touche %s pour %s.
 %s (%s absorbed)	%s (%s absorbé)
@@ -3003,7 +3005,7 @@ Dark mode	Mode sombre
 Shown	Affichés
 Hidden	Masqués
 Small scenery	Petits objets
-List text size	Texte des listes
+List text size	Taille du texte des listes
 NPC names	Noms PNJ
 No NPC names	Sans noms PNJ
 My day length	Ma durée du jour

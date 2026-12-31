@@ -847,7 +847,8 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         for (const w3n::GameSession::BagSpace& s : spaces) {
             char b[24];
             snprintf(b, sizeof b, "%s %u", s.bag == w3n::kBagSelf ? tr("Pack", "Рюкз") : (std::string("B") + std::to_string(s.bag - w3n::kSlotBagFirst + 1)).c_str(), (unsigned)s.freeSlots);
-            btn(x, by, w - 2, 22, b, Act::MoveTo, (int)s.bag, s.bag == sel->bag || s.freeSlots == 0 ? Style::Disabled : Style::Normal, Font::Small);
+            btn(x, by, w - 2, 22, b, Act::MoveTo, (int)s.bag, s.bag == sel->bag || s.freeSlots == 0 ? Style::Disabled : Style::Normal, Font::Small).guid =
+                sel->guid;   // queued identity: the item it moves (the bag is the arg)
             x += w;
         }
         btn(kTouchW - 42, by, 40, 22, tr("Back", "Назад"), Act::MoveItem, 0, Style::Normal, Font::Small);
@@ -865,12 +866,12 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         x += 34;
         btn(x, by, 22, 22, "+", Act::SplitStep, 1, Style::Normal, Font::Small); x += 24;
         btn(x, by, 26, 22, "+10", Act::SplitStep, 10, Style::Normal, Font::Small); x += 28;
-        btn(x, by, 36, 22, "OK", Act::SplitDo, 0, Style::Primary, Font::Small); x += 38;
+        btn(x, by, 36, 22, "OK", Act::SplitDo, 0, Style::Primary, Font::Small).guid = sel->guid; x += 38;   // the stack it splits
         btn(x, by, 40, 22, tr("Back", "Назад"), Act::SplitItem, 0, Style::Normal, Font::Small);
         return;
     }
     if (sel && info && info->usable()) {
-        btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 46;
+        btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small).guid = sel->guid; x += 46;   // queued identity: the item it acts on
         btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 46;
     } else if (sel && info && info->openable() && !info->lockId) {
         btn(x, by, 44, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 46;
@@ -878,10 +879,10 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     if (sel && info && info->readable() && !info->usable()) {   // WoWVita: books and letters
         btn(x, by, 44, 22, tr("Read", "Читать"), Act::ReadItem, 0, Style::Primary, Font::Small); x += 46;
     }
-    if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 48; }
+    if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small).guid = sel->guid; x += 48; }
     if (canMove) { btn(x, by, 40, 22, tr("Move", "Пер."), Act::MoveItem, 0, Style::Normal, Font::Small); x += 42; }
     if (sel && sel->count > 1 && !sel->equipped() && !sel->isBagSlot()) { btn(x, by, 40, 22, tr("Split", "Разд."), Act::SplitItem, 0, Style::Normal, Font::Small); x += 42; }
-    if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
+    if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small).guid = sel->guid;
     if (pages > 1) pager(by, page_, pages);
     else {
         char b[32];
@@ -2009,7 +2010,7 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
 #endif
         label(tr("Crowds", "Толпы"));
-        const char* cr[4] = {"10", "20", "40", tr("All", "Все")};
+        const char* cr[4] = {"10", "20", "40", tr("All creatures", "Все существа")};   // its own key: "All" alone agrees with other nouns in translation
         for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
         y += rs;
         label(tr("Small scenery", "Мелкие объекты"));   // doodads: the small props, not the world itself

@@ -734,10 +734,11 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
             for (const auto& l : *lines) { mix(l.item); mix(l.count); }
     }
     if (pn == Panel::Loot) for (const auto& it : g.lootWindow.items) { mix(it.slot); mix(it.itemId); mix(it.count); }
-    if (pn == Panel::Mail) for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); }
-    if (pn == Panel::Auction) {
-        for (const auto& a : g.auction.results) { mix(a.id); mix(a.item); }
-        for (const auto& a : g.auction.owned) { mix(a.id); mix(a.item); }
+    if (pn == Panel::Mail)   // the money on a letter too: Take / Delete queued on one amount must not land on another
+        for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); mix(m.money); mix(m.cod); mix(m.itemCount); }
+    if (pn == Panel::Auction) {   // the prices too: a bid raised under a queued Bid / Buy must drop it, not pay the new price
+        for (const auto& a : g.auction.results) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
+        for (const auto& a : g.auction.owned) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
     }
     if (pn == Panel::Stable) for (const auto& pet : g.stable.pets) { mix(pet.number); mix(pet.entry); mix(pet.slot); }
     if (pn == Panel::Wardrobe) {
@@ -759,9 +760,11 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
         for (uint32_t sp : g.pet.spells) mix(sp);
         for (uint64_t v : petFeedShown_) mix(v);
     }
-    if (pn == Panel::Trade) {
+    if (pn == Panel::Trade) {   // the gold and who has accepted too: an Accept queued on one offer must not seal another
         for (const auto& sl : g.trade.theirs.slots) { mix(sl.entry); mix(sl.count); }
         for (const auto& sl : g.trade.mine.slots) { mix(sl.entry); mix(sl.count); }
+        mix(g.trade.mine.gold); mix(g.trade.theirs.gold);
+        mix((g.trade.weAccepted ? 1 : 0) | (g.trade.theyAccepted ? 2 : 0));
     }
     return sig;
 }

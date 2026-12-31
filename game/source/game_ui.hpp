@@ -219,7 +219,7 @@ public:
         int arg;
         uint8_t infoKind = 0, dragKind = 0;   // info: 1 item entry, 2 spell, 3 aura, 4 a carried item (guid)
         uint32_t infoId = 0, dragId = 0;
-        uint64_t guid = 0;
+        uint64_t guid = 0;   // queued-press identity: who/what it acts on (a guid, a mail/quest id, a slot count, or a folded item+money stamp)
         bool back = false;   // WoWVita: a "Back" button (the pad's cancel presses it)
         bool picker = false;   // WoWVita: registered by the hotkey assignment window (its cells, tier tabs, Cancel)
         bool phrases = false;  // WoWVita: registered by the chat quick-phrases window (its pages and rows)

@@ -94,6 +94,7 @@ Mobs	Mobs
 Quests	Quests
 Mail!	Post!
 All	Alle
+All creatures	Alle Kreaturen
 Group	Gruppe
 Whisp.	Whip.
 Chan.	Chan.
@@ -949,6 +950,7 @@ uses 2x the internal width	nutzt die doppelte interne Breite
 {X}: tap set, hold target menu	{X}: tippen Set, halten Zielmenü
 {Y}: enter a name	{Y}: Namen eingeben
 {Y}: hold look (D-pad zoom), tap clear target	{Y}: halten Umschauen (Steuerkreuz-Zoom), tippen Ziel löschen
+{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring	{Y}: halten Umschauen (Zoom), tippen Ziel löschen; {L} + {Y}: Zielring
 %s %s heals %s for %s.	%s %s heilt %s um %s.
 %s %s hits %s for %s.	%s %s trifft %s für %s.
 %s (%s absorbed)	%s (%s absorbiert)

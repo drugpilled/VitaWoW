@@ -16,6 +16,15 @@ using namespace ui;
 
 namespace {
 
+// The identity a queued press must match (Button::guid) when it is more than one
+// number: the item and the money it acts on, folded into one stamp. A press queued
+// on one item / price drops instead of landing on whatever took its place.
+uint64_t stampId(uint64_t a, uint64_t b, uint64_t c = 0) {
+    uint64_t h = 1469598103934665603ull;
+    for (uint64_t v : {a, b, c}) { h ^= v + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull; }
+    return h;
+}
+
 std::string secs(uint32_t ms) {
     unsigned s = (unsigned)((ms + 999) / 1000);
     if (s >= 3600) return std::to_string(s / 3600) + tr("h", "ч");
@@ -802,7 +811,7 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         list_.outline(x, y, bagW, bagH, (bag && j == bankBagSel_) || target ? kGold : bought ? kFrame : kFrameDim);
         if (bag) iconBox(x + (bagW - 23) / 2, y + 1, 23, itemIcon(g, bag->entry), g.itemName(bag->entry), qualityColor(g.itemInfo(bag->entry) ? g.itemInfo(bag->entry)->quality : 1));
         else if (!bought) list_.textCentered(x + bagW / 2, y + 7, "-", kFrameDim, false);   // (not bought: "bag slots n/6" says how many are)
-        if (target) region(x, y, bagW, bagH, Act::BankEquipBag, j);
+        if (target) region(x, y, bagW, bagH, Act::BankEquipBag, j).guid = items[bankSel_].guid;   // queued identity: the bag it puts there
         else if (bag && bankMode_ == 0) {   // picked here, the bag can go back into the bags (when it is empty)
             Button& bt = region(x, y, bagW, bagH, Act::BankPickBag, j);
             bt.infoKind = 4;
@@ -832,12 +841,18 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         bt.guid = it.guid;
     }
     const int by = kTabY - 24;
-    if (bankBagSel_ >= 0 && bankMode_ == 0)
-        btn(2, by, 100, 22, tr("Bag to bags", "Сумку в сумки"), Act::BankWithdraw, 0, Style::Primary, Font::Small);
-    else if (bankSel_ >= 0)
+    if (bankBagSel_ >= 0 && bankMode_ == 0) {
+        uint64_t bagGuid = 0;
+        for (const auto& it : stored)
+            if (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBankBagFirst + bankBagSel_) bagGuid = it.guid;
+        btn(2, by, 100, 22, tr("Bag to bags", "Сумку в сумки"), Act::BankWithdraw, 0, Style::Primary, Font::Small).guid = bagGuid;
+    } else if (bankSel_ >= 0 && bankSel_ < (int)items.size())
         btn(2, by, 100, 22, bankMode_ == 0 ? tr("To the bags", "В сумки") : tr("To the bank", "В банк"),
-            bankMode_ == 0 ? Act::BankWithdraw : Act::BankDeposit, 0, Style::Primary, Font::Small);
-    if (g.bankBagSlots() < 6) btn(106, by, 104, 22, tr("Buy bag slot", "Купить ячейку"), Act::BankBuySlot, 0, Style::Normal, Font::Small);
+            bankMode_ == 0 ? Act::BankWithdraw : Act::BankDeposit, 0, Style::Primary, Font::Small).guid =
+            items[bankSel_].guid;   // queued identity: the item it moves, not the row it sits in
+    if (g.bankBagSlots() < 6)   // queued identity: how many slots are bought (the next one's price is another press)
+        btn(106, by, 104, 22, tr("Buy bag slot", "Купить ячейку"), Act::BankBuySlot, 0, Style::Normal, Font::Small).guid =
+            (uint64_t)g.bankBagSlots() + 1;
     pager(by, page_, pages);
 }
 
@@ -906,7 +921,8 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
         std::vector<w3n::InvItem> items = sellable(g);
         std::string att = mailItem_ >= 0 && mailItem_ < (int)items.size() ? g.itemName(items[mailItem_].entry) : std::string(tr("(none: tap)", "(нет: нажмите)"));
         field(kTop + 112, tr("Item", "Предмет"), att, 4);
-        btn(4, by, 96, 22, tr("Send", "Отправить"), Act::MailSend, 0, Style::Primary, Font::Small);
+        btn(4, by, 96, 22, tr("Send", "Отправить"), Act::MailSend, 0, Style::Primary, Font::Small).guid =
+            stampId(mailItem_ >= 0 && mailItem_ < (int)items.size() ? items[mailItem_].guid : 0, mailMoney_);   // the attachment and the money it sends
         list_.text(108, by + 6, tr("postage 30c", "сбор 30м"), kGrey);
         btn(kTouchW - 80, by, 76, 22, tr("Back", "Назад"), Act::MailBack, 0, Style::Normal, Font::Small);
         return;
@@ -926,17 +942,17 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
                 y += 12;
             }
         int x = 4;
-        if (m.money) { btn(x, by, 110, 22, std::string(tr("Take ", "Взять ")) + w3n::moneyText(m.money), Act::MailTakeMoney, 0, Style::Primary, Font::Small); x += 114; }
+        if (m.money) { btn(x, by, 110, 22, std::string(tr("Take ", "Взять ")) + w3n::moneyText(m.money), Act::MailTakeMoney, 0, Style::Primary, Font::Small).guid = m.id; x += 114; }
         if (m.item) {
             const w3n::ItemInfo* info = g.itemInfo(m.item);
             iconBox(10, kTop + 122, 24, itemIcon(g, m.item), g.itemName(m.item), qualityColor(info ? info->quality : 1));
             list_.textFit(40, kTop + 128, g.itemName(m.item) + (m.itemCount > 1 ? " x" + std::to_string(m.itemCount) : std::string()), 200,
                           qualityColor(info ? info->quality : 1));
-            btn(x, by, 80, 22, tr("Take item", "Взять"), Act::MailTakeItem, 0, Style::Primary, Font::Small);
+            btn(x, by, 80, 22, tr("Take item", "Взять"), Act::MailTakeItem, 0, Style::Primary, Font::Small).guid = m.id;
             x += 84;
         }
         if (m.cod) list_.text(10, kTop + 112, std::string(tr("Cash on delivery: ", "Наложенный платёж: ")) + w3n::moneyText(m.cod), kRed);
-        btn(x, by, 64, 22, tr("Delete", "Удалить"), Act::MailDelete, 0, Style::Danger, Font::Small);
+        btn(x, by, 64, 22, tr("Delete", "Удалить"), Act::MailDelete, 0, Style::Danger, Font::Small).guid = m.id;   // queued identity: this letter, not the row
         btn(kTouchW - 70, by, 66, 22, tr("Back", "Назад"), Act::MailBack, 0, Style::Normal, Font::Small);
         return;
     }
@@ -1081,8 +1097,11 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
         }
         if (auctionSel_ >= 0 && auctionSel_ < (int)a.results.size()) {
             const w3n::AuctionItem& it = a.results[auctionSel_];
-            btn(2, by, 92, 22, std::string(tr("Bid ", "Ставка ")) + w3n::moneyText(it.nextBid()), Act::AuctionBid, 0, Style::Normal, Font::Small);
-            if (it.buyout) btn(98, by, 100, 22, std::string(tr("Buy ", "Выкуп ")) + w3n::moneyText(it.buyout), Act::AuctionBuyout, 0, Style::Primary, Font::Small);
+            btn(2, by, 92, 22, std::string(tr("Bid ", "Ставка ")) + w3n::moneyText(it.nextBid()), Act::AuctionBid, 0, Style::Normal, Font::Small).guid =
+                stampId(it.id, it.nextBid());   // queued identity: this auction at this price
+            if (it.buyout)
+                btn(98, by, 100, 22, std::string(tr("Buy ", "Выкуп ")) + w3n::moneyText(it.buyout), Act::AuctionBuyout, 0, Style::Primary, Font::Small).guid =
+                    stampId(it.id, it.buyout);
         }
         int pages = std::max(1, ((int)a.results.size() + per - 1) / per);
         page_ = std::min(page_, pages - 1);
@@ -1135,7 +1154,8 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
         btn(6, py + 14, 98, 20, std::string(tr("Bid ", "Ставка ")) + (auctionBid_ ? w3n::moneyText(auctionBid_) : "?"), Act::AuctionPrice, 0, Style::Toggle, Font::Small);
         btn(108, py + 14, 98, 20, std::string(tr("Buyout ", "Выкуп ")) + (auctionBuyout_ ? w3n::moneyText(auctionBuyout_) : "-"), Act::AuctionPrice, 1, Style::Toggle, Font::Small);
         btn(210, py + 14, 50, 20, kHours[auctionHours_], Act::AuctionPrice, 2, Style::Toggle, Font::Small);
-        btn(2, by, 96, 22, tr("Create", "Выставить"), Act::AuctionSell, 0, auctionBid_ ? Style::Primary : Style::Disabled, Font::Small);
+        btn(2, by, 96, 22, tr("Create", "Выставить"), Act::AuctionSell, 0, auctionBid_ ? Style::Primary : Style::Disabled, Font::Small).guid =
+            stampId(items[auctionSellItem_].guid, auctionBid_, auctionBuyout_);   // the item and the prices it lists at
     } else {
         list_.text(6, py, tr("Tap an item to sell.", "Выберите предмет для продажи."), kGrey);
     }

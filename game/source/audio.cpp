@@ -355,14 +355,14 @@ void threadMain(void*) {
             g_dir.update(g_music, area, night, now, inWorld ? musicArea : 0);
             Voice& m = g_voice[0];
             Voice& a = g_voice[1];
-            m.wanted = inWorld && mv > 0 ? g_dir.music() : std::string();
+            m.wanted = inWorld ? g_dir.music() : std::string();   // muted (mv 0) keeps playing at gain 0: unmute resumes, not restarts
             if (!cine.empty()) {   // 7.04: a cinematic's narration: at once (no fade), once, at the louder slider (below)
                 if (cineNew) { stopVoice(m); m.playing.clear(); }
                 m.wanted = g_music.path(cine);
             }
-            a.wanted = inWorld && av > 0 ? g_dir.ambience() : std::string();
+            a.wanted = inWorld ? g_dir.ambience() : std::string();   // as music: mute is gain 0, the loop keeps its place
             m.gain = mv * g_dir.musicVolume();
-            if (!inWorld && mv > 0 && g_music.glue()) {   // the login / character screens: their theme, looping
+            if (!inWorld && g_music.glue()) {   // the login / character screens: their theme, looping (gain 0 while muted, as above)
                 const snd::SoundSet* gs = g_music.glue();
                 m.wanted = m.playing.find("/music/glue_") != std::string::npos ? m.playing : g_music.path(gs->files[0]);
                 m.gain = mv * gs->volume;

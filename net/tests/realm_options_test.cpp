@@ -178,6 +178,27 @@ int main() {
         std::fclose(rf);
         assert(again == all);   // preserved lines and generated comments do not duplicate
     }
+    // retired rules come back as marked comments, once, never live-looking
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("SocialAggro = 0\nRaid.Size = 10\nCity.Citizens = 1\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_socialAggro && g_realm.raidSize == 40.0f);   // retired lines change nothing
+    assert(realmSave(path));
+    {
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[512];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("# retired (no longer used): SocialAggro = 0") != std::string::npos);
+        assert(all.find("# retired (no longer used): Raid.Size = 10") != std::string::npos);
+        assert(all.find("\nSocialAggro") == std::string::npos);
+        assert(realmLoad(path)); assert(realmSave(path));
+        rf = std::fopen(path, "r"); assert(rf);
+        std::string again;
+        while (std::fgets(buf, sizeof buf, rf)) again += buf;
+        std::fclose(rf);
+        assert(again == all);   // the retired comments do not duplicate
+    }
     // unreadable known lines, switch words on numbers, a >255-char note and UTF-16
     // without a BOM all survive; the stock reset resets AutoGear; tiny rates write plain
     f = std::fopen(path, "w"); assert(f);

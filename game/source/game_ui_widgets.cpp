@@ -899,7 +899,7 @@ bool GameUi::focusable(const Button& b) const {
     // the chat lines, and the channel tabs above it and the item links under it stayed
     // highlightable and D-pad reachable through it. Only its own buttons take the
     // focus while it is up (Circle closes it, as a tap on More still does).
-    if (!card_ && phrases_ && !b.phrases) return false;
+    if (!card_ && phrases_ && drawnPanel_ == Panel::Tabs && tab_ == Tab::Chat && !b.phrases) return false;   // only while drawn: a modal over the chat keeps its own nav
     // The assignment window is modal for navigation too: it is drawn over the page
     // (the spellbook, say), whose buttons stay registered underneath, and any whose
     // centre no hotkey cell happens to cover used to stay highlightable and D-pad

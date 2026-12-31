@@ -1246,6 +1246,17 @@ int main(int argc, char** argv) {
                 ui.focusMove(dirs[step % 4][0], dirs[step % 4][1]);
             }
             ui.setFocus(false);
+            {   // a modal replaces the chat while phrases are up: its nav works and
+                // Circle closes the modal, not just the stale phrases window
+                s.vendor.open = true; s.vendor.npc = 0xBE11;
+                shot("21n2_phrases_under_vendor");
+                bool anyFocusable = false;
+                for (const auto& b : ui.buttons()) anyFocusable = anyFocusable || ui.focusable(b);
+                require(anyFocusable, "vendor nav works under stale phrases");
+                ui.cancelAction(s, in);
+                require(!s.vendor.open && !ui.phrases_, "Circle closes the vendor, phrases cleared");
+                s.vendor.npc = 0;
+            }
             ui.phrases_ = false;
             shot("21o_chat_no_phrases");
             {   // the item card's covered area is its own (gaps close it, nothing under it
@@ -1562,6 +1573,21 @@ int main(int argc, char** argv) {
                     }
                     require(glyphs == 2 * 8, "Buy 5 label drawn whole with the total (5s 0c)");
                 }
+                s.vendor.items[0].buyCount = 20;   // five bundles of 20: the label says 100
+                shot("21zj3b2_buy5_bundle");
+                {   // glyphsIn finds Buy first; count inside the Buy-5 button itself
+                    const GameUi::Button* b5 = nullptr;
+                    for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::VendorBuy && b.arg == 5) b5 = &b;
+                    require(b5 != nullptr, "bundle Buy 5 drawn");
+                    int glyphs = 0;
+                    for (const auto& q : ui.screen().q) {
+                        if (q.mode != kHudAlpha) continue;
+                        const int cx = (q.x0 + q.x1) / (2 * kHudSub), cy = (q.y0 + q.y1) / (2 * kHudSub);
+                        if (cx >= b5->x && cx < b5->x + b5->w && cy >= b5->y && cy < b5->y + b5->h) ++glyphs;
+                    }
+                    require(glyphs == 2 * 16, "Buy 100 (5x20) 5s 0c drawn whole");
+                }
+                s.vendor.items[0].buyCount = 1;
                 s.vendor.items[0].price = 30000;   // five for 15g, purse is 10g
                 shot("21zj3c_buy5_unaffordable");
                 for (const auto& b : ui.buttons())
@@ -1892,11 +1918,61 @@ int main(int argc, char** argv) {
                 require(sent == 6, "Yes on the same rare sells it");
                 s.vendor.open = false; s.vendor.npc = 0; ui.vendorSel_ = -1;
                 s.items_[sell[(size_t)rareIdx].entry].sellPrice = 0;
+                {   // paging hides the selection: its action buttons go with it
+                    s.vendor.open = true; s.vendor.npc = 0xBE11; ui.vendorSel_ = 0; ui.vendorPage_ = 0;
+                    ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+                    require(ui.vendorSel_ == -1 && ui.vendorPage_ == 1, "vendor page turn clears the hidden pick");
+                    s.vendor.open = false; s.vendor.npc = 0; ui.vendorPage_ = 0;
+                    s.trainer.open = true; s.trainer.npc = 0x7A11; ui.trainerSel_ = 0; ui.page_ = 0;
+                    ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+                    require(ui.trainerSel_ == -1, "trainer page turn clears the hidden pick");
+                    s.trainer.open = false; s.trainer.npc = 0;
+                    s.bank.open = true; s.bank.npc = 0xBA11; ui.bankSel_ = 0; ui.bankBagSel_ = 1; ui.page_ = 0;
+                    ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+                    require(ui.bankSel_ == -1 && ui.bankBagSel_ == -1, "bank page turn clears the hidden pick");
+                    s.bank.open = false; s.bank.npc = 0;
+                    ui.setTab(GameUi::Tab::Social); ui.socialSel_ = 0; ui.page_ = 0;
+                    ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+                    require(ui.socialSel_ == -1, "social page turn clears the hidden pick");
+                    ui.page_ = 0;
+                }
+                {   // unknown stable / bank prices warn in the question, like repair
+                    const int sent0 = sent;
+                    s.bank.open = true; s.bank.npc = 0xBA11;
+                    s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 2u << 16;
+                    s.bankSlotPrices.erase(3);
+                    ui.doAction(s, in, GameUi::Act::BankBuySlot, 0, to);
+                    require(ui.confirmText_.find("price unknown") != std::string::npos, "bank unknown price warns");
+                    yes();
+                    require(sent == sent0 + 1, "Yes buys the bank slot at the unknown price");
+                    s.bankSlotPrices[3] = 10000; s.bank.open = false; s.bank.npc = 0;
+                    s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 0;
+                    s.stable.open = true; s.stable.npc = 0x57A; s.stable.slots = 1;
+                    s.stableSlotPrices.erase(2);
+                    ui.doAction(s, in, GameUi::Act::StableBuy, 0, to);
+                    require(ui.panel(s) == GameUi::Panel::Confirm &&
+                            ui.confirmText_.find("price unknown") != std::string::npos, "stable unknown price asks and warns");
+                    yes();
+                    require(sent == sent0 + 2, "Yes buys the stable slot at the unknown price");
+                    s.stableSlotPrices[2] = 5000; s.stable.open = false; s.stable.npc = 0; s.stable.slots = 0;
+                }
+                {   // pet training costs training points, not money: broke still teaches
+                    TrainerSpell spell; spell.spell = 12345; spell.state = 0; spell.cost = 500;
+                    s.trainer.open = true; s.trainer.npc = 0x7A11; s.trainer.type = 3; s.trainer.spells = {spell};
+                    s.objects.find(selfGuid)->fields[UF::PLAYER_FIELD_COINAGE] = 0;
+                    require(s.trainSpell(0, 1000), "pet TP cost is not checked against money");
+                    s.trainer.open = false; s.trainer.npc = 0; s.trainer.type = 0; s.trainer.spells.clear();
+                }
                 // talent wipe: arrives by itself inside an update; Square that same
                 // update must not answer it unseen, the next one may. Counted by the
                 // wipe's own opcode: an update also sends unrelated packets (the
                 // offline companion-menu state), which are not this question's answer.
                 s.wipeNpc = 0x7A11; s.wipeCost = 100; ui.wipeAsked_ = 0;
+                ui.kb_.on = true;   // under the keyboard: not asked, not latched
+                ui.update(s, in, true);
+                require(ui.wipeAsked_ == 0 && ui.open_ != GameUi::Panel::Confirm,
+                        "wipe question waits out the keyboard, unlatched");
+                ui.kb_.on = false;
                 PadOut pad; pad.interact = true;
                 in.pad = &pad;
                 ui.update(s, in, true);

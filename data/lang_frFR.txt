@@ -3068,3 +3068,6 @@ Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, C
 : 	 : 
  (lit = not the default)	 (allumé = hors défaut)
 Auto-run on/off (1 s, alone, no window)	Course auto oui/non (1 s, seul, sans fenêtre)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Prix de l'emplacement bancaire inconnu : il peut coûter plus que prévu. Acheter un emplacement pour sac bancaire ?
+Buy a stable slot for %s?	Acheter une place d'écurie pour %s ?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Prix de la place d'écurie inconnu : elle peut coûter plus que prévu. Acheter une place d'écurie ?

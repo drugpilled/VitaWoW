@@ -230,7 +230,7 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
 
 void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
     if (!g.wipeNpc) wipeAsked_ = 0;
-    else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm) {
+    else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm && !kb_.on) {   // under the keyboard it would be asked unseen and latched: wait, unlatched
         wipeAsked_ = g.wipeNpc;   // WoWVita: the class trainer's talent reset waits for a yes (online)
         confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0,
                 confirmTargetKey(g, Act::TalentWipe, 0));
@@ -282,6 +282,7 @@ uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) c
             return confirmFold(key2(m.id, m.item), (uint64_t)m.money << 32 | m.itemCount);
         }
         case Act::BankBuySlot: return confirmFold(key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc), g.bankBagSlotPrice());
+        case Act::StableBuy: return confirmFold(key2((uint64_t)g.stable.slots + 1, g.stable.npc), g.stableSlotPrice());
         case Act::VendorRepair:   // this smith, this quoted price, this purse: Yes re-checks all three
             return confirmFold(key2(g.vendor.npc, (uint64_t)(g.repairAllCost() + 1)), g.money());
         case Act::Destroy: {
@@ -853,6 +854,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (place_.on) { place_.on = false; dirty_ = true; return; }   // UI stage 10: the ground spell is not cast
     if (card_) { card_ = false; dirty_ = true; return; }   // 6.91: the item's mini window
     const Panel p = panel(g);
+    if (phrases_ && !(p == Panel::Tabs && tab_ == Tab::Chat)) phrases_ = false;   // stale under a modal: clear it, Circle still closes what is drawn
     if (p == Panel::Death || p == Panel::Roll || p == Panel::Keyboard) return;   // nothing to cancel: not the target, not the attack
     if (p == Panel::Confirm) { if (confirmBorn_ != updateCount_) open_ = confirmReturn_; return; }   // Circle likewise: no unseen No
     if (p == Panel::ItemInfo || p == Panel::SpellInfo) {   // back to what it covered, not always the tabs
@@ -1477,6 +1479,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     // the last enemy we had selected (New 3DS: R + B)
     if (const w3n::WorldObject* t = g.objects.find(g.target()))
         if (g.enemyLike(*t)) lastHostile_ = g.target();
+    if (phrases_ && (panel(g) != Panel::Tabs || tab_ != Tab::Chat)) phrases_ = false;   // a modal replaced the chat: no stale phrases eating nav / Circle
     touch(g, in, out);
     deathTab(g, in);
     autoTabs(g, in);
@@ -2073,13 +2076,19 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             splitOpen_ = false;
             break;
         case Act::PagePrev:
-            if (panel(g) == Panel::Vendor) vendorPage_ = std::max(0, vendorPage_ - 1);
-            else page_ = std::max(0, page_ - 1);
+        case Act::PageNext: {
+            const int d = act == Act::PageNext ? 1 : -1;
+            const Panel pp = panel(g);
+            if (pp == Panel::Vendor) { vendorPage_ = std::max(0, vendorPage_ + d); vendorSel_ = -1; }
+            else {
+                page_ = std::max(0, page_ + d);
+                // the action buttons must not act on a selection the page turn hid
+                if (pp == Panel::Trainer) trainerSel_ = -1;
+                else if (pp == Panel::Bank) { bankSel_ = -1; bankBagSel_ = -1; }
+                else if (pp == Panel::Tabs && tab_ == Tab::Social) socialSel_ = -1;
+            }
             break;
-        case Act::PageNext:
-            if (panel(g) == Panel::Vendor) ++vendorPage_;
-            else ++page_;
-            break;
+        }
         case Act::BarCell: useSlot(g, in, arg, out); break;
         case Act::CompCell: bindCompCell(g, in, arg, out); break;   // WoWVita: a rear tier's cell in the window
         case Act::BindTier:   // WoWVita: the assignment window's tier tab (a greyed tier has no region)
@@ -2738,7 +2747,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 const uint32_t price = g.bankBagSlotPrice();
                 confirm(price ? ui::trFormat("Buy a bank bag slot for %s?", "Купить ячейку для сумки в банке за %s?",
                                          {w3n::moneyText(price).c_str()})
-                              : std::string(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?")),
+                              : std::string(tr("Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?",
+                                               "Цена ячейки в банке неизвестна: может стоить дороже, чем вы думаете. Купить ячейку?")),
                         Act::BankBuySlot, 0, confirmTargetKey(g, Act::BankBuySlot, 0));
                 break;
             }
@@ -2848,7 +2858,19 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             for (const w3n::StabledPet& p : g.stable.pets)
                 if ((int)p.slot == stableSel_) { g.unstablePet(p, now); stableSel_ = -1; break; }
             break;
-        case Act::StableBuy: g.buyStableSlot(now); break;
+        case Act::StableBuy: {
+            if (!confirmed_) {
+                const uint32_t price = g.stableSlotPrice();
+                confirm(price ? ui::trFormat("Buy a stable slot for %s?", "Купить место в стойле за %s?",
+                                         {w3n::moneyText(price).c_str()})
+                              : std::string(tr("Stable slot price unknown: it may cost more than you expect. Buy a stable slot?",
+                                               "Цена места в стойле неизвестна: может стоить дороже, чем вы думаете. Купить место?")),
+                        Act::StableBuy, 0, confirmTargetKey(g, Act::StableBuy, 0));
+                break;
+            }
+            g.buyStableSlot(now);
+            break;
+        }
         case Act::StableClose: g.closeStable(); break;
         // ---- mail (UI stage 6)
         case Act::MailPick: {

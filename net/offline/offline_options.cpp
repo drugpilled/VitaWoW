@@ -321,6 +321,16 @@ bool realmLoad(const char* path) {
             for (const char* q = v; *q; ++q)
                 if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
         };
+        // Retired rules (once in the table, since removed): kept as a marked comment on
+        // save, never as a live-looking line a hand edit would expect to work.
+        if (keyIs(key, "City.Citizens") || keyIs(key, "Damage.Fall") || keyIs(key, "Drowning") ||
+            keyIs(key, "Raid.Allies") || keyIs(key, "Raid.Size") || keyIs(key, "SocialAggro")) {
+            std::string kept = rawLine;
+            while (!kept.empty() && (kept.back() == '\n' || kept.back() == '\r')) kept.pop_back();
+            const size_t b = kept.find_first_not_of(" \t");
+            keepLine("# retired (no longer used): " + (b == std::string::npos ? kept : kept.substr(b)));
+            return;
+        }
         if (keyIs(key, "Companion.AutoGear")) {
             bool val = false;
             const bool parsed = parseSwitch(v, val);

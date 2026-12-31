@@ -391,7 +391,10 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
                 stampId(it.slot, it.entry, it.price, it.stock);   // queued identity: this stock at this price
             if (it.unlimited() || it.stock >= 5) {
                 const uint64_t total5 = (uint64_t)it.price * 5;   // the price of all five, not one
-                btn(76, by, 100, 22, std::string(tr("Buy 5", "Купить 5")) + " " + w3n::moneyText((uint32_t)total5),
+                const std::string buy5 = it.buyCount > 1
+                    ? std::string(tr("Buy ", "Купить ")) + std::to_string(5 * it.buyCount) + " (5x" + std::to_string(it.buyCount) + ")"
+                    : std::string(tr("Buy 5", "Купить 5"));
+                btn(76, by, 100, 22, buy5 + " " + w3n::moneyText((uint32_t)total5),
                     Act::VendorBuy, 5, total5 <= g.money() ? Style::Normal : Style::Disabled, Font::Small).guid =
                     stampId(it.slot, it.entry, it.price, it.stock);
             }

@@ -3068,3 +3068,6 @@ Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurü
 : 	: 
  (lit = not the default)	 (leuchtend = nicht Standard)
 Auto-run on/off (1 s, alone, no window)	Autolauf an/aus (1 s, allein, kein Fenster)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Preis des Bank-Slots unbekannt: Er kann mehr kosten als erwartet. Einen Banktaschen-Slot kaufen?
+Buy a stable slot for %s?	Einen Stallplatz für %s kaufen?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Preis des Stallplatzes unbekannt: Er kann mehr kosten als erwartet. Einen Stallplatz kaufen?

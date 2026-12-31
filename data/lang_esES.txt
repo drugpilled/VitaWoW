@@ -3068,3 +3068,6 @@ Triangle: D-pad + enter, back, Square info	Triángulo: cruceta + confirmar, atr�
 : 	: 
  (lit = not the default)	 (iluminado = no predeterminado)
 Auto-run on/off (1 s, alone, no window)	Correr auto sí/no (1 s, solo, sin ventana)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Precio de la ranura bancaria desconocido: puede costar más de lo esperado. ¿Comprar una ranura para bolsa bancaria?
+Buy a stable slot for %s?	¿Comprar una plaza de establo por %s?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Precio de la plaza de establo desconocido: puede costar más de lo esperado. ¿Comprar una plaza de establo?

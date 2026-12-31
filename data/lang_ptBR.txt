@@ -3069,3 +3069,6 @@ Triangle: D-pad + enter, back, Square info	Triângulo: direcional + confirmar, v
 : 	: 
  (lit = not the default)	 (aceso = fora do padrão)
 Auto-run on/off (1 s, alone, no window)	Corrida auto liga/desliga (1 s, sozinho, sem janela)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Preço do espaço no banco desconhecido: pode custar mais do que o esperado. Comprar um espaço de bolsa no banco?
+Buy a stable slot for %s?	Comprar um espaço no estábulo por %s?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Preço do espaço no estábulo desconhecido: pode custar mais do que o esperado. Comprar um espaço no estábulo?

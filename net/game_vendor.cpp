@@ -174,7 +174,7 @@ bool GameSession::trainSpell(size_t index, uint32_t nowMs) {
         else error("You can't learn that yet.", Vocal::CantLearnSpell, nowMs);
         return false;
     }
-    if (t.cost > money()) { error("You don't have enough money.", Vocal::NotEnoughMoney, nowMs); return false; }
+    if (trainer.type != 3 && t.cost > money()) { error("You don't have enough money.", Vocal::NotEnoughMoney, nowMs); return false; }   // type 3: pet trainer, cost is training points, not money
     Writer w;
     w.u64(trainer.npc);
     w.u32(t.spell);

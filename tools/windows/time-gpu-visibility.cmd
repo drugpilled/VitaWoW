@@ -15,7 +15,7 @@ if not exist gpu-trial mkdir gpu-trial
 set "R=gpu-trial\result.txt"
 echo == processor only (this is the slow one)
 echo == processor only> "%R%"
-powershell -NoProfile -Command "$t=Measure-Command { .\w3docc.exe --pvs '%OUT%\map0.w3dp' --around 1630 240 120 -o gpu-trial\cpu.pvs | Out-File -Encoding ascii gpu-trial\cpu.log }; 'seconds: ' + [int]$t.TotalSeconds | Out-File -Append -Encoding ascii gpu-trial\result.txt"
+powershell -NoProfile -Command "$t=Measure-Command { .\w3docc.exe --pvs '%OUT%\map0.w3dp' --around 1630 240 120 --no-gpu -o gpu-trial\cpu.pvs | Out-File -Encoding ascii gpu-trial\cpu.log }; 'seconds: ' + [int]$t.TotalSeconds | Out-File -Append -Encoding ascii gpu-trial\result.txt"
 findstr /c:"built in" /c:"would draw" /c:"MISSING" /c:"with something" gpu-trial\cpu.log >> "%R%"
 echo == with the graphics card
 echo == with the graphics card>> "%R%"

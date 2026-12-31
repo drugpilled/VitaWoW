@@ -12,6 +12,7 @@ struct Draw {
     int32_t baseVertex;
     uint32_t place;   // index of its placement (0: identity)
     uint32_t item;    // what is marked when a pixel of it shows
+    uint32_t faces;   // bit f: it can reach cube face f (occ_gpu.cpp faces[]); the other faces skip it
 };
 enum Winding { kModelCulled = 0, kGroundCulled = 1, kTwoSided = 2, kWindings = 3 };
 struct Eye {
@@ -40,7 +41,8 @@ public:
     const std::string& name() const;
     size_t maxBatch() const;              // eyes per run() that the buffers hold
     // Per eye: the items seen, in ascending order, and whether anything past farR could show.
-    void run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& seen, std::vector<uint8_t>& farSeen);
+    // false: the card gave up (driver reset, out of memory); seen and farSeen are then not to be used.
+    bool run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& seen, std::vector<uint8_t>& farSeen);
 private:
     struct Impl;
     Impl* d;

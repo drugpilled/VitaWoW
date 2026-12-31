@@ -30,7 +30,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
     X(PFNGLGETERRORPROC, GetError) X(PFNGLENABLEPROC, Enable) X(PFNGLDISABLEPROC, Disable) X(PFNGLVIEWPORTPROC, Viewport)         \
     X(PFNGLCLEARPROC, Clear) X(PFNGLCLEARDEPTHPROC, ClearDepth) X(PFNGLDEPTHFUNCPROC, DepthFunc) X(PFNGLDEPTHMASKPROC, DepthMask) \
     X(PFNGLCOLORMASKPROC, ColorMask) X(PFNGLFRONTFACEPROC, FrontFace) X(PFNGLCULLFACEPROC, CullFace) X(PFNGLCLIPCONTROLPROC, ClipControl) \
-    X(PFNGLCREATEBUFFERSPROC, CreateBuffers) X(PFNGLNAMEDBUFFERSTORAGEPROC, NamedBufferStorage)                                 \
+    X(PFNGLCREATEBUFFERSPROC, CreateBuffers) X(PFNGLDELETEBUFFERSPROC, DeleteBuffers) X(PFNGLNAMEDBUFFERSTORAGEPROC, NamedBufferStorage)                                 \
     X(PFNGLNAMEDBUFFERSUBDATAPROC, NamedBufferSubData) X(PFNGLGETNAMEDBUFFERSUBDATAPROC, GetNamedBufferSubData)                  \
     X(PFNGLCLEARNAMEDBUFFERDATAPROC, ClearNamedBufferData) X(PFNGLBINDBUFFERPROC, BindBuffer)                                   \
     X(PFNGLBINDBUFFERBASEPROC, BindBufferBase) X(PFNGLCREATEVERTEXARRAYSPROC, CreateVertexArrays)                               \
@@ -57,6 +57,33 @@ namespace {
 GL_FUNCS(X)
 #undef X
 
+// the one context there is at a time
+#ifdef _WIN32
+HWND gWindow = nullptr;
+HDC gDc = nullptr;
+HGLRC gContext = nullptr;
+#else
+EGLDisplay gDisplay = EGL_NO_DISPLAY;
+EGLContext gContext = EGL_NO_CONTEXT;
+#endif
+
+void dropContext() {
+#ifdef _WIN32
+    if (gContext) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(gContext); }
+    if (gDc) ReleaseDC(gWindow, gDc);
+    if (gWindow) DestroyWindow(gWindow);
+    gContext = nullptr; gDc = nullptr; gWindow = nullptr;
+#else
+    if (gContext == EGL_NO_CONTEXT) return;
+    void* egl = dlopen("libEGL.so.1", RTLD_NOW);
+    auto makeCurrent = reinterpret_cast<decltype(&eglMakeCurrent)>(dlsym(egl, "eglMakeCurrent"));
+    auto destroy = reinterpret_cast<decltype(&eglDestroyContext)>(dlsym(egl, "eglDestroyContext"));
+    makeCurrent(gDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    destroy(gDisplay, gContext);
+    gContext = EGL_NO_CONTEXT;
+#endif
+}
+
 bool makeContext(std::string& why) {
 #ifdef _WIN32
     WNDCLASSA wc{};
@@ -65,9 +92,9 @@ bool makeContext(std::string& why) {
     wc.lpszClassName = "w3docc_gl";
     wc.style = CS_OWNDC;
     RegisterClassA(&wc);
-    HWND w = CreateWindowA("w3docc_gl", "", WS_OVERLAPPEDWINDOW, 0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);   // (never shown)
+    HWND w = gWindow = CreateWindowA("w3docc_gl", "", WS_OVERLAPPEDWINDOW, 0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);   // (never shown)
     if (!w) { why = "no window for OpenGL"; return false; }
-    HDC dc = GetDC(w);
+    HDC dc = gDc = GetDC(w);
     PIXELFORMATDESCRIPTOR pf{};
     pf.nSize = sizeof pf;
     pf.nVersion = 1;
@@ -76,7 +103,7 @@ bool makeContext(std::string& why) {
     pf.cColorBits = 32;
     const int fmt = ChoosePixelFormat(dc, &pf);
     if (!fmt || !SetPixelFormat(dc, fmt, &pf)) { why = "no OpenGL pixel format"; return false; }
-    HGLRC rc = wglCreateContext(dc);
+    HGLRC rc = gContext = wglCreateContext(dc);
     if (!rc || !wglMakeCurrent(dc, rc)) { why = "OpenGL would not start"; return false; }
     HMODULE lib = LoadLibraryA("opengl32.dll");
     auto get = [&](const char* n) -> void* {
@@ -102,6 +129,8 @@ bool makeContext(std::string& why) {
     bindApi(EGL_OPENGL_API);
     const EGLint ca[] = {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 5, EGL_NONE};
     EGLContext ctx = createContext(dpy, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, ca);
+    gDisplay = dpy;
+    gContext = ctx;
     if (ctx == EGL_NO_CONTEXT || !makeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) { why = "no OpenGL 4.5 context"; return false; }
     auto get = [&](const char* n) -> void* { return reinterpret_cast<void*>(getProc(n)); };
 #endif
@@ -234,7 +263,8 @@ struct Stream {   // a buffer that grows
     void put(const void* data, size_t n) {
         if (n > cap) {
             cap = n + n / 2 + 65536;
-            glCreateBuffers(1, &id);   // (the old one is dropped with the context; sizes settle after a few batches)
+            if (id) glDeleteBuffers(1, &id);
+            glCreateBuffers(1, &id);
             glNamedBufferStorage(id, (GLsizeiptr)cap, nullptr, GL_DYNAMIC_STORAGE_BIT);
         }
         glNamedBufferSubData(id, 0, (GLsizeiptr)n, data);
@@ -252,7 +282,10 @@ struct Gpu::Impl {
 };
 
 Gpu::Gpu() : d(new Impl) {}
-Gpu::~Gpu() { delete d; }
+Gpu::~Gpu() {
+    dropContext();   // (buffers and programs go with it)
+    delete d;
+}
 const std::string& Gpu::name() const { return d->name; }
 size_t Gpu::maxBatch() const { return d->batch; }
 
@@ -300,23 +333,31 @@ bool Gpu::init(const Setup& s, bool allowSoftware, std::string& why) {
     return true;
 }
 
-void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& seenOut, std::vector<uint8_t>& farOut) {
+bool Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& seenOut, std::vector<uint8_t>& farOut) {
     const size_t ne = std::min(eyes.size(), d->batch), items = std::max(1u, d->s.items);
     // all the batch's commands in one buffer each
     std::vector<Command> cmds;
     std::vector<uint32_t> per;   // placement, item
     struct Range { size_t first; GLsizei n; };
-    std::vector<Range> ranges;   // per eye: occ[3], test[3]
-    for (size_t e = 0; e < ne; ++e)
-        for (const std::vector<Draw>* lists : {eyes[e].occ, eyes[e].test})
+    std::vector<Range> ranges;   // per eye, per face: occ[3], test[3]
+    for (size_t e = 0; e < ne; ++e) {
+        uint32_t base[2][kWindings];
+        for (int l = 0; l < 2; ++l)
             for (int w = 0; w < kWindings; ++w) {
-                ranges.push_back({cmds.size(), (GLsizei)lists[w].size()});
-                for (const Draw& q : lists[w]) {
-                    cmds.push_back({q.indexCount, 1, q.firstIndex, q.baseVertex, (uint32_t)(per.size() / 2)});
-                    per.push_back(q.place);
-                    per.push_back(q.item);
-                }
+                base[l][w] = (uint32_t)(per.size() / 2);
+                for (const Draw& q : (l ? eyes[e].test : eyes[e].occ)[w]) { per.push_back(q.place); per.push_back(q.item); }
             }
+        for (uint32_t f = 0; f < 6; ++f)
+            for (int l = 0; l < 2; ++l)
+                for (int w = 0; w < kWindings; ++w) {
+                    const std::vector<Draw>& list = (l ? eyes[e].test : eyes[e].occ)[w];
+                    const size_t first = cmds.size();
+                    for (size_t k = 0; k < list.size(); ++k)
+                        if (list[k].faces >> f & 1u)
+                            cmds.push_back({list[k].indexCount, 1, list[k].firstIndex, list[k].baseVertex, base[l][w] + (uint32_t)k});
+                    ranges.push_back({first, (GLsizei)(cmds.size() - first)});
+                }
+    }
     d->cmds.put(cmds.data(), cmds.size() * sizeof(Command));
     d->perDraw.put(per.data(), per.size() * 4);
     glVertexArrayVertexBuffer(d->vao, 1, d->perDraw.id, 0, 8);
@@ -348,7 +389,8 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
     };
     for (size_t e = 0; e < ne; ++e) {
         const Eye& eye = eyes[e];
-        for (const auto& fc : faces) {
+        for (size_t f = 0; f < 6; ++f) {
+            const float* fc = faces[f];
             const float rot[9] = {fc[3], fc[4], fc[5], fc[6], fc[7], fc[8], fc[0], fc[1], fc[2]};   // right, up, forward
             glUseProgram(d->depthProg);
             glUniform3f(0, eye.pos[0], eye.pos[1], eye.pos[2]);
@@ -356,7 +398,7 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
             glDepthMask(GL_TRUE);
             glDepthFunc(GL_GREATER);
             glClear(GL_DEPTH_BUFFER_BIT);
-            for (int w = 0; w < kWindings; ++w) draw(ranges[e * 6 + w], w);
+            for (int w = 0; w < kWindings; ++w) draw(ranges[e * 36 + f * 6 + w], w);
             glUseProgram(d->markProg);
             glUniform3f(0, eye.pos[0], eye.pos[1], eye.pos[2]);
             glUniformMatrix3fv(1, 1, GL_FALSE, rot);
@@ -365,7 +407,7 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
             glDepthFunc(GL_GEQUAL);
             glUniform1f(5, 1.0f / (float)d->s.res);
             glEnable(GL_CLIP_DISTANCE0);
-            for (int w = 0; w < kWindings; ++w) draw(ranges[e * 6 + 3 + w], w);
+            for (int w = 0; w < kWindings; ++w) draw(ranges[e * 36 + f * 6 + 3 + w], w);
             glDisable(GL_CLIP_DISTANCE0);
             if (eye.farSinLim > -1.5f) {
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -386,6 +428,7 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
     std::vector<uint32_t> marks(ne * items), far_(ne);
     glGetNamedBufferSubData(d->seen, 0, (GLsizeiptr)(marks.size() * 4), marks.data());
     glGetNamedBufferSubData(d->farBuf, 0, (GLsizeiptr)(ne * 4), far_.data());
+    if (glGetError() != GL_NO_ERROR) return false;
     seenOut.assign(ne, {});
     farOut.assign(ne, 0);
     for (size_t e = 0; e < ne; ++e) {
@@ -393,6 +436,7 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
             if (marks[e * items + i]) seenOut[e].push_back(i);
         farOut[e] = eyes[e].farSinLim > -1.5f && far_[e];
     }
+    return true;
 }
 
 }  // namespace occgpu

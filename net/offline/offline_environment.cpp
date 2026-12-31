@@ -183,6 +183,23 @@ void World::environmentalDamage(Entity& victim, uint8_t type, uint32_t damage, u
     }
 }
 
+// remainders 11 (T3): Player::UpdateTerainEnvironmentFlags - a liquid entry with a SpellId
+// casts that spell triggered on the player while in or under the liquid (LIQUID_MAP_IN_WATER /
+// UNDER_WATER, not water-walking on the surface) and removes it on leaving. Only the
+// Naxxramas entry (LiquidType 21) has a SpellId, 28801 "Slime": all attributes -90 % and
+// 100 nature damage every 2 s (spell_template: school 3, aura 137 misc -1 amount -90,
+// periodic aura 3 amount 100 amplitude 2000), so nature resistance and absorbs take their
+// usual cut through the periodic-damage path. The converted liquid data keeps only the
+// kind (3 = slime, generic entry 4 and Naxxramas 21 alike), so the callers gate on map 533,
+// where every slime cell is the Naxxramas entry; slime elsewhere keeps no spell, as upstream.
+void World::naxxSlimeTick(Entity& e, bool inSlime, uint32_t nowMs) {
+    if (inSlime && e.alive()) {
+        if (!hasAuraFrom(e, 28801)) castSpell(e, 28801, e.guid, nullptr, nowMs, true, 0);
+    } else if (hasAuraFrom(e, 28801)) {
+        removeSpellAura(e, 28801, 0);
+    }
+}
+
 bool World::fallDamage(float zDiff, uint32_t nowMs) {
     return player_ && fallDamage(*player_, zDiff, nowMs);
 }
@@ -276,6 +293,7 @@ uint32_t World::breathIntervalMs(const Entity& e) const {
 void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs) {
     if (!bot.bot) return;
     if (!bot.alive()) {
+        naxxSlimeTick(bot, false, nowMs);
         bot.envBreathMs = bot.envFatigueMs = 60000;
         bot.envBreathPulseMs = bot.envFatiguePulseMs = 0;
         bot.envLavaMs = 0;
@@ -296,6 +314,9 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
         if (!bot.alive()) { bot.envPrevSet = false; return; }   // the fall killed it
     }
     bot.envPrevX = bot.x; bot.envPrevY = bot.y; bot.envPrevZ = bot.z; bot.envPrevSet = true;
+    // remainders 11 (T3): a companion is a player upstream, so Naxxramas slime casts 28801 on
+    // it too (surface above its feet: in/under, not water-walking); not gated on drowning
+    naxxSlimeTick(bot, liquid && kind == 3 && lvl > bot.z && currentMap() == 533, nowMs);
     if (!g_realm.drowning || bot.flying || bot.tramRide) return;
     const uint32_t breathMax = breathIntervalMs(bot);
     const bool under = liquid && lvl - bot.z > 2.0f && breathMax > 0;

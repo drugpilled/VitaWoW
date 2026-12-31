@@ -2697,7 +2697,9 @@ int main() {
             static GameUi::Tab lastWinTab = GameUi::Tab::Map;   // the menu window last open (SELECT brings it back)
             static bool haveWinTab = false;
             if (compatLayoutMode() >= 2 && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) { lastWinTab = gameUi.tab(); haveWinTab = true; }
-            if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
+            bool backButton = false;   // a sub-page's "< ..." button: Circle goes back one level, not out
+            for (const auto& b : gameUi.buttons()) if (b.back) backButton = true;
+            if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs && !backButton) {
                 if (!gameUi.pinned()) {   // (a pinned tab stays: the pin keeps the window up)
                     compatPanelClose();
                     perf::event("input: cancel closed the menu window");

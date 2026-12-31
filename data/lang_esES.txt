@@ -194,17 +194,17 @@ Graphics/sound	Gráficos/sonido
 Interface	Interfaz
 Scheme	Esquema
 Run from	Correr desde
-Face movement	Movimiento de la cara
+Face movement	Mirar al moverse
 On	Sí
 Off	No
-Hold	Espera
+Hold	Mantener
 Toggle	Alternar
 Camera	Cámara
 Invert Y	Invertir Y
 Ground spells	Hechizos terrestres
-Aim	Objetivo
+Aim	Apuntar
 At target	En el objetivo
-Draw distance	Distancia de dibujado
+Draw distance	Distancia de visión
 Near	Cerca
 Normal	Normal
 Far	Lejos
@@ -215,8 +215,8 @@ World objects	Objetos del mundo
 Fade in: on	Fundido: sí
 Fade in: off	Fundido: no
 Particles	Partículas
-Low	Bajo
-High	Alto
+Low	Baja
+High	Alta
 Top screen	Pantalla superior
 Music	Música
 Effects	Efectos
@@ -226,10 +226,10 @@ Language	Idioma
 Text size	Tamaño del texto
 Large	Grande
 Dim HUD / bubbles	HUD tenue/burbujas
-Dim: on	Oscuro: encendido
-Dim: off	Tenue: apagado
-Bubbles: on	Burbujas: encendidas
-Bubbles: off	Burbujas: apagadas
+Dim: on	Tenue: sí
+Dim: off	Tenue: no
+Bubbles: on	Burbujas: sí
+Bubbles: off	Burbujas: no
 Auto tabs	Pestañas auto
 Quest on top	Búsqueda en la cima
 FPS / ping	FPS/ping
@@ -443,7 +443,7 @@ Buy a slot	Comprar una ranura
 PvP	JcJ
 RP	PR
 RP PvP	JcJ RP
-Medium	Medio
+Medium	Media
 Skin Color	Color de piel
 Face	Cara
 Hair Style	Estilo de pelo
@@ -758,7 +758,7 @@ AutoGear [OFF]	Equipo auto. [NO]
 AutoGear [ON]	Equipo auto. [SÍ]
 Back touch	Panel táctil trasero
 Bag to bags	Bolsa a las bolsas
-Bar	Barra
+Window	Ventana
 Blue+	Azul+
 Both	Ambos
 CC	CC
@@ -1659,7 +1659,7 @@ your target	tu objetivo
 {Y}: Release Spirit	{Y}: Liberar espíritu
  (installed only)	 (solo instalados)
 UI only	Solo UI
-Restart needed	Reinicia
+Restart needed	Reinicio necesario
 Other data	Otros datos
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bien, armas fuera.
@@ -2986,8 +2986,8 @@ Distance	Distancia
 Lighting / fog	Luz / niebla
 Sky	Cielo
 Far buildings	Edificios lejanos
-Hide hidden: on	Ocultos: sí
-Hide hidden: off	Ocultos: no
+Hide hidden: on	Ocultar: sí
+Hide hidden: off	Ocultar: no
 One mesh: on	Una malla: sí
 One mesh: off	Una malla: no
 Performance	Rendimiento
@@ -2996,8 +2996,8 @@ Perf log: on	Registro: sí
 Perf log: off	Registro: no
 Dark mode	Modo oscuro
 Dim HUD	Atenuar HUD
-Quest dir.	Dirección
-No quest dir.	Sin dirección
+Quest dir.	Dir. misión
+No quest dir.	Sin misión
 Names	Nombres
 No names	Sin nombres
 Icons	Iconos
@@ -3007,14 +3007,14 @@ Move (light push: walk)	Moverse (suave: caminar)
 Right stick	Stick derecho
 Action bar slots	Ranuras de la barra
 Cross	Cruz
-Jump (hold: swim up)	Saltar (mantener: nadar)
+Jump (hold: swim up)	Saltar (mantener: subir nadando)
 Circle	Círculo
 Square	Cuadrado
 Interact / talk / loot / attack	Interactuar / hablar / botín / atacar
 Hold Square	Mantener Cuadrado
 Auto-run on/off	Correr auto sí/no
 Triangle	Triángulo
-Tap: cycle enemies, hold: clear target	Tocar: enemigos, mantener: limpiar objetivo
+Tap: cycle enemies, hold: clear target	Tocar: recorrer enemigos, mantener: limpiar objetivo
 Extra action-bar sets	Barras extra
 Rear pad top	Trasero arriba
 L2 / R2 keys (if enabled)	Teclas L2/R2 (si activas)
@@ -3027,9 +3027,10 @@ Target it; tap again to interact	Objetivo; tocar otra vez: interactuar
 Tap portrait	Tocar retrato
 Target yourself	Objetivo: tú
 Window open	Ventana abierta
-Triangle: button navigation	Triángulo: navegación por botones
+Triangle: navigate, Cross: press	Triángulo: navegar, Cruz: pulsar
 Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
 Target menu; + D-pad: switch tab	Menú de objetivo; + cruceta: pestañas
-Target yourself (if enabled)	Objetivo: tú (si está activado)
+Target yourself; empty: clear (if enabled)	Objetivo: tú; vacío: borrar (si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + trasero
+Cancel; in a window: leave	Cancelar; en ventana: salir

@@ -350,6 +350,46 @@ int main(int argc, char** argv) {
         shot("33_settings_graphics2");
         ui.doAction(s, in, GameUi::Act::SubView, 2, nav);
         require(ui.subSettings_ == 2, "Graphics back to page 1");
+        // Circle goes back one level from the overview / Graphics page 2, not out of Settings
+        s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 100;   // alive, or update() jumps tabs
+        for (int page : {6, 5}) {
+            ui.subSettings_ = page;
+            char nm[32];
+            snprintf(nm, sizeof nm, "33b_settings_circle_back_p%d", page);
+            shot(nm);
+            bool back = false;
+            for (const auto& b : ui.buttons()) if (b.back) back = true;
+            require(back, "settings sub-page has a Circle-back button");
+            PadOut cancel;
+            cancel.cancel = true;
+            in.pad = &cancel;
+            ui.update(s, in, true);
+            in.pad = nullptr;
+            require(ui.subSettings_ == (page == 6 ? 0 : 2), "Circle backs out of the settings sub-page");
+            require(ui.tab() == GameUi::Tab::Settings, "Circle back stays in Settings");
+        }
+        // a stepper never moves a hand-edited value the wrong way (pad.txt allows past the ends)
+        {
+            GameUi::Output st;
+            cfg.camSpeed = 6.0f;
+            ui.doAction(s, in, GameUi::Act::Setting, 51, st);
+            require(cfg.camSpeed == 6.0f, "camera + at a hand-edited 6.0 stays");
+            ui.doAction(s, in, GameUi::Act::Setting, 50, st);
+            require(cfg.camSpeed < 6.0f && cfg.camSpeed > 4.5f, "camera - steps down from 6.0");
+            cfg.camSpeed = 0.3f;
+            ui.doAction(s, in, GameUi::Act::Setting, 50, st);
+            require(cfg.camSpeed == 0.3f, "camera - at a hand-edited 0.3 stays");
+            cfg.uiScale = 1.21f;
+            ui.doAction(s, in, GameUi::Act::Setting, 251, st);
+            require(cfg.uiScale == 1.21f, "HUD + past the end stays");
+            cfg.touchScale = 0.79f;
+            ui.doAction(s, in, GameUi::Act::Setting, 252, st);
+            require(cfg.touchScale == 0.79f, "buttons - past the end stays");
+            cfg.dayOwn = 5.0f;   // between choices: the next shorter day, not a jump to 24
+            ui.doAction(s, in, GameUi::Act::Setting, 268, st);
+            require(cfg.dayOwn == 4.0f, "day length steps to the next shorter choice");
+            cfg = PadConfig();
+        }
         ui.subSettings_ = 99;   // a stale page id falls back to Controls, never a blank page
         shot("34_settings_stale_page");
         require(ui.subSettings_ == 0, "stale settings page resets to Controls");

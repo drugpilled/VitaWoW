@@ -189,12 +189,12 @@ offline	hors ligne
 No friends yet.	Pas encore d'amis.
 Add	Ajouter
 Nobody is ignored.	Personne n'est ignoré.
-Controls	Contrôles
+Controls	Commandes
 Graphics/sound	Graphiques/son
 Interface	Interface
 Scheme	Schéma
 Run from	Fuir de
-Face movement	Mouvement du visage
+Face movement	Se tourner en bougeant
 On	Oui
 Off	Non
 Hold	Tenir
@@ -202,7 +202,7 @@ Toggle	Basculer
 Camera	Caméra
 Invert Y	Inverser Y
 Ground spells	Sorts au sol
-Aim	Objectif
+Aim	Viser
 At target	À la cible
 Draw distance	Distance d’affichage
 Near	Près
@@ -215,8 +215,8 @@ World objects	Objets du monde
 Fade in: on	Fondu : oui
 Fade in: off	Fondu : non
 Particles	Particules
-Low	Bas
-High	Haut
+Low	Basse
+High	Haute
 Top screen	Écran supérieur
 Music	Musique
 Effects	Effets
@@ -224,10 +224,10 @@ Ambience	Ambiance
 off	éteint
 Language	Langue
 Text size	Taille du texte
-Large	Grand
-Dim HUD / bubbles	Faible HUD / bulles
-Dim: on	Faible : activé
-Dim: off	Faible : éteint
+Large	Grande
+Dim HUD / bubbles	HUD atténué / bulles
+Dim: on	Atténué : oui
+Dim: off	Atténué : non
 Bubbles: on	Bulles : activées
 Bubbles: off	Bulles : désactivées
 Auto tabs	Onglets auto
@@ -443,7 +443,7 @@ Buy a slot	Acheter un emplacement
 PvP	PvP
 RP	PR
 RP PvP	JcJ RP
-Medium	Moyen
+Medium	Moyenne
 Skin Color	Couleur de la peau
 Face	Visage
 Hair Style	Coiffure
@@ -758,7 +758,7 @@ AutoGear [OFF]	Équip. auto [NON]
 AutoGear [ON]	Équip. auto [OUI]
 Back touch	Pavé tactile arrière
 Bag to bags	Sac vers les sacs
-Bar	Barre
+Window	Fenêtre
 Blue+	Bleu+
 Both	Les deux
 CC	CC
@@ -813,7 +813,7 @@ Give Items	Donner des objets
 Give...	Donner...
 Glare	Éclat
 God rays	Rayons
-Graphics	Graphique
+Graphics	Graphismes
 Grass	Herbe
 Grass / day	Herbe / jour
 Grass distance	Distance de l'herbe
@@ -1659,7 +1659,7 @@ your target	votre cible
 {Y}: Release Spirit	{Y} : Libérer l'esprit
  (installed only)	 (installées uniquement)
 UI only	UI seule
-Restart needed	Redémarrer
+Restart needed	Redémarrage requis
 Other data	Autres données
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bon, les armes dehors.
@@ -2986,8 +2986,8 @@ Distance	Distance
 Lighting / fog	Lumière / brouillard
 Sky	Ciel
 Far buildings	Bâtiments lointains
-Hide hidden: on	Cachés : oui
-Hide hidden: off	Cachés : non
+Hide hidden: on	Masquer : oui
+Hide hidden: off	Masquer : non
 One mesh: on	1 maillage : oui
 One mesh: off	1 maillage : non
 Performance	Performances
@@ -2996,8 +2996,8 @@ Perf log: on	Journal perf : oui
 Perf log: off	Journal perf : non
 Dark mode	Mode sombre
 Dim HUD	HUD atténué
-Quest dir.	Direction
-No quest dir.	Sans direction
+Quest dir.	Dir. quête
+No quest dir.	Sans quête
 Names	Noms
 No names	Sans noms
 Icons	Icônes
@@ -3007,14 +3007,14 @@ Move (light push: walk)	Bouger (doux : marcher)
 Right stick	Stick droit
 Action bar slots	Emplacements de la barre
 Cross	Croix
-Jump (hold: swim up)	Sauter (tenir : nager)
+Jump (hold: swim up)	Sauter (tenir : nager vers le haut)
 Circle	Cercle
 Square	Carré
 Interact / talk / loot / attack	Interagir / parler / butin / attaquer
 Hold Square	Tenir Carré
 Auto-run on/off	Course auto oui/non
 Triangle	Triangle
-Tap: cycle enemies, hold: clear target	Toucher : ennemis, tenir : effacer la cible
+Tap: cycle enemies, hold: clear target	Toucher : ennemis en boucle, tenir : effacer la cible
 Extra action-bar sets	Barres supplémentaires
 Rear pad top	Arrière haut
 L2 / R2 keys (if enabled)	Touches L2/R2 (si activées)
@@ -3027,9 +3027,10 @@ Target it; tap again to interact	Cible ; retoucher : interagir
 Tap portrait	Toucher le portrait
 Target yourself	Cible : vous
 Window open	Fenêtre ouverte
-Triangle: button navigation	Triangle : navigation par boutons
+Triangle: navigate, Cross: press	Triangle : naviguer, Croix : appuyer
 Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
 Target menu; + D-pad: switch tab	Menu cible ; + croix : onglets
-Target yourself (if enabled)	Cible : vous (si activé)
+Target yourself; empty: clear (if enabled)	Cible : vous ; vide : effacer (si activé)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
+Cancel; in a window: leave	Annuler ; dans une fenêtre : quitter

@@ -69,13 +69,6 @@ Opt* at(int i) {
     return i >= 0 && i < n ? &t[i] : nullptr;
 }
 
-int choiceIndex(const Opt& o) {
-    int best = 0;
-    for (int k = 0; k < o.nChoices; ++k)
-        if (std::fabs(o.choices[k] - *o.f) < std::fabs(o.choices[best] - *o.f)) best = k;
-    return best;
-}
-
 bool fileExists(const char* p) {
     if (FILE* f = std::fopen(p, "rb")) { std::fclose(f); return true; }
     return false;
@@ -106,8 +99,19 @@ void realmOptionCycle(int i, int dir) {
     Opt* o = at(i);
     if (!o) return;
     if (o->b) { *o->b = !*o->b; return; }
-    const int k = choiceIndex(*o);
-    *o->f = o->choices[((k + (dir < 0 ? -1 : 1)) % o->nChoices + o->nChoices) % o->nChoices];
+    // the next choice past the current value (choices ascend): a hand-edited value between
+    // two choices steps to the next one, instead of nearest-choice-plus-one skipping it
+    if (dir < 0) {
+        const float cur = *o->f;
+        *o->f = o->choices[o->nChoices - 1];
+        for (int k = o->nChoices - 1; k >= 0; --k)
+            if (o->choices[k] < cur - 0.001f) { *o->f = o->choices[k]; break; }
+    } else {
+        const float cur = *o->f;
+        *o->f = o->choices[0];
+        for (int k = 0; k < o->nChoices; ++k)
+            if (o->choices[k] > cur + 0.001f) { *o->f = o->choices[k]; break; }
+    }
 }
 
 void realmResetDefaults() {
@@ -191,6 +195,8 @@ bool realmLoad(const char* path) {
                 if (end != v && std::isfinite(x) && x >= 0.0f && x <= 100.0f) {
                     const bool rate = t[i].choices == kRates || t[i].choices == kRest;
                     *t[i].f = rate && x > 2.0f ? 2.0f : x;
+                    if (t[i].choices == kAhRefresh) *t[i].f = std::min(12.0f, std::max(0.5f, *t[i].f));
+                    if (t[i].choices == kDayLength) *t[i].f = std::min(24.0f, std::max(0.25f, *t[i].f));
                 }
             }
         }

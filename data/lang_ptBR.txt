@@ -213,11 +213,11 @@ Max	Máx.
 Auto	Auto
 Crowds	Multidões
 World objects	Objetos do mundo
-Fade in: on	Suave: sim
-Fade in: off	Suave: não
+Fade in: on	Aparecer: sim
+Fade in: off	Aparecer: não
 Particles	Partículas
-Low	Baixo
-High	Alto
+Low	Baixa
+High	Alta
 Top screen	Tela superior
 Music	Música
 Effects	Efeitos
@@ -226,9 +226,9 @@ off	desligado
 Language	Idioma
 Text size	Tamanho do texto
 Large	Grande
-Dim HUD / bubbles	HUD/balões escuros
-Dim: on	Escuro: ligado
-Dim: off	Escuro: desligado
+Dim HUD / bubbles	HUD/balões tênues
+Dim: on	Tênue: sim
+Dim: off	Tênue: não
 Bubbles: on	Balões: ligados
 Bubbles: off	Balões: desligados
 Auto tabs	Abas auto
@@ -444,7 +444,7 @@ Buy a slot	Comprar um espaço
 PvP	JxJ
 RP	RP
 RP PvP	RP JxJ
-Medium	Médio
+Medium	Média
 Skin Color	Cor da pele
 Face	Rosto
 Hair Style	Estilo de cabelo
@@ -759,7 +759,7 @@ AutoGear [OFF]	Equip. auto [NÃO]
 AutoGear [ON]	Equip. auto [SIM]
 Back touch	Painel de toque traseiro
 Bag to bags	Bolsa para as bolsas
-Bar	Barra
+Window	Janela
 Blue+	Azul+
 Both	Ambos
 CC	CC
@@ -1660,7 +1660,7 @@ your target	seu alvo
 {Y}: Release Spirit	{Y}: Liberar Espírito
  (installed only)	 (somente instalados)
 UI only	Só UI
-Restart needed	Reinicie
+Restart needed	Reinício necessário
 Other data	Outros dados
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Certo, armas para fora.
@@ -2987,8 +2987,8 @@ Distance	Distância
 Lighting / fog	Luz / névoa
 Sky	Céu
 Far buildings	Prédios distantes
-Hide hidden: on	Ocultos: sim
-Hide hidden: off	Ocultos: não
+Hide hidden: on	Ocultar: sim
+Hide hidden: off	Ocultar: não
 One mesh: on	Uma malha: sim
 One mesh: off	Uma malha: não
 Performance	Desempenho
@@ -2997,8 +2997,8 @@ Perf log: on	Log: sim
 Perf log: off	Log: não
 Dark mode	Modo escuro
 Dim HUD	HUD escuro
-Quest dir.	Direção
-No quest dir.	Sem direção
+Quest dir.	Dir. missão
+No quest dir.	Sem missão
 Names	Nomes
 No names	Sem nomes
 Icons	Ícones
@@ -3008,14 +3008,14 @@ Move (light push: walk)	Mover (leve: andar)
 Right stick	Analógico direito
 Action bar slots	Espaços da barra
 Cross	Xis
-Jump (hold: swim up)	Pular (segurar: nadar)
+Jump (hold: swim up)	Pular (segurar: nadar para cima)
 Circle	Círculo
 Square	Quadrado
 Interact / talk / loot / attack	Interagir / falar / saque / atacar
 Hold Square	Segurar Quadrado
 Auto-run on/off	Corrida auto sim/não
 Triangle	Triângulo
-Tap: cycle enemies, hold: clear target	Toque: inimigos, segurar: limpar alvo
+Tap: cycle enemies, hold: clear target	Toque: alternar inimigos, segurar: limpar alvo
 Extra action-bar sets	Barras extras
 Rear pad top	Traseiro cima
 L2 / R2 keys (if enabled)	Teclas L2/R2 (se ativas)
@@ -3028,9 +3028,10 @@ Target it; tap again to interact	Alvo; tocar de novo: interagir
 Tap portrait	Tocar retrato
 Target yourself	Alvo: você
 Window open	Janela aberta
-Triangle: button navigation	Triângulo: navegação por botões
+Triangle: navigate, Cross: press	Triângulo: navegar, Xis: pressionar
 Rear sections: Settings > Controls > Back touch.	Traseiro: Configurações > Controles > Painel traseiro.
 Target menu; + D-pad: switch tab	Menu do alvo; + direcional: abas
-Target yourself (if enabled)	Você como alvo (se ativado)
+Target yourself; empty: clear (if enabled)	Você como alvo; vazio: limpar (se ativado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + traseiro
+Cancel; in a window: leave	Cancelar; numa janela: sair

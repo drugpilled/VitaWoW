@@ -158,7 +158,8 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
     if (st != Style::Disabled) {
         Button& rb = region(x, y, w, h, act, arg);
         // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
-        if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад")) rb.back = true;
+        if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад") ||
+            label == tr("< Controls", "< Управление") || label == tr("< Graphics", "< Графика")) rb.back = true;
     }
 }
 

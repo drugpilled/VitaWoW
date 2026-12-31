@@ -1922,8 +1922,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 30: in.cfg->toggleModifiers = false; break;
                 case 31: in.cfg->toggleModifiers = true; break;
                 case 40: in.cfg->invertY = !in.cfg->invertY; break;
-                case 50: in.cfg->camSpeed = std::max(0.6f, in.cfg->camSpeed - 0.3f); break;
-                case 51: in.cfg->camSpeed = std::min(4.5f, in.cfg->camSpeed + 0.3f); break;
+                case 50: if (in.cfg->camSpeed > 0.6f) in.cfg->camSpeed = std::max(0.6f, in.cfg->camSpeed - 0.3f); break;   // a hand-edited value past the end stays, never jumps back
+                case 51: if (in.cfg->camSpeed < 4.5f) in.cfg->camSpeed = std::min(4.5f, in.cfg->camSpeed + 0.3f); break;
                 case 60: in.cfg->questTracker = true; break;
                 case 61: in.cfg->questTracker = false; break;
                 case 190: in.cfg->groundCast = 0; break;
@@ -1948,14 +1948,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 272: g_unstuckRequest = true; break;   // WoWVita: main.cpp moves the character to the last solid ground (or up)
                 case 274: in.cfg->companionClassIcons = !in.cfg->companionClassIcons; break;
-                case 270: in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
-                case 271: in.cfg->barOpacity = std::min(100, in.cfg->barOpacity + 5); break;
+                case 270: if (in.cfg->barOpacity > 25) in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
+                case 271: if (in.cfg->barOpacity < 100) in.cfg->barOpacity = std::min(100, in.cfg->barOpacity + 5); break;
                 case 267: in.cfg->godRays = !in.cfg->godRays; break;   // WoWVita
                 case 268: {   // WoWVita: my own day length (real hours): realm's -> 24 h (the real clock) -> 12 -> 6 -> 4 -> 3 -> 2 -> 1 -> 0.5 -> realm's
-                    static const float kOwn[] = {0.0f, 24.0f, 12.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.0f, 0.5f};
-                    int k = 0;
-                    for (int j = 0; j < 9; ++j) if (std::fabs(kOwn[j] - in.cfg->dayOwn) < 0.01f) k = j;
-                    in.cfg->dayOwn = kOwn[(k + 1) % 9];
+                    static const float kOwn[] = {24.0f, 12.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.0f, 0.5f, 0.0f};
+                    float next = 24.0f;   // realm's day -> 24 -> ... -> 0.5 -> realm's; a hand-edited value steps to the next shorter
+                    for (float v : kOwn) if (v < in.cfg->dayOwn - 0.01f) { next = v; break; }
+                    in.cfg->dayOwn = next;
                     break;
                 }
                 case 265: in.cfg->weather = !in.cfg->weather; break;   // WoWVita
@@ -1982,10 +1982,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you
-                case 250: in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
-                case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
-                case 252: in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons
-                case 253: in.cfg->touchScale = std::min(1.3f, roundf(in.cfg->touchScale * 10 + 1) / 10); break;
+                case 250: if (in.cfg->uiScale > 0.6f) in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
+                case 251: if (in.cfg->uiScale < 1.2f) in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
+                case 252: if (in.cfg->touchScale > 0.8f) in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons
+                case 253: if (in.cfg->touchScale < 1.3f) in.cfg->touchScale = std::min(1.3f, roundf(in.cfg->touchScale * 10 + 1) / 10); break;
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;

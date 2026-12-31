@@ -56,6 +56,25 @@ int main() {
     std::fclose(f);
     assert(realmLoad(path));
     assert(g_realm.gridUnload);   // past the 8192-line cap: not read
+    // a hand-edited value between choices steps to the next choice, not nearest-plus-one;
+    // the hour values clamp to what the world uses, so the page shows the truth
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Rate.XP.Kill=1.4\nAuctionHouse.Refresh=100\nTime.DayLength=100\nRate.Respawn=0.3\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_realm.auctionRefresh == 12 && g_realm.dayLength == 24);
+    for (int i = 0; i < realmOptionCount(); ++i) {
+        if (!std::strcmp(realmOptionName(i), "XP from kills")) {
+            realmOptionCycle(i, 1);
+            assert(g_realm.xpKill == 1.5f);
+            realmOptionCycle(i, -1);
+            assert(g_realm.xpKill == 1.0f);
+        }
+        if (!std::strcmp(realmOptionName(i), "Respawn time")) {
+            realmOptionCycle(i, 1);
+            assert(g_realm.respawn == 0.5f);
+        }
+    }
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

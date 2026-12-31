@@ -189,20 +189,20 @@ offline	offline
 No friends yet.	Noch keine Freunde.
 Add	Hinzufügen
 Nobody is ignored.	Niemand wird ignoriert.
-Controls	Kontrollen
+Controls	Steuerung
 Graphics/sound	Grafik/Sound
-Interface	Anzeige
+Interface	Interface
 Scheme	Schema
 Run from	Lauf von
-Face movement	Gesichtsbewegung
+Face movement	In Laufrichtung
 On	Ein
 Off	Aus
-Hold	Halt
+Hold	Halten
 Toggle	Umschalten
 Camera	Kamera
 Invert Y	Y invert.
 Ground spells	Bodenzauber
-Aim	Ziel
+Aim	Zielen
 At target	Am Ziel
 Draw distance	Sichtweite
 Near	Nah
@@ -210,7 +210,7 @@ Normal	Normal
 Far	Weit
 Max	Max.
 Auto	Auto
-Crowds	Massen
+Crowds	Kreaturen
 World objects	Weltobjekte
 Fade in: on	Einblenden: ein
 Fade in: off	Einblenden: aus
@@ -225,9 +225,9 @@ off	aus
 Language	Sprache
 Text size	Textgröße
 Large	Groß
-Dim HUD / bubbles	Dunkles HUD / Blasen
-Dim: on	Dimmen: an
-Dim: off	Dimmen: aus
+Dim HUD / bubbles	HUD abdunkeln / Blasen
+Dim: on	Abdunkeln: an
+Dim: off	Abdunkeln: aus
 Bubbles: on	Blasen: an
 Bubbles: off	Blasen: aus
 Auto tabs	Auto-Tabs
@@ -758,7 +758,7 @@ AutoGear [OFF]	AutoAusrüstung [AUS]
 AutoGear [ON]	AutoAusrüstung [AN]
 Back touch	Rückseiten-Touchpad
 Bag to bags	Tasche in die Taschen
-Bar	Leiste
+Window	Fenster
 Blue+	Blau+
 Both	Beide
 CC	CC
@@ -818,7 +818,7 @@ Grass	Gras
 Grass / day	Gras / Tag
 Grass distance	Grasdistanz
 Green+	Grün+
-HUD / buttons	HUD / Tasten
+HUD / buttons	HUD / Knöpfe
 HUD and UI stay at the output size	HUD und UI bleiben in Ausgabegröße
 Hold the minimap to close	Halte die Minikarte gedrückt, um zu schließen
 INVENTORY	INVENTAR
@@ -2767,9 +2767,9 @@ Companion pets	Gefährten-Haustiere
 Hunters and warlocks keep a pet, shamans drop totems	Jäger und Hexenmeister behalten ein Haustier, Schamanen stellen Totems auf
 Auction house market	Auktionshausmarkt
 Stocked auction houses that buy your fairly priced auctions	Bestückte Auktionshäuser, die eure fair bepreisten Auktionen kaufen
-Market refresh	Marktauffrischung
+Market refresh	Markt-Aktualisierung
 Hours of play between auction house restocks (and sales)	Spielstunden zwischen Auktionshaus-Auffüllungen (und Verkäufen)
-Companion crowd control	Gefährten-Massenkontrolle
+Companion crowd control	Gefährten-CC
 Companions sheep, shackle, banish or trap a second enemy	Gefährten verwandeln, fesseln, verbannen oder fangen einen zweiten Feind
 Res. sickness	Wiederbelebungskrankheit
 Spirit healer resurrection weakens you (level 11+)	Wiederbelebung durch Geistheiler schwächt euch (Stufe 11+)
@@ -2986,8 +2986,8 @@ Distance	Entfernung
 Lighting / fog	Licht / Nebel
 Sky	Himmel
 Far buildings	Ferne Gebäude
-Hide hidden: on	Versteckt: an
-Hide hidden: off	Versteckt: aus
+Hide hidden: on	Verbergen: an
+Hide hidden: off	Verbergen: aus
 One mesh: on	Ein Mesh: an
 One mesh: off	Ein Mesh: aus
 Performance	Leistung
@@ -2998,10 +2998,10 @@ Dark mode	Dunkelmodus
 Dim HUD	HUD abdunkeln
 Quest dir.	Questziel
 No quest dir.	Kein Questziel
-Names	Name
+Names	Namen
 No names	Keine Namen
 Icons	Icons
-Faces	Bild
+Faces	Gesichter
 Left stick	Linker Stick
 Move (light push: walk)	Bewegen (leicht: gehen)
 Right stick	Rechter Stick
@@ -3027,9 +3027,10 @@ Target it; tap again to interact	Ziel; nochmal tippen: interagieren
 Tap portrait	Porträt tippen
 Target yourself	Selbst als Ziel
 Window open	Fenster offen
-Triangle: button navigation	Dreieck: Schaltflächen-Navigation
+Triangle: navigate, Cross: press	Dreieck: navigieren, Kreuz: drücken
 Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
 Target menu; + D-pad: switch tab	Zielmenü; + Kreuz: Tabs
-Target yourself (if enabled)	Selbst als Ziel (falls aktiv)
+Target yourself; empty: clear (if enabled)	Selbst als Ziel; leer: löschen (falls aktiv)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite
+Cancel; in a window: leave	Abbrechen; im Fenster: verlassen

@@ -1926,7 +1926,7 @@ void GameUi::drawSettings(const Input& in) {
             {tr("Right stick", "Правый стик"), tr("Camera", "Камера")},
             {tr("D-pad", "Крестовина"), tr("Action bar slots", "Слоты панели действий")},
             {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},   // always Cross/Circle: the enter-button swap is absorbed by the pad mapping
-            {tr("Circle", "Круг"), tr("Cancel", "Отмена")},
+            {tr("Circle", "Круг"), tr("Cancel; in a window: leave", "Отмена; в окне: выйти")},
             {tr("Square", "Квадрат"), tr("Interact / talk / loot / attack", "Действие / говорить / добыча / атака")},
             {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off", "Автобег вкл/выкл")},
             {tr("Triangle", "Треугольник"), tr("Tap: cycle enemies, hold: clear target", "Тап: враги по кругу, держать: сброс цели")},
@@ -1936,8 +1936,8 @@ void GameUi::drawSettings(const Input& in) {
             {"SELECT", tr("Target menu; + D-pad: switch tab", "Меню цели; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself (if enabled)", "Цель — вы сами (если включено)")},
-            {tr("Window open", "Окно открыто"), tr("Triangle: button navigation", "Треугольник: навигация по кнопкам")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (if enabled)", "Цель — вы сами; пусто: сброс (если включено)")},
+            {tr("Window open", "Окно открыто"), tr("Triangle: navigate, Cross: press", "Треугольник: навигация, Крест: нажать")},
         };
         y -= 2;
         for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching
@@ -2125,7 +2125,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
         btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
-        snprintf(b, sizeof b, "%s %d%%", tr("Bar", "Полоса"), c.barOpacity);
+        snprintf(b, sizeof b, "%s %d%%", tr("Window", "Окно"), c.barOpacity);   // the folded window's bar, not the action bar
         textShrink(263, y + 4, b, 50, kText, true, true);   // the gap between its steppers
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
         y += rs;

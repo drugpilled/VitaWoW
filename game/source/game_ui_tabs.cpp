@@ -2089,7 +2089,7 @@ void GameUi::drawSettings(const Input& in) {
             const std::string locale = ui::languageCode(c.lang);
             bool converted = false;
             for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
-            opt(120, 118, ui::languageName(c.lang), converted, 100);
+            opt(120, 92, ui::languageName(c.lang), converted, 100);   // the note beside it gets the rest
             const char* note = !converted ? tr("UI only", "Только UI")
                                : datapaths::pendingLanguage() == locale &&
                                          datapaths::currentLanguage() != locale
@@ -2097,7 +2097,7 @@ void GameUi::drawSettings(const Input& in) {
                                    : datapaths::currentLanguage() != locale
                                          ? tr("Other data", "Другие данные")
                                          : "";
-            if (*note) textShrink(242, y + 4, note, 74, kGrey, false);
+            if (*note) textShrink(216, y + 4, note, 100, kGrey, false);
         }
         y += rs;
         label(tr("Dark mode", "Тёмная тема"));

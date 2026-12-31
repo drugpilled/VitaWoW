@@ -2794,7 +2794,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Los jefes de banda 
 Holidays	Festividades
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Festival de Invierno, Halloween, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
 Party Management	Gestión de grupo
-Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: las nuevas contrataciones obtienen reliquias de compañero escalables. Hardcore: equipo de nivel ordinario para mejorar. Los cambios solo afectan a compañeros recién contratados.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Casual: reliquias escalables para nuevos. Hardcore: equipo ordinario para mejorar. Solo nuevos.
 Gear wears on death and in combat; repairs cost	El equipo se desgasta al morir y en combate; las reparaciones cuestan
 Hardcore	Hardcore
 Casual	Casual

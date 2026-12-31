@@ -37,7 +37,7 @@
 #include "../../platform/src/panel_chrome.hpp"   // the frame/bar the platform draws around the window
 #undef private
 #undef protected
-#include "offline/offline_options.hpp"
+#include "offline/offline_options.hpp"   // the Realm page's options, flipped and saved below
 
 void uiWriteFileAsync(const char* path, const std::string& data) {
     if (FILE* f = fopen(path, "wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
@@ -557,6 +557,38 @@ int main(int argc, char** argv) {
         require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
                 "settings values survive save/reload");
         cfg.darkMode = false;
+        {   // every settings button does something (the language button aside: it writes
+            // the chosen-language file), and a fully flipped config round-trips byte for byte
+            const PadConfig keep = cfg;
+            for (const auto& [page, args] : expect)
+                for (int arg : args) {
+                    if (arg == 100) continue;
+                    GameUi::Output po;
+                    ui.doAction(s, in, GameUi::Act::Setting, arg, po);
+                    require(po.configChanged, "every settings button reports a change");
+                }
+            cfg = keep;
+            ::ui::setDarkMode(false);
+            cfg.faceMovement = false; cfg.cameraFollow = true; cfg.toggleModifiers = true;
+            cfg.invertY = true; cfg.camSpeed = 3.0f; cfg.groundCast = 1;
+            cfg.tapPortrait = false; cfg.tapClear = true; cfg.companionKeys = true; cfg.l3r3Keys = true;
+            cfg.musicVol = 0; cfg.sfxVol = 10; cfg.ambVol = 3;
+            cfg.drawDist = 3; cfg.horizon = 2; cfg.crowd = 3; cfg.doodads = false; cfg.fadeIn = false;
+            cfg.effects = 0; cfg.shadows = 0; cfg.grass = 1; cfg.grassDist = 0; cfg.autoDetail = false;
+            cfg.dayOwn = 0.5f; cfg.dayLight = false; cfg.zoneFog = false; cfg.weather = false;
+            cfg.glare = false; cfg.godRays = false; cfg.pvs = false; cfg.hlod = 0; cfg.pace = 1;
+            cfg.perfLog = false; cfg.fourthCore = true;
+            cfg.darkMode = true; cfg.bigText = true; cfg.uiScale = 0.6f; cfg.touchScale = 1.3f;
+            cfg.dimHud = false; cfg.chatBubbles = false; cfg.autoTabs = false; cfg.barOpacity = 100;
+            cfg.questTracker = false; cfg.minimap = false; cfg.screenChat = true; cfg.showStats = true;
+            cfg.compass = true; cfg.compassQuest = false; cfg.npcNames = false; cfg.companionClassIcons = true;
+            const std::string flipped = cfg.text();
+            PadConfig round;
+            { FILE* f = fopen("/tmp/settings_tidy_pad.txt", "wb"); require(f != nullptr, "temp save"); fwrite(flipped.data(), 1, flipped.size(), f); fclose(f); }
+            require(round.load("/tmp/settings_tidy_pad.txt"), "flipped settings reload");
+            require(round.text() == flipped, "every flipped setting survives save/reload");
+            cfg = keep;
+        }
         // One mesh off/on keeps a hand-edited distance, across save/reload too
         cfg.hlod = 300;
         ui.doAction(s, in, GameUi::Act::Setting, 261, so);
@@ -591,11 +623,10 @@ int main(int argc, char** argv) {
             ::ui::setLanguage(lang);
             if (*file) ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
         };
-        for (const auto& [lang, file, tag] : {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
-                                              std::tuple{2, "data/lang_esES.txt", "es"},
-                                              std::tuple{3, "data/lang_deDE.txt", "de"},
-                                              std::tuple{4, "data/lang_frFR.txt", "fr"},
-                                              std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
+        const auto kLangs = {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
+                             std::tuple{2, "data/lang_esES.txt", "es"}, std::tuple{3, "data/lang_deDE.txt", "de"},
+                             std::tuple{4, "data/lang_frFR.txt", "fr"}, std::tuple{5, "data/lang_ptBR.txt", "pt"}};
+        for (const auto& [lang, file, tag] : kLangs) {
             cfg.lang = lang;   // draw() re-applies cfg.lang every frame
             ::ui::setLanguage(lang);
             ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
@@ -610,35 +641,64 @@ int main(int argc, char** argv) {
             }
         }
         // the other half of every two-state label (off/no- variants, volume at zero,
-        // grass/shadows at their ends) in the three languages checked last
+        // grass/shadows at their ends, every Realm rule stepped once) in every language
         {
             const PadConfig keep = cfg;
+            cfg.runThreshold = 0.7f; cfg.faceMovement = false; cfg.toggleModifiers = true;
+            cfg.cameraFollow = true; cfg.invertY = true; cfg.camSpeed = 4.5f; cfg.groundCast = 1;
+            cfg.tapPortrait = false; cfg.tapClear = true;
             cfg.companionKeys = cfg.l3r3Keys = true;
             cfg.musicVol = cfg.sfxVol = cfg.ambVol = 0;
-            cfg.fadeIn = false; cfg.shadows = 0; cfg.grass = 0; cfg.grassDist = 3;
+            cfg.drawDist = 3; cfg.horizon = 2; cfg.crowd = 3; cfg.doodads = false; cfg.effects = 0;
+            cfg.fadeIn = false; cfg.shadows = 0; cfg.grass = 0; cfg.grassDist = 3; cfg.autoDetail = false;
             cfg.dayLight = cfg.zoneFog = cfg.weather = cfg.glare = cfg.godRays = false;
             cfg.pvs = false; cfg.hlod = 0; cfg.pace = 0; cfg.perfLog = false; cfg.fourthCore = true;
             cfg.dayOwn = 24.0f;
-            cfg.dimHud = cfg.chatBubbles = false;
-            cfg.compassQuest = cfg.npcNames = false; cfg.companionClassIcons = true;
-            for (const auto& [lang, file, tag] : {std::tuple{1, "", "ru"}, std::tuple{2, "data/lang_esES.txt", "es"},
-                                                  std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
+            cfg.dimHud = cfg.chatBubbles = false; cfg.autoTabs = false; cfg.barOpacity = 100;
+            cfg.questTracker = false; cfg.minimap = false; cfg.screenChat = true; cfg.showStats = true;
+            cfg.compass = true; cfg.compassQuest = false; cfg.npcNames = false; cfg.companionClassIcons = true;
+            for (int i = 0; i < w3n::offline::realmOptionCount(); ++i) w3n::offline::realmOptionCycle(i, +1);
+            for (const auto& [lang, file, tag] : kLangs) {
                 setLang(lang, file);
-                for (int page : {0, 1, 2, 5, 3}) {
+                for (int page : {0, 1, 2, 5, 3, 6}) {
                     ui.subSettings_ = page;
-                    char nm[32];
+                    char nm[40];
                     snprintf(nm, sizeof nm, "36_settings_%s_alt_p%d", tag, page);
                     shot(nm);
                     noOverlap();
                 }
+                ui.subSettings_ = 4;
+                for (int rp = 0; rp < 3; ++rp) {
+                    ui.realmPage_ = rp;
+                    char nm[40];
+                    snprintf(nm, sizeof nm, "36_settings_%s_alt_realm%d", tag, rp);
+                    shot(nm);
+                    noOverlap();
+                }
+                ui.realmPage_ = 2;
+                ui.realmSel_ = w3n::offline::realmOptionCount() - 1;
+                char nm[48];
+                snprintf(nm, sizeof nm, "36_settings_%s_alt_realm_help", tag);
+                shot(nm);
+                noOverlap();
+                ui.realmSel_ = -1;
             }
+            // the flipped Realm rules save and reload under the same keys
+            require(w3n::offline::realmSave("/tmp/settings_tidy_realm.conf"), "realm save");
+            w3n::offline::realmResetDefaults();
+            for (int i = 0; i < w3n::offline::realmOptionCount(); ++i)
+                require(w3n::offline::realmOptionIsDefault(i), "realm reset");
+            require(w3n::offline::realmLoad("/tmp/settings_tidy_realm.conf"), "realm reload");
+            for (int i = 0; i < w3n::offline::realmOptionCount(); ++i)
+                require(!w3n::offline::realmOptionIsDefault(i), "flipped realm rule survives save/reload");
+            w3n::offline::realmResetDefaults();
             cfg = keep;
         }
         // edge: dark mode with large text and both scales at their maxima
         {
             cfg.darkMode = true; cfg.bigText = true; cfg.uiScale = 1.2f; cfg.touchScale = 1.3f;
             ::ui::setDarkMode(true);
-            for (const auto& [lang, file, tag] : {std::tuple{1, "", "ru"}, std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
+            for (const auto& [lang, file, tag] : kLangs) {
                 setLang(lang, file);
                 for (int page : {0, 2, 5, 3, 6}) {
                     ui.subSettings_ = page;
@@ -647,6 +707,12 @@ int main(int argc, char** argv) {
                     shot(nm);
                     noOverlap();
                 }
+                ui.subSettings_ = 4;
+                ui.realmPage_ = 0;
+                char nm[48];
+                snprintf(nm, sizeof nm, "37_settings_%s_dark_big_realm0", tag);
+                shot(nm);
+                noOverlap();
             }
             ::ui::setDarkMode(false);
             cfg.darkMode = false; cfg.bigText = false; cfg.uiScale = 1.0f; cfg.touchScale = 1.0f;

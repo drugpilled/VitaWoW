@@ -617,6 +617,31 @@ static int parityAuditTestsA(const WorldData& data) {
                 CHECK(durOf(*m2, 15269) == 0, "the same stun cast controlled is immune at the exhausted controlled level (%u ms)", durOf(*m2, 15269));
                 w.clearAurasForTest(*m2);
             }
+            // remainders 17: a positive aura diminishes too - upstream Spell::DoTarget has no
+            // IsPositiveSpell/IsPassiveSpell gate, the group comes from the mechanic alone. The
+            // Leper Gnome Costume (24712, polymorph mechanic, positive) counts on the wearer
+            // each time, but the friendly/self cast itself is never shortened; an application
+            // through the AddAura path (passives, area copies) carries no group and does not count
+            const uint8_t polyGroup = 8;   // DR_POLYMORPH in the engine's group order
+            CHECK(w.spellState(*p).drLevel[polyGroup] == 0, "no polymorph level on the player yet");
+            apply(*p, *p, 24712); const uint32_t costume1 = durOf(*p, 24712);
+            CHECK(costume1 > 0 && w.spellState(*p).drLevel[polyGroup] == 1,
+                  "a positive costume counts toward polymorph diminishing (%u ms, level %u)",
+                  costume1, (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 24712);
+            CHECK(durOf(*p, 24712) == costume1 && w.spellState(*p).drLevel[polyGroup] == 2,
+                  "the friendly cast is never shortened but counts again (%u of %u ms, level %u)",
+                  durOf(*p, 24712), costume1, (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
+            if (const SpellInfo* costume = data.spellInfo(24712))
+                for (int k = 0; k < 3; ++k)
+                    if (costume->effect[k] == 6)
+                        w.addEngineAura(*p, *p, *costume, k, w.effectValue(*p, *costume, k, 0), h.now, false, false);
+            CHECK(durOf(*p, 24712) == costume1 && w.spellState(*p).drLevel[polyGroup] == 2,
+                  "the AddAura path carries no diminishing group (level still %u)",
+                  (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
         }
     }
     {   // F10: combat state and evade (Unit::IsInCombat / ClearInCombat, CreatureAI::EnterEvadeMode)

@@ -47,8 +47,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
 16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
-17. Positive and passive auras are still exempt from diminishing returns.
-18. Spells missing from the pack behind features: Gordok ogre-suit spells 22814 / 22816, Skeram's auras 26525 / 26526.
+17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
+18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
+    Skeram's auras 2313 / 26525 / 26526 are in the pack (tools/offline_data/add_spells.py). Skeram's turned companion
+    now really gets its cast-speed / resistance / run-speed, healing-done and root / snare / stun immunity auras
+    (they silently failed to cast before); Knot Thimblejack teaches the suit recipe through the learn spells.
+    Tests: ONLY_AUDIT (remainders-20 Skeram block, remainders-52 Knot block).
 
 Everything below is the supporting detail and the bookkeeping behind that list. Sections 1, 4 and 5 are notes, not gaps.
 
@@ -208,12 +212,12 @@ The 2026-12-27 bundle rebuild (`e27ce1f`) landed most of what the older notes ca
 pack now carries QGRT, TGRT, ATRG, RSVN, PNGN, PETL (21,739 bytes), BTSN, CSTF and the rest; maps 449 and 450 (hasMap is
 true; 30, 489, 529 are not, as accepted); quests 2969, 7622, 7632 and the Deeprun Tram quests; the Sun spells and
 templates 24065, 25039, 25681, 12038, 9435, 18951, 19502, 25228, 15112, 7785, 16236 (eye stalk), 14337 and the object
-templates 179512, 178404, 177749, 180647. Still absent from the pack (checked):
+templates 179512, 178404, 177749, 180647. Spells 2313, 22814, 22816, 26525 and 26526 were added to the pack
+2026-12-31 with tools/offline_data/add_spells.py (item 18 above), and spell 28801 with the same tool (item 11 above).
+Still absent from the pack (checked):
 
 | Item | Used by |
 |---|---|
-| spells 22814, 22816 (Gordok ogre-suit learn spells) | Knot Thimblejack's suit recipe (taught directly meanwhile) |
-| spells 26525, 26526 (Skeram's heal-mod and immunity auras) | Skeram's True Fulfillment |
 | spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
 | `INHB` (creature inhabit type) | capability-aware movement (item 20) |

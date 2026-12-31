@@ -1095,7 +1095,7 @@ void World::applyPassives(Entity& e) {
         }
         for (int k = 0; k < 3; ++k) {
             if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
-            addEngineAura(e, e, *s, k, amount[k], now_);
+            addEngineAura(e, e, *s, k, amount[k], now_, false, false);   // AddAura: no diminishing group
         }
         for (int i = 0; i < st.auraCount; ++i)
             if (st.auras[i].spell == id && st.auras[i].caster == e.guid && !st.auras[i].passive) {
@@ -2847,7 +2847,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
 
 // ---------------------------------------------------------------- auras
 void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs,
-                          bool triggeredByAura) {
+                          bool triggeredByAura, bool diminish) {
     UnitSpellState& ts = spellState(target);
     if (k == 0 && s.id == 4060) dismount(target, nowMs);   // DiscombobulateAuraScript: off the mount
     if (k == 0 && s.id == 13493) value = 100 + (int32_t)rng_.below(401);   // GDRPeriodicDamageScript: urand(100, 500) a tick
@@ -2914,7 +2914,12 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // and a reflected Polymorph/Hammer of Justice diminishes like any other.
     uint8_t drGroup = 0, drLevelUsed = 0;
     bool drCounted = false, drCounts = false, drCuts = false;
-    if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s)) {
+    // Remainders 17: no positive/passive exemption on a cast - upstream Spell::DoTarget assigns
+    // the group by mechanic alone (GetDiminishingReturnsGroup) and counts/cuts it for positive
+    // and passive-attribute spells too (a costume's polymorph mechanic counts on the wearer,
+    // though the friendly cast itself is never shortened); only the Unit::AddAura paths carry
+    // no group at all, which the caller says with diminish=false.
+    if (data_ && diminish) {
         auto drGroupOf = [&](const SpellInfo& x) -> uint8_t {
             // groups in vMaNGOS DiminishingGroup order
             enum { DR_NONE, DR_CONTROL_STUN, DR_TRIGGER_STUN, DR_SLEEP, DR_CONTROL_ROOT, DR_TRIGGER_ROOT,
@@ -3601,7 +3606,7 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         if (!bs) continue;
         if (!apply) { removeSpellAura(e, id, e.guid); continue; }
         for (int k = 0; k < 3; ++k)
-            if (bs->effect[k] == E_APPLY_AURA) addEngineAura(e, e, *bs, k, effectValue(e, *bs, k, 0), nowMs);
+            if (bs->effect[k] == E_APPLY_AURA) addEngineAura(e, e, *bs, k, effectValue(e, *bs, k, 0), nowMs, false, false);
     }
     if (apply && (form == 1 || form == 5 || form == 8) && (e.self || e.bot)) {   // Heart of the Wild (icon 240, +intellect %): the form's own effect with the talent's percent
         const uint32_t hotw = form == 1 ? 24900u : 24899u;
@@ -3615,7 +3620,7 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         if (mod)
             if (const SpellInfo* hb = data_ ? data_->spellInfo(hotw) : nullptr)
                 for (int k = 0; k < 3; ++k)
-                    if (hb->effect[k] == E_APPLY_AURA) { addEngineAura(e, e, *hb, k, mod, nowMs); break; }   // (CastCustomSpell: the talent's amount on the first effect)
+                    if (hb->effect[k] == E_APPLY_AURA) { addEngineAura(e, e, *hb, k, mod, nowMs, false, false); break; }   // (CastCustomSpell: the talent's amount on the first effect)
     }
     if (!apply) return;
     UnitSpellState& st = spellState(e);
@@ -4176,7 +4181,7 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
         if (!si) return;
         for (int k = 0; k < 3; ++k)
             if (si->effect[k] == 119 || si->effect[k] == E_APPLY_AURA || si->effect[k] == E_AREA_AURA_PARTY)
-                addEngineAura(o, t, *si, k, effectValue(o, *si, k, 0), nowMs);
+                addEngineAura(o, t, *si, k, effectValue(o, *si, k, 0), nowMs, false, false);   // pet/area copy: AddAura, no group
     };
     Entity* pet = engineChar(o) ? petOf(o) : nullptr;
     if (engineChar(o)) {
@@ -4299,7 +4304,7 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                     for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == actual->id;
                 if (there) continue;
                 for (int k = 0; k < 3; ++k)
-                    if (actual->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *actual, k, effectValue(o, *actual, k, 0), nowMs);
+                    if (actual->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *actual, k, effectValue(o, *actual, k, 0), nowMs, false, false);   // AreaAura copy: no group
             }
             if (UnitSpellState* ms = spellStateIfMutable(*m))
                 for (int i = ms->auraCount - 1; i >= 0; --i) {

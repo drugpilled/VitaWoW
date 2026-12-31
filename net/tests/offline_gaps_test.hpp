@@ -2323,6 +2323,60 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // parity item 9: instances persist across logout (vMaNGOS instance + creature_respawn rows)
+        printf("\n== instance saves: the Deadmines survive a logout ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_instsave.w3d");
+        uint32_t dmIn = 0;
+        for (const auto& [id, t] : data.areaTeleports) if (t.map == 36 && !dmIn) dmIn = id;
+        if (!dmIn || !data.hasMap(36)) printf("  (this pack has no Deadmines: skipped)\n");
+        else {
+            CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
+            uint32_t mobEntry = 0; float mx = 0, my = 0;
+            {
+                GAP_HARNESS(h); h.party = false;
+                if (!h.start(data, "/tmp/w3d_offline_spells/gaps_instsave.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+                World& w = h.session.world(); h.run(1500);
+                Entity* p = w.player();
+                p->level = 20;
+                Writer tw; tw.u32(dmIn); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(2500);
+                CHECK(h.session.currentMapForTest() == 36, "into the Deadmines");
+                Entity* mob = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->self && !e->bot && !e->playerLike && !e->summoned) { mob = e; break; } }
+                CHECK(mob, "dungeon creatures are there");
+                if (mob) { mobEntry = mob->entry; mx = mob->x; my = mob->y; w.applyDamage(*p, *mob, mob->hp + 10, 0, 0, h.now); h.run(300); }
+                w.instData_[36][4242] = 3;
+                w.instanceDone_[36].push_back(424242);
+                w.goEntryState_[36][13579] = 0;
+                const auto ex = w.exportInstances(h.now, 1000000);
+                CHECK(ex.size() == 1 && ex[0].map == 36 && ex[0].resetAt == 1000000 + 1800 && !ex[0].respawn.empty(),
+                      "a dungeon's save: gone 30 minutes after, with the kill (%zu saves)", ex.size());
+                std::string se; CHECK(h.session.save(&se), "save");
+                h.session.leaveWorld();
+            }
+            {
+                GAP_HARNESS(h2);  h2.party = false;
+                CHECK(h2.start(data, "/tmp/w3d_offline_spells/gaps_instsave.w3d", err, -1), "login again");
+                World& w = h2.session.world(); h2.run(2500);
+                CHECK(h2.session.currentMapForTest() == 36, "still in the Deadmines (map %u, %zu chars)", h2.session.currentMapForTest(), h2.session.characters().size());
+                CHECK(w.instData_[36][4242] == 3, "the script's data is kept");
+                CHECK(std::find(w.instanceDone_[36].begin(), w.instanceDone_[36].end(), 424242u) != w.instanceDone_[36].end(), "the boss flags are kept");
+                CHECK(w.goEntryState_[36].count(13579) && w.goEntryState_[36][13579] == 0, "a door left open stays open");
+                Entity* again = mobEntry ? findNear(w, mobEntry, mx, my) : nullptr;
+                CHECK(!again || std::hypot(again->x - mx, again->y - my) > 1, "the killed one is still dead");
+                // the wall clock decides: 31 minutes later the save has expired
+                const auto ex = w.exportInstances(h2.now, (int64_t)std::time(nullptr));
+                GAP_HARNESS(h3); h3.party = false;
+                removeSave("/tmp/w3d_offline_spells/gaps_instsave2.w3d");
+                if (h3.start(data, "/tmp/w3d_offline_spells/gaps_instsave2.w3d", err, -1, &ci)) {
+                    h3.session.world().importInstances(ex, h3.now, (int64_t)std::time(nullptr) + 31 * 60, 0);
+                    CHECK(h3.session.world().instData_.count(36) == 0, "31 minutes later the save has expired: a new instance");
+                    h3.session.world().importInstances(ex, h3.now, (int64_t)std::time(nullptr) + 5 * 60, 0);
+                    CHECK(h3.session.world().instData_.count(36) && h3.session.world().instData_[36][4242] == 3, "5 minutes later it is still there");
+                }
+            }
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

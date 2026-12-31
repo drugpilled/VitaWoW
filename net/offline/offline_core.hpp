@@ -1267,6 +1267,19 @@ constexpr int kBackpackSlots = 16, kBagStride = 36, kKeyringV = 16 + 4 * kBagStr
 constexpr uint32_t kBagFamilyKeys = 9;   // vMaNGOS BAG_FAMILY_KEYS: an enum, compared with ==, not a mask
 constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
+// Parity item 9 (save 47): one bound instance as the save keeps it (vMaNGOS `instance` row + creature_respawn /
+// gameobject_respawn): what the dungeon's script and the player's doings left until the save's reset time. All times
+// are wall-clock unix seconds (the engine's own clock restarts with every session).
+struct SavedInstance {
+    uint32_t map = 0;
+    int64_t resetAt = 0;   // the whole save is gone from here on (a dungeon: 30 min after it was left; a raid: its reset day)
+    int64_t softAt = 0;    // until here its creatures' respawn times and doors stand (a raid's trash comes back 30 min after leaving)
+    std::vector<uint32_t> done;                                   // instanceDone_: scripted bosses beaten, rune / event flags
+    std::vector<std::pair<uint32_t, uint32_t>> data;              // instData_: the script's type -> value (vMaNGOS InstanceData::Save)
+    std::vector<std::pair<uint32_t, uint8_t>> goEntry, goSpawn;   // doors and objects left in a state (by entry / by spawn index)
+    std::vector<std::pair<uint32_t, uint32_t>> respawn;           // creature spawn index -> when it comes back (unix)
+};
+
 struct CharacterProfile {
     bool used = false;
     bool isBot = false;
@@ -2437,6 +2450,9 @@ public:
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
     void tickTurned(uint32_t nowMs);
+    const std::vector<SavedInstance>* resumeInstances = nullptr; int64_t resumeUnix = 0;   // set around reset(): the saved instances to lay down first
+    std::vector<SavedInstance> exportInstances(uint32_t nowMs, int64_t unixNow) const;   // parity item 9: what a save keeps of the instances
+    void importInstances(const std::vector<SavedInstance>& saved, uint32_t nowMs, int64_t unixNow, uint32_t curMap);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
     bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);

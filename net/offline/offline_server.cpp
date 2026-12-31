@@ -1011,6 +1011,7 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterRepSet[slot] = false;
     save_.rosterMail[slot].clear();
     save_.rosterLocks[slot].clear();
+    save_.rosterInst[slot].clear();
     save_.rosterFlight[slot].clear();
     save_.rosterAuras[slot].clear();
     save_.rosterCooldowns[slot].clear();
@@ -1053,6 +1054,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
             save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
+            save_.rosterInst[(size_t)k] = save_.rosterInst[(size_t)k + 1];
             save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
             save_.rosterBots[(size_t)k] = save_.rosterBots[(size_t)k + 1];
             save_.rosterBotGiven[(size_t)k] = save_.rosterBotGiven[(size_t)k + 1];
@@ -1164,7 +1166,9 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     for (int i = 0; i < kMaxParty; ++i) world_.setCompanionGivenMask(i, save_.botGiven[(size_t)i]);   // (step 8: items it was given)
     world_.presetGameEvents(currentGameEvents());   // WoWVita: the holidays running now, so the first pass brings their spawns
     gameEventsNextMs_ = nowMs + 30000;
+    world_.resumeInstances = &save_.rosterInst[(size_t)std::min<int>(3, (int)save_.active)]; world_.resumeUnix = (int64_t)std::time(nullptr);   // parity item 9: the dungeons as they were left
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
+    world_.resumeInstances = nullptr;
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
     corpse_ = Corpse();
@@ -1235,6 +1239,7 @@ void OfflineSession::syncProfiles() {
             save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
             save_.rosterTaxi[save_.active] = world_.taxiMask;   // WoWVita step 5
             save_.rosterFlight[save_.active] = world_.flightRoute();   // batch K (empty: on the ground)
+            save_.rosterInst[save_.active] = exportInstances();   // parity item 9
             if (!data_->factionEntries.empty()) {   // WoWVita step 7
                 save_.rosterRepSet[save_.active] = true;
                 for (int i = 0; i < kRepListMax; ++i) {

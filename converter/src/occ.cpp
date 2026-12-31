@@ -649,6 +649,118 @@ bool sphereHidden(const Target& t, const View& v, const float c[3], float r, int
     return true;
 }
 
+// Whether nothing inside a box (its 8 corners in the world) can show in the view: wholly behind the near plane, off the screen, or
+// behind everything drawn where it would be. Tighter than the sphere test; a box reaching the near plane is never called hidden.
+bool boxHidden(const Target& t, const View& v, const float (*corner)[3]) {
+    float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f, zn = 1e30f;
+    const float kx = 0.5f * (float)t.W / v.tanH, ky = 0.5f * (float)t.H / v.tanV;
+    int behind = 0;
+    for (int c = 0; c < 8; ++c) {
+        float vc[3];
+        v.toView(corner[c], vc);
+        if (vc[2] < kNear * 0.99f) { ++behind; continue; }   // (nothing of it can be drawn there)
+        if (vc[2] < kNear * 1.01f) return false;
+        const float iz = 1.0f / vc[2];
+        const float sx = 0.5f * (float)t.W + vc[0] * iz * kx, sy = 0.5f * (float)t.H - vc[1] * iz * ky;
+        x0 = std::min(x0, sx); x1 = std::max(x1, sx); y0 = std::min(y0, sy); y1 = std::max(y1, sy); zn = std::min(zn, vc[2]);
+    }
+    if (behind == 8) return true;
+    if (behind) return false;
+    const int X0 = std::max(0, (int)floorf(x0) - 1), X1 = std::min(t.W - 1, (int)ceilf(x1) + 1);
+    const int Y0 = std::max(0, (int)floorf(y0) - 1), Y1 = std::min(t.H - 1, (int)ceilf(y1) + 1);
+    if (X0 > X1 || Y0 > Y1) return true;
+    const float invNear = 1.0f / zn;
+    for (int by = Y0 >> 3; by <= (Y1 >> 3); ++by)
+        for (int bx = X0 >> 3; bx <= (X1 >> 3); ++bx) {
+            if (t.blockFar(bx, by) * 1.0005f >= invNear) continue;
+            for (int y = std::max(Y0, by * 8); y <= std::min(Y1, by * 8 + 7); ++y)
+                for (int x = std::max(X0, bx * 8); x <= std::min(X1, bx * 8 + 7); ++x)
+                    if (t.inv[(size_t)y * t.W + x] * 1.0005f < invNear) return false;
+        }
+    return true;
+}
+
+// Big meshes are walked in chunks of consecutive triangles, each with its box: a chunk that cannot show is skipped whole.
+constexpr uint32_t kChunk = 24;   // triangles
+struct Box { float lo[3], hi[3]; };
+void grow(Box& b, const float p[3]) {
+    for (int k = 0; k < 3; ++k) { b.lo[k] = std::min(b.lo[k], p[k]); b.hi[k] = std::max(b.hi[k], p[k]); }
+}
+const Box kNoBox = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+
+// the chunk boxes of one instance's submesh (in the world; kept per thread)
+const std::vector<Box>& modelChunks(const Inst& in, uint32_t first, uint32_t count) {
+    static thread_local std::map<std::pair<const void*, uint64_t>, std::vector<Box>> kept;
+    std::vector<Box>& b = kept[{&in, (uint64_t)first << 32 | count}];
+    if (b.empty()) {
+        const ModelData& m = *in.m;
+        const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
+        const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + m.h->offIndices);
+        for (uint32_t k = first; k + 2 < first + count; k += 3) {
+            if ((k - first) % (kChunk * 3) == 0) b.push_back(kNoBox);
+            for (int q = 0; q < 3; ++q) {
+                float w[3];
+                worldVert(in, mv[mi[k + q]], w);
+                grow(b.back(), w);
+            }
+        }
+    }
+    return b;
+}
+
+bool boxHidden(const Target& t, const View& v, const Box& b) {
+    float c[8][3];
+    for (int i = 0; i < 8; ++i)
+        for (int k = 0; k < 3; ++k) c[i][k] = (i >> k & 1) ? b.hi[k] + 0.02f : b.lo[k] - 0.02f;
+    return boxHidden(t, v, c);
+}
+
+// forTris, without the chunks that cannot show in this view
+template <class F>
+void forTrisSeen(const Target& t, const View& view, const Inst& in, uint32_t s, uint8_t lod, F&& fn) {
+    const ModelData& m = *in.m;
+    const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
+    const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + m.h->offIndices);
+    uint32_t first, count;
+    submeshRange(m, s, lod, first, count);
+    const std::vector<Box>& boxes = modelChunks(in, first, count);
+    for (size_t c = 0; c < boxes.size(); ++c) {
+        if (boxHidden(t, view, boxes[c])) continue;
+        const uint32_t end = std::min(first + count, first + (uint32_t)(c + 1) * kChunk * 3);
+        for (uint32_t k = first + (uint32_t)c * kChunk * 3; k + 2 < end; k += 3) {
+            float w[3][3];
+            for (int q = 0; q < 3; ++q) worldVert(in, mv[mi[k + q]], w[q]);
+            if (!fn(w)) return;
+        }
+    }
+}
+
+// the chunk boxes of one ground batch at one detail level (kept per thread)
+template <class F>
+void terrTrisSeen(const Target& t, const View& view, const W3dTerrainHeader* h, const W3dTerrainVertex* tv, const uint16_t* ix,
+                  uint32_t first, uint32_t count, F&& fn) {
+    static thread_local std::map<std::pair<const void*, uint64_t>, std::vector<Box>> kept;
+    std::vector<Box>& boxes = kept[{h, (uint64_t)first << 32 | count}];
+    if (boxes.empty())
+        for (uint32_t k = first; k + 2 < first + count; k += 3) {
+            if ((k - first) % (kChunk * 3) == 0) boxes.push_back(kNoBox);
+            for (int q = 0; q < 3; ++q) {
+                float w[3];
+                terrVert(h, tv[ix[k + q]], w);
+                grow(boxes.back(), w);
+            }
+        }
+    for (size_t c = 0; c < boxes.size(); ++c) {
+        if (boxHidden(t, view, boxes[c])) continue;
+        const uint32_t end = std::min(first + count, first + (uint32_t)(c + 1) * kChunk * 3);
+        for (uint32_t k = first + (uint32_t)c * kChunk * 3; k + 2 < end; k += 3) {
+            float w[3][3];
+            for (int q = 0; q < 3; ++q) terrVert(h, tv[ix[k + q]], w[q]);
+            if (!fn(w)) return;
+        }
+    }
+}
+
 // Renders one view. seen (not detail): marks seen doodads (instance index) and ground batches (kGround | index).
 void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, Target& t, bool detail, EyeResult* er,
                std::vector<uint32_t>* seen, const std::vector<uint32_t>* cand = nullptr) {
@@ -693,7 +805,7 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
             for (uint32_t s = 0; s < m.h->submeshCount; ++s) {
                 if (m.subs[s].blend != W3D_BLEND_OPAQUE) continue;
                 const bool cull = !(m.subs[s].flags & W3D_SUBF_TWO_SIDED);
-                forTris(in, s, oc.lod, [&](float (*w)[3]) {
+                forTrisSeen(t, v, in, s, oc.lod, [&](float (*w)[3]) {
                     if (cull && !frontFacing(w[0], w[1], w[2], v.cam, sc.modelSign)) return true;
                     float vv[3][3];
                     for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
@@ -715,12 +827,13 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
         const float dn = sqrtf(dx * dx + dy * dy + dz * dz) - b.rad;
         const int lod = dn < 40.0f ? 0 : dn < 140.0f ? 1 : 2;   // (the client's W3D_TERRAIN_LOD1 / LOD2_DIST)
         const uint32_t first = bt.firstIndex[lod], count = bt.indexCount[lod];
-        for (uint32_t k = first; k + 2 < first + count; k += 3) {
-            float w[3][3], vv[3][3];
-            for (int q = 0; q < 3; ++q) { terrVert(h, tv[ix[k + q]], w[q]); v.toView(w[q], vv[q]); }
-            if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) continue;
+        terrTrisSeen(t, v, h, tv, ix, first, count, [&](float (*w)[3]) {
+            if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) return true;
+            float vv[3][3];
+            for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
             rasterTri(t, v, vv[0], vv[1], vv[2], kGround | (uint32_t)bi, true);
-        }
+            return true;
+        });
     }
     // what is seen of the written ones
     // (6.54e: kept per thread and cleared where set - not the whole scene's size per face)
@@ -756,12 +869,14 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
             const float dx = b.c[0] - v.cam[0], dy = b.c[1] - v.cam[1], dz = b.c[2] - v.cam[2];
             const float dn = sqrtf(dx * dx + dy * dy + dz * dz) - b.rad;
             const int lod = dn < 40.0f ? 0 : dn < 140.0f ? 1 : 2;
-            for (uint32_t k = bt.firstIndex[lod]; k + 2 < bt.firstIndex[lod] + bt.indexCount[lod] && !tbMark[bi]; k += 3) {
-                float w[3][3], vv[3][3];
-                for (int q = 0; q < 3; ++q) { terrVert(h, tv[ix[k + q]], w[q]); v.toView(w[q], vv[q]); }
-                if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) continue;
-                if (conservativeSeen(t, v, vv[0], vv[1], vv[2])) { tbMark[bi] = 1; setList.push_back(kGround | (uint32_t)bi); }
-            }
+            terrTrisSeen(t, v, h, tv, ix, bt.firstIndex[lod], bt.indexCount[lod], [&](float (*w)[3]) {
+                if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) return true;
+                float vv[3][3];
+                for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
+                if (!conservativeSeen(t, v, vv[0], vv[1], vv[2])) return true;
+                tbMark[bi] = 1; setList.push_back(kGround | (uint32_t)bi);
+                return false;
+            });
         }
     // the doodads (6.54d: and WMO groups) asked about: every part tested (a cut-out / blended part, or an opaque one that left no pixel)
     for (const Later& l : later) {
@@ -774,7 +889,7 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
         for (uint32_t s = 0; s < m.h->submeshCount && (detail || !px); ++s) {
             if (detail && m.subs[s].blend == W3D_BLEND_OPAQUE && p.occluder) continue;   // (written above: counted already)
             const bool cull = m.subs[s].blend == W3D_BLEND_OPAQUE && !(m.subs[s].flags & W3D_SUBF_TWO_SIDED);
-            forTris(in, s, l.lod, [&](float (*w)[3]) {
+            forTrisSeen(t, v, in, s, l.lod, [&](float (*w)[3]) {
                 if (cull && !frontFacing(w[0], w[1], w[2], v.cam, sc.modelSign)) return true;
                 float vv[3][3];
                 for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);

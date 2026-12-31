@@ -31,7 +31,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    broadcast texts, so they live in the engine (kCthunWhispers); offline only the player hears at most three, the first 90 s in,
    then 30-60 s apart, none once in C'Thun's chamber or after the pull / his death; shown as purple text in a slimy font (Nosifer,
    tools/gen_whisper_font.py) in the middle of the screen, not in the chat. Test: ONLY_DUNGEONS.
-7. "Call of Water" (2986): nothing completes it.
+7. "Call of Water" (2986) DONE 2026-12-31: it was not in the pack at all - vMaNGOS has no ender relation for it, so the
+   exporter dropped it. It is Narm Skychaser's breadcrumb to Islen Waterseer's 1530, and its siblings 1528 / 1529 / 2985
+   all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
+   (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
 10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
@@ -140,7 +143,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 7. 5943 "Gizelton Caravan" (the Rigger Gizelton quest, needs item 3 above).
 8. (done 2026-12-31) 8519 "A Pawn on the Eternal Board" is in the pack and runs; 9422 "Scouring the Desert" is Silithus outdoor
    PvP (accepted, multiplayer-only).
-9. 2986 "Call of Water" (Narm Skychaser has it, no ender relation: completed by an event no script here provides).
+9. (done 2026-12-31) 2986 "Call of Water" is in the pack: Narm Skychaser gives it and Islen Waterseer ends it, like its
+   siblings 1528 / 1529 / 2985 - vMaNGOS simply has no ender relation row for it (no event completes it), so the exporter
+   supplies one (QUEST_ENDER_FIXES) and add_call_of_water.py patched the shipped pack.
 10. The Scourge Invasion (owner's decision, 2026-12-30: open work, not an accepted gap): implement it as a level 60 event.
     The six low-level "Investigate the Scourge of ..." quests (9260-9265, levels 6-10) are cut and never offered; the rest of
     the event (zone -368) shows up for level 60 characters only. It is code in vMaNGOS, not data: the hardcoded event

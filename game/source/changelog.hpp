@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Infernals break free", "A warlock's Infernal now obeys only while its enslavement lasts, then turns on the warlock instead of serving until it leaves. No reconvert needed."},
     {"Jumping off ships and trams", "Jumping or falling off a moving ship, zeppelin or tram now hurts as it should, and a ship carries you where it really is. No reconvert needed."},
     {"Settings tidied up", "Settings are tidier, and Controls shows what every button does. Buttons act on the person, item or price they showed; bank, stable, repair, Buy 5 and Sell junk prices show before you pay, unknown slot prices ask first, hidden picks no longer act, auction deposits and cash-on-delivery prices show before you pay, buttons you cannot afford or step past grey out, and muted music picks up where it left off. No reconvert needed."},
     {"Faster dungeons, if you want", "A new optional PC step lets dungeons and raids skip drawing what is hidden behind walls. Making the city version of these files also takes about half the time. No reconvert needed."},
     {"Smoother everywhere", "The game should run smoother in every place. Stutters every few seconds, the freeze when saving offline and the one after loading screens should be gone or much shorter, and going back into the offline world is quicker. No reconvert needed."},
-    {"Your pet remembers its orders", "Your pet keeps its stance and autocast after you log out, and a stabled pet keeps its own too. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

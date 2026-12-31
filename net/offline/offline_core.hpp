@@ -1088,6 +1088,7 @@ struct Entity {
     uint32_t trapArmMs = 0;            // batch D: a trap object springs from then on
     uint64_t charmedBy = 0;            // batch C2: Mind Control's caster (it fights for them)
     uint32_t charmFaction = 0;         // (its own faction meanwhile)
+    uint32_t breakFreeMs = 0;          // a warlock's Infernal: when its Enslave Demon (20882) ends and it turns on the caster
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
     float stayX = 0, stayY = 0;
 
@@ -2554,6 +2555,7 @@ public:
     Entity* callHunterPet(Entity& owner, uint32_t nowMs);
     bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs, int32_t value = 0);   // value: a totem's health (EffectSummonTotem)
     void tickPet(Entity& p, uint32_t nowMs);
+    void infernalBreakFree(Entity& p, Entity& owner, uint32_t nowMs);   // the enslavement ended: hostile, after the warlock
     void petOwnerLeveled(Entity& owner, uint32_t nowMs);
     void petGainXp(Entity& pet, uint32_t xp);   // Pet::GivePetXP
     uint32_t petNextXp(uint32_t level) const;

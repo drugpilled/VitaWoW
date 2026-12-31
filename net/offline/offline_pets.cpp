@@ -194,7 +194,7 @@ void World::petLearnSpells(Entity& p) {
             for (uint32_t sp : passives) {
                 const SpellInfo& si = *data_->spellInfo(sp);
                 for (int k = 0; k < 3; ++k)
-                    if (si.effect[k] == 6 || si.effect[k] == 35) addEngineAura(p, p, si, k, effectValue(p, si, k, 0), now_);
+                    if (si.effect[k] == 6 || si.effect[k] == 35) addEngineAura(p, p, si, k, effectValue(p, si, k, 0), now_, false, false);
                 UnitSpellState& st = spellState(p);
                 for (int i = 0; i < st.auraCount; ++i)
                     if (st.auras[i].spell == sp) { st.auras[i].passive = true; st.auras[i].endMs = 0; }
@@ -263,7 +263,7 @@ void World::petLearnSpells(Entity& p) {
                 const SpellInfo* si = data_->spellInfo(a.spell);
                 if (!si || !(si->attributes & 0x40u) || hasAuraFrom(p, si->id)) continue;
                 for (int k = 0; k < 3; ++k)
-                    if (si->effect[k] == 6 || si->effect[k] == 35) addEngineAura(p, p, *si, k, effectValue(p, *si, k, 0), now_);
+                    if (si->effect[k] == 6 || si->effect[k] == 35) addEngineAura(p, p, *si, k, effectValue(p, *si, k, 0), now_, false, false);
                 UnitSpellState& st = spellState(p);
                 for (int i = 0; i < st.auraCount; ++i)
                     if (st.auras[i].spell == si->id) { st.auras[i].passive = true; st.auras[i].endMs = 0; }

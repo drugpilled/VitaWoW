@@ -45,8 +45,21 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
     item 18.)
-15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
-    object, Ayamiss's air phase and larva path.
+15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
+    DONE 2026-12-31 (compared line by line against boss_arlokk / boss_hakkar / boss_jindo / boss_kurinnaxx / boss_ayamiss):
+    Valthalak was already closed (PARITY_GAPS: the Brazier of Invocation summons him, test "Valthalak"); Kurinnaxx's Sand
+    Trap (GO 180647 is in the pack) arms 4-5 s after it is put down (startDelay 4 on whole seconds), is deleted at 5 s,
+    fires on a player within 15 yd (+ bounding radius, 3D; was 3 yd at 0.5 s) and casts 25656 as an area at the trap's own
+    place; Ayamiss rises 20 yd and flies (scriptFly) five seconds into the fight and lands at 70 % (it was only out of
+    reach; the climb is one jump, vMaNGOS moves 20 yd at her speed), her Paralyze picks a random threat-list member (was a
+    raid pick) and the larva stands 2 s before it walks (the four-point path was already in); Arlokk keeps the panther's
+    +35 % damage and 1.7 scale after turning back to the troll (boss_arlokk never restores them in UpdateAI), the prowlers
+    drop their victim's threat every 2 s whether or not someone is marked and cast Sneak when they appear. Hakkar and
+    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match; his Banish
+    moves the player directly instead of casting spell 24466 (not probed whether the pack carries it).
+    **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
+    other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
+    Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
 16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
 17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
 18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
@@ -193,9 +206,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
     this database, enslavement ends with the Enslave Demon aura as here.
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
-    to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
-    behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
-    (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
+    to ScriptDev. Known open: the Edge of Madness uses best-fit
+    behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
+    ones listed there, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): swim height, water-only shoreline stopping, liquid and

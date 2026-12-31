@@ -2344,6 +2344,63 @@ static int parityGapTests(const WorldData& data) {
             w.pauseOutOfCombatMovement(*c, h.now);
             CHECK(it != w.brains_.end() && it->second.talkPauseUntil == 0, "in combat it is not paused");
             c->victim = 0;
+    {   // 12a: used objects (a respawn timer, a pool draw) survive logout (save v47); instances reset, as upstream
+        printf("\n== Used objects survive save/load ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_gostate.w3d");
+        uint32_t idx = 0xFFFFFFFFu, poolIdx = 0xFFFFFFFFu;
+        {
+            GAP_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Gatherer"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_gostate.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(1500);
+            const uint32_t cm = w.currentMap();
+            for (uint32_t i = 0; i < (uint32_t)data.goSpawns.size() && idx == 0xFFFFFFFFu; ++i) {
+                const GoSpawn& sp = data.goSpawns[i];
+                if (!sp.pool && (sp.map == 0xFFFF ? data.mapId : sp.map) == cm && !data.isInstance(cm)) idx = i;
+            }
+            CHECK(idx != 0xFFFFFFFFu, "an open-world object spawn exists (%u)", idx);
+            if (idx == 0xFFFFFFFFu) return 1;
+            w.goRespawnAt_[idx] = w.now_ + 600000u;   // used 10 minutes of respawn ago... still 10 minutes to go
+            std::string serr;
+            CHECK(h.session.save(&serr), "the session saves (%s)", serr.c_str());
+        }
+        {
+            auto sd = std::make_unique<OfflineSaveData>();
+            std::string serr;
+            const bool loaded = loadOffline("/tmp/w3d_offline_spells/gaps_gostate.w3d", *sd, serr);
+            bool found = false; uint32_t exp = 0;
+            for (const SavedGoState& g : sd->goState) if (g.spawn == idx) { found = true; exp = g.expireUnix; }
+            const int64_t left = (int64_t)exp - (int64_t)std::time(nullptr);
+            CHECK(loaded && found && left > 500 && left < 700, "the save holds the object's respawn, due in about 10 minutes (%lld s)", (long long)left);
+            auto back = std::make_unique<OfflineSaveData>();
+            const bool rt = loaded && saveOffline("/tmp/w3d_offline_spells/gaps_gostate_rt.w3d", *sd, serr) &&
+                            loadOffline("/tmp/w3d_offline_spells/gaps_gostate_rt.w3d", *back, serr);
+            CHECK(rt && back->goState.size() == sd->goState.size(), "and it survives a save/load round-trip");
+            auto fresh = std::make_unique<OfflineSaveData>();
+            CHECK(fresh->goState.empty(), "an older save reads empty: every object fresh");
+        }
+        {
+            GAP_HARNESS(h); h.party = false;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_gostate.w3d", err)) { printf("restart: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(1500);
+            CHECK(idx < w.goRespawnAt_.size() && w.goRespawnAt_[idx] > w.now_ + 500000u && w.goRespawnAt_[idx] < w.now_ + 700000u,
+                  "after logging back in the object is still waiting to respawn (%u ms left)", idx < w.goRespawnAt_.size() && w.goRespawnAt_[idx] > w.now_ ? w.goRespawnAt_[idx] - w.now_ : 0u);
+        }
+        {   // an instance's objects are not saved
+            GAP_HARNESS(h); h.party = false;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_gostate.w3d", err)) { printf("restart: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(500);
+            uint32_t inst = 0xFFFFFFFFu;
+            for (uint32_t i = 0; i < (uint32_t)data.goSpawns.size(); ++i) {
+                const uint16_t m = data.goSpawns[i].map;
+                if (m != 0xFFFF && data.isInstance(m)) { inst = i; break; }
+            }
+            if (inst != 0xFFFFFFFFu) {
+                w.goRespawnAt_[inst] = w.now_ + 600000u;
+                bool in = false;
+                for (const SavedGoState& g : w.savedGoState((int64_t)std::time(nullptr))) in = in || g.spawn == inst;
+                CHECK(!in, "an instance object's respawn is not saved");
+            }
         }
     }
 

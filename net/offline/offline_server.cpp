@@ -1264,6 +1264,7 @@ void OfflineSession::syncProfiles() {
     // save 42: the scripts' saved variables, server-wide like vMaNGOS's database table
     save_.savedVariables.clear();
     for (const auto& [index, value] : world_.savedVariables_) save_.savedVariables[index] = value;
+    save_.goState = world_.savedGoState((int64_t)std::time(nullptr));   // save 47: used objects
     if (save_.active < 4) save_.roster[save_.active] = save_.player;
 }
 
@@ -3592,6 +3593,11 @@ void OfflineSession::setupEngineCharacter(int active) {
     // save 42: the scripts' saved variables back into the world (an older save: none, all zero)
     world_.savedVariables_.clear();
     for (const auto& [index, value] : save_.savedVariables) world_.savedVariables_[index] = value;
+    world_.pendingGoState_ = save_.goState;   // save 47: used objects, applied as their map's objects are built
+    if (!world_.pendingGoState_.empty() && world_.goCellsFor_) {   // (the objects were built before the load: build them again with the saved state)
+        for (Entity& e : world_.goPool_) e = Entity();
+        world_.goCellsFor_ = nullptr;
+    }
     // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
     world_.initReputation();
     if (save_.rosterRepSet[(size_t)active])

@@ -9,9 +9,9 @@
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
     {"NPCs wait while you talk", "Townspeople who were walking about now stop and wait while you talk to them. No reconvert needed."},
+    {"Used objects stay used", "Chests, herbs and ore you took stay gone after you log out, until they come back on their own. No reconvert needed."},
     {"Creatures keep to their element", "Land creatures no longer wade into deep water after you: stand in a lake and they wait at the shore, then give up. Sea creatures stay in the water and ignore you on land, and bats and other flyers stay in the air and swoop down to reach you. No reconvert needed."},
     {"Infernals break free", "A warlock's Infernal now obeys only while its enslavement lasts, then turns on the warlock instead of serving until it leaves. No reconvert needed."},
     {"Jumping off ships and trams", "Jumping or falling off a moving ship, zeppelin or tram now hurts as it should, and a ship carries you where it really is. No reconvert needed."},
-    {"Settings tidied up", "Settings are tidier, and Controls shows what every button does. Buttons act on the person, item or price they showed; bank, stable, repair, Buy 5 and Sell junk prices show before you pay, unknown slot prices ask first, hidden picks no longer act, auction deposits and cash-on-delivery prices show before you pay, buttons you cannot afford or step past grey out, and muted music picks up where it left off. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

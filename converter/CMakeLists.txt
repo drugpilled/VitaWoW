@@ -132,9 +132,15 @@ add_executable(w3dpreview src/preview.cpp ${rgetc1_SOURCE_DIR}/rg_etc1.cpp)
 target_include_directories(w3dpreview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common ${rgetc1_SOURCE_DIR}
                            ${wowee_SOURCE_DIR}/extern)
 # 6.53: what is seen from one spot vs what the client draws (occlusion measurement)
-add_executable(w3docc src/occ.cpp ${rgetc1_SOURCE_DIR}/rg_etc1.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../game/source/wmo_portals.cpp)   # (6.57: the horizon's colours from the textures)
+add_executable(w3docc src/occ.cpp src/occ_gpu.cpp ${rgetc1_SOURCE_DIR}/rg_etc1.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../game/source/wmo_portals.cpp)   # (6.57: the horizon's colours from the textures)
 target_include_directories(w3docc PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common ${wowee_SOURCE_DIR}/extern ${rgetc1_SOURCE_DIR}
                            ${CMAKE_CURRENT_SOURCE_DIR}/../game/source)
+target_include_directories(w3docc PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/extern/khronos)   # (--gpu)
+if(WIN32 OR MINGW)
+  target_link_libraries(w3docc PRIVATE opengl32 gdi32)
+else()
+  target_link_libraries(w3docc PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 # Self-contained .exe files when cross-building for Windows (MinGW / zig).
 if(MINGW)

@@ -2,8 +2,6 @@
 // it, each fragment that passes marking its item in a buffer (nothing is read back per face, once per batch).
 #include "occ_gpu.hpp"
 
-#include <GL/glcorearb.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,9 +23,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include <EGL/eglext.h>
 #include <dlfcn.h>
 #endif
+#include <GL/glcorearb.h>
 
 #define GL_FUNCS(X)                                                                                                            \
-    X(PFNGLGETSTRINGPROC, GetString) X(PFNGLGETSTRINGIPROC, GetStringi) X(PFNGLGETINTEGERVPROC, GetIntegerv)                      \
+    X(PFNGLGETSTRINGPROC, GetString) X(PFNGLGETINTEGERVPROC, GetIntegerv)                      \
     X(PFNGLGETERRORPROC, GetError) X(PFNGLENABLEPROC, Enable) X(PFNGLDISABLEPROC, Disable) X(PFNGLVIEWPORTPROC, Viewport)         \
     X(PFNGLCLEARPROC, Clear) X(PFNGLCLEARDEPTHPROC, ClearDepth) X(PFNGLDEPTHFUNCPROC, DepthFunc) X(PFNGLDEPTHMASKPROC, DepthMask) \
     X(PFNGLCOLORMASKPROC, ColorMask) X(PFNGLFRONTFACEPROC, FrontFace) X(PFNGLCULLFACEPROC, CullFace) X(PFNGLCLIPCONTROLPROC, ClipControl) \
@@ -49,7 +48,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
     X(PFNGLUSEPROGRAMPROC, UseProgram) X(PFNGLUNIFORM1UIPROC, Uniform1ui) X(PFNGLUNIFORM1FPROC, Uniform1f)                      \
     X(PFNGLUNIFORM3FPROC, Uniform3f) X(PFNGLUNIFORMMATRIX3FVPROC, UniformMatrix3fv)                                             \
     X(PFNGLMULTIDRAWELEMENTSINDIRECTPROC, MultiDrawElementsIndirect) X(PFNGLDISPATCHCOMPUTEPROC, DispatchCompute)               \
-    X(PFNGLMEMORYBARRIERPROC, MemoryBarrier)
+    X(PFNGLMEMORYBARRIERPROC, MemoryBarrier) X(PFNGLFLUSHPROC, Flush)
 
 namespace occgpu {
 namespace {
@@ -57,8 +56,6 @@ namespace {
 #define X(type, name) type gl##name = nullptr;
 GL_FUNCS(X)
 #undef X
-
-constexpr GLenum kConservativeNV = 0x9346;
 
 bool makeContext(std::string& why) {
 #ifdef _WIN32
@@ -146,21 +143,68 @@ layout(std430, binding = 0) readonly buffer Places { vec4 place[]; };
 layout(location = 0) uniform vec3 eye;
 layout(location = 1) uniform mat3 rot;   // columns: right, up, forward
 invariant gl_Position;
-flat out uint item;
+flat out uint vItem;
 void main() {
     vec4 p = vec4(pos, 1.0);
     vec3 w = vec3(dot(place[pd.x * 3u], p), dot(place[pd.x * 3u + 1u], p), dot(place[pd.x * 3u + 2u], p)) - eye;
     vec3 v = w * rot;
     gl_Position = vec4(v.x, v.y, 1.0, v.z);
-    item = pd.y;
+    vItem = pd.y;
 })";
 const char* kNothing = "#version 450\nvoid main() {}";
+// The test, as occ.cpp conservativeSeen: a pixel counts when the triangle touches any part of it and the triangle's NEAREST point is
+// in front of what is drawn there. The triangle is widened by half a pixel on every edge and laid flat at its nearest depth.
+const char* kWiden = R"(#version 450
+layout(triangles) in;
+layout(triangle_strip, max_vertices = 3) out;
+layout(location = 5) uniform float halfPx;   // half a pixel in clip space
+flat in uint vItem[];
+flat out uint item;
+flat out vec4 box;   // the triangle's own pixels, one more around: a sharp corner widens no further
+out float gl_ClipDistance[1];
+void emit(vec3 p, float nearest, vec4 b) {
+    gl_Position = vec4(p.x, p.y, nearest * p.z, p.z);
+    gl_ClipDistance[0] = p.z - 1.0;   // the near plane
+    item = vItem[0];
+    box = b;
+    EmitVertex();
+}
+void main() {
+    vec3 v[3];
+    for (int i = 0; i < 3; ++i) v[i] = gl_in[i].gl_Position.xyw;
+    float lo = min(v[0].z, min(v[1].z, v[2].z)), hi = max(v[0].z, max(v[1].z, v[2].z));
+    if (hi < 1.0) return;
+    if (lo < 1.0) {   // through the near plane: as it is
+        for (int i = 0; i < 3; ++i) emit(v[i], 1.0, vec4(-1e9, -1e9, 1e9, 1e9));
+        return;
+    }
+    float side = dot(cross(v[1], v[2]), v[0]);
+    if (side == 0.0) return;
+    vec3 e[3];
+    for (int i = 0; i < 3; ++i) {
+        e[i] = cross(v[(i + 1) % 3], v[(i + 2) % 3]) * sign(side);
+        e[i].z += halfPx * (abs(e[i].x) + abs(e[i].y));
+    }
+    float res = 1.0 / halfPx;
+    vec2 a = (v[0].xy / v[0].z * 0.5 + 0.5) * res, b = (v[1].xy / v[1].z * 0.5 + 0.5) * res, c = (v[2].xy / v[2].z * 0.5 + 0.5) * res;
+    vec4 bb = vec4(floor(min(a, min(b, c))) - 1.0, ceil(max(a, max(b, c))) + 2.0);
+    for (int i = 0; i < 3; ++i) {
+        vec3 p = cross(e[(i + 1) % 3], e[(i + 2) % 3]);
+        if (p.z < 0.0) p = -p;
+        p *= v[i].z / max(p.z, 1e-20);
+        emit(p, 1.0 / lo, bb);
+    }
+})";
 const char* kMark = R"(#version 450
 layout(early_fragment_tests) in;
 layout(std430, binding = 1) writeonly buffer Seen { uint seen[]; };
 layout(location = 4) uniform uint base;
 flat in uint item;
-void main() { seen[base + item] = 1u; }
+flat in vec4 box;
+void main() {
+    if (gl_FragCoord.x < box.x || gl_FragCoord.y < box.y || gl_FragCoord.x > box.z || gl_FragCoord.y > box.w) return;
+    seen[base + item] = 1u;
+}
 )";
 // could something past farR show: nothing nearer there, and the direction low enough (occ.cpp farPixel)
 const char* kFar = R"(#version 450
@@ -202,7 +246,6 @@ struct Stream {   // a buffer that grows
 struct Gpu::Impl {
     std::string name;
     Setup s;
-    bool conservative = false;
     size_t batch = 0;
     GLuint vbo = 0, ibo = 0, places = 0, vao = 0, depth = 0, fbo = 0, depthProg = 0, markProg = 0, farProg = 0, seen = 0, farBuf = 0;
     Stream cmds, perDraw;
@@ -218,10 +261,6 @@ bool Gpu::init(const Setup& s, bool allowSoftware, std::string& why) {
     d->name = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     for (const char* soft : {"llvmpipe", "softpipe", "GDI Generic", "SwiftShader", "Basic Render"})
         if (!allowSoftware && d->name.find(soft) != std::string::npos) { why = "only a software OpenGL here (" + d->name + ")"; return false; }
-    GLint n = 0;
-    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
-    for (GLint i = 0; i < n; ++i)
-        if (!std::strcmp(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, (GLuint)i)), "GL_NV_conservative_raster")) d->conservative = true;
     d->s.items = s.items; d->s.modelSign = s.modelSign; d->s.windSign = s.windSign; d->s.farR = s.farR; d->s.res = s.res;
     // the marks of a batch: at most 64 MB, so it fits any card
     d->batch = std::clamp<size_t>((64u << 20) / (std::max(1u, s.items) * 4ull), 1, 64);
@@ -254,7 +293,7 @@ bool Gpu::init(const Setup& s, bool allowSoftware, std::string& why) {
     glNamedFramebufferTexture(d->fbo, GL_DEPTH_ATTACHMENT, d->depth, 0);
     if (glCheckNamedFramebufferStatus(d->fbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { why = "no depth target"; return false; }
     d->depthProg = program({{GL_VERTEX_SHADER, kVert}, {GL_FRAGMENT_SHADER, kNothing}}, why);
-    d->markProg = d->depthProg ? program({{GL_VERTEX_SHADER, kVert}, {GL_FRAGMENT_SHADER, kMark}}, why) : 0;
+    d->markProg = d->depthProg ? program({{GL_VERTEX_SHADER, kVert}, {GL_GEOMETRY_SHADER, kWiden}, {GL_FRAGMENT_SHADER, kMark}}, why) : 0;
     d->farProg = d->markProg ? program({{GL_COMPUTE_SHADER, kFar}}, why) : 0;
     if (!d->farProg) return false;
     if (const GLenum e = glGetError()) { why = "OpenGL error " + std::to_string(e) + " (graphics memory?)"; return false; }
@@ -324,9 +363,10 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
             glUniform1ui(4, (GLuint)(e * items));
             glDepthMask(GL_FALSE);
             glDepthFunc(GL_GEQUAL);
-            if (d->conservative) glEnable(kConservativeNV);   // (every pixel a triangle touches)
+            glUniform1f(5, 1.0f / (float)d->s.res);
+            glEnable(GL_CLIP_DISTANCE0);
             for (int w = 0; w < kWindings; ++w) draw(ranges[e * 6 + 3 + w], w);
-            if (d->conservative) glDisable(kConservativeNV);
+            glDisable(GL_CLIP_DISTANCE0);
             if (eye.farSinLim > -1.5f) {
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
@@ -340,6 +380,7 @@ void Gpu::run(const std::vector<Eye>& eyes, std::vector<std::vector<uint32_t>>& 
                 glBindFramebuffer(GL_FRAMEBUFFER, d->fbo);
             }
         }
+        glFlush();   // (short command lists: Windows resets a card that is busy too long with one)
     }
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     std::vector<uint32_t> marks(ne * items), far_(ne);

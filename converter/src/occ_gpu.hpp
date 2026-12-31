@@ -28,7 +28,7 @@ struct Setup {
     uint32_t items = 0;
     float modelSign = 1, windSign = 1;    // which winding faces the front
     float farR = 0;
-    int res = 512;
+    int res = 256;
 };
 
 class Gpu {

@@ -312,14 +312,16 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     const float offMs[4] = {0, 0, rearOffMs_[2], rearOffMs_[3]};   // untouched time before this frame
     for (int s = 2; s <= 3; ++s)
         rearOffMs_[s] = (rearMask & (s == 2 ? 3 : 12)) ? 0.0f : rearOffMs_[s] + dt * 1000.0f;
-    int rearDown = rearMask & ~rearPrev_;
+    const bool startDown = (i.down & KEY_START) != 0;   // START+anything is the menu only: no section toggles under it
+    int rearDown = startDown ? 0 : rearMask & ~rearPrev_;   // START+rear quadrant: the menu only, no section toggle
+    if (startDown) rearSuppress_ |= rearMask;   // and it stays dead until let go, not a fresh press after START
     if (in.held & KEY_SELECT) rearPrev_ = rearRaw;   // held through SELECT: not a fresh press on release
     if ((rearDown & 3) && offMs[2] < 250.0f && (rearMask & 12)) rearDown &= ~3;
     if ((rearDown & 12) && offMs[3] < 250.0f && (rearMask & 3)) rearDown &= ~12;
     if (!(in.held & KEY_SELECT)) rearPrev_ = rearMask;
     // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
     const bool shL = (i.held & (KEY_L | KEY_ZL)) != 0, shR = (i.held & (KEY_R | KEY_ZR)) != 0;
-    const bool shDown = (i.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;   // (i, not in: a shoulder held with SELECT is SELECT's)
+    const bool shDown = !startDown && (i.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;   // (i, not in: a shoulder held with SELECT is SELECT's)
     if (rearOn) {
         if (shDown) sectionSeq_[1] = ++sectionClock_;
         if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
@@ -400,8 +402,8 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     const u32 d = in.down, h = in.held;
     // modifiers: held (default) or press-to-toggle
     if (cfg.toggleModifiers) {
-        if (d & KEY_ZL) toggled_ ^= 1;
-        if (d & KEY_ZR) toggled_ ^= 2;
+        if ((d & KEY_ZL) && !(d & KEY_START)) toggled_ ^= 1;   // START+shoulder: the menu only
+        if ((d & KEY_ZR) && !(d & KEY_START)) toggled_ ^= 2;
         o.set = toggled_;
     } else {
         o.set = ((h & KEY_ZL) ? 1 : 0) | ((h & KEY_ZR) ? 2 : 0);
@@ -413,8 +415,8 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     // of the set following the held shoulder whatever the setting says. (ZL/ZR themselves
     // already toggled above, whichever source they arrive from.)
     if (cfg.toggleModifiers) {
-        if (d & KEY_L) toggled_ ^= 1;
-        if (d & KEY_R) toggled_ ^= 2;
+        if ((d & KEY_L) && !(d & KEY_START)) toggled_ ^= 1;
+        if ((d & KEY_R) && !(d & KEY_START)) toggled_ ^= 2;
         o.set = toggled_;
     } else {
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
@@ -481,8 +483,10 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     }
     o.menu = pressed(KEY_START);
     if (o.menu) {   // START with anything else: the menu only, no jump/slot/cancel under it
-        o.jump = o.cancel = o.interact = false;
+        o.jump = o.cancel = o.interact = o.ascend = false;
         o.slot = -1;
+        o.cycle = o.clearTarget = o.lastHostile = o.assist = o.attack = o.selfTarget = false;
+        o.partyPick = -1; o.pageDelta = 0; o.zoom = 0; o.centerCamera = false;
         xArmed_ = false;
     }
 

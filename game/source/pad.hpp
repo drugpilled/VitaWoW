@@ -211,7 +211,11 @@ public:
     int rearToggledSet() const { return rearToggled_; }   // a toggled rear section: Triangle is its slot, not navigation
     bool anyToggledSection() const { return toggled_ != 0 || rearToggled_ != 0; }
     void cancelAutoRun() { autoRun_ = false; sqArmed_ = false; sqHeldMs_ = 0; }   // a window/keyboard opened: Square's hold is the window's now
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; }
+    // A modal notice zeroes the buttons: held-state timers must not read that as releases
+    // (Triangle cycle/clear, SELECT menu, Square auto-run, an aim-mode pick) under it.
+    void cancelTransient() { xArmed_ = false; xMenu_ = false; sqArmed_ = false; sqDone_ = false; sqHeldMs_ = 0;
+                             autoRun_ = false; selectCombo_ = true; lastMode_ = PadOut::None; yDown_ = false; yLook_ = false; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);

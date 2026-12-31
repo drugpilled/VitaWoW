@@ -238,6 +238,25 @@ int main() {
         press(pm, f, 0, KEY_START | KEY_B);
         q = press(pm, f, KEY_B, 0);
         CHECK(!q.ascend, "Cross held out of START+Cross: no swim-up residue");
+        // START+shoulder toggles no section (the menu only), shoulder or ZL/ZR alike
+        Pad pst;
+        q = press(pst, t, 0, KEY_START | KEY_L);
+        CHECK(q.menu && pst.toggledSet() == 0, "START+L1: menu only, no toggled section");
+        q = press(pst, t, 0, KEY_START | KEY_ZR);
+        CHECK(q.menu && pst.toggledSet() == 0, "START+ZR: menu only, no toggled section");
+        press(pst, t, 0, KEY_ZL);
+        CHECK(pst.toggledSet() == 1, "ZL on its own still toggles");
+        // a modal notice zeroing the buttons: no Triangle cycle / SELECT menu on the fake release
+        Pad pmod;
+        press(pmod, f, 0, KEY_X);
+        press(pmod, f, KEY_X, 0);
+        pmod.cancelTransient();
+        q = press(pmod, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X);
+        CHECK(!q.cycle && !q.clearTarget, "modal zeroing: Triangle held into it cycles/clears nothing");
+        press(pmod, f, 0, KEY_SELECT);
+        pmod.cancelTransient();
+        q = press(pmod, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT);
+        CHECK(!q.context, "modal zeroing: SELECT held into it opens no menu");
 
     }
     // movement: face movement out of combat

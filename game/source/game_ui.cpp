@@ -106,6 +106,32 @@ void GameUi::reset() {
     kb_ = Kb();
     kbReturn_ = Panel::Tabs;
     chatDest_ = "s";
+    // Relog: nothing of the last character's page follows - focus, pickers, selections,
+    // sub-pages and overlays all start where a fresh login starts.
+    focusOn_ = focusStale_ = false; focusX_ = focusY_ = 0; ++focusGen_; focusSigInit_ = false;
+    pickerCells_.clear(); place_ = Place(); card_ = false;
+    compPage_ = compFilter_ = compClass_ = compRole_ = 0; compSpec_ = -1;
+    compGearView_ = compGearScroll_ = 0; compGearSel_ = -1; compPickArg_ = -1;
+    compPickInBag_ = compPickHeirloom_ = compGearReturn_ = compGiveOpen_ = false;
+    compGiveSel_ = -1; compGivePage_ = 0; compGiveQty_ = 1; lootPick_ = -1; lootAsked_ = 0;
+    companionSent_.clear(); companionMenuReported_ = false; compChangeBag_ = false;
+    lookDraft_.fill(0); lookSlot_ = lookPreset_ = lookPage_ = 0; lookTarget_ = 0; wardrobeSeen_ = 0;
+    bookLine_ = 0; bookPage_ = 0; lastDrawMs_ = 0;
+    autoApplying_ = false; deathKey_ = 0; splitOpen_ = moveOpen_ = false; splitCount_ = 1;
+    shownSet_ = 0; bindWhat_ = ActionSlot(); useOnFrom_ = w3n::InvItem();
+    itemTipScroll_ = 0; infoEntry_ = infoSpell_ = 0; infoItem_ = w3n::InvItem();
+    infoReturn_ = confirmReturn_ = Panel::Tabs; buffSel_ = 0; trainerAll_ = false;
+    compassQuest_ = 0; hint_.clear(); hintMs_ = 0; bagFilter_ = -1;
+    realmSel_ = -1; realmPage_ = 0; chatCache_.clear(); chatCacheCount_ = chatCacheNames_ = chatCacheItems_ = 0xFFFFFFFFu;
+    chatCacheSize_ = 0; chatCacheChannel_ = chatCacheScroll_ = chatCacheFont_ = chatCacheLang_ = -1;
+    mapCu_ = mapCv_ = 0.5f; mapShown_ = nullptr; mapUnits_ = false; mapQuests_ = true;
+    skillSel_ = 0; skillFolded_ = 0; craftChipOff_ = 0; craftSkill_ = craftSel_ = 0;
+    craftCastMs_ = craftLastMs_ = 0; craftLeft_ = 0; craftPick_ = craftHaveMats_ = false;
+    confirmText_.clear(); confirmAct_ = Act::ClosePanel; confirmArg_ = 0; confirmed_ = false; wipeAsked_ = 0;
+    qsOn_ = false; qsAcc_ = 0; auctionHours_ = 1; auctionCat_ = auctionSub_ = 0;
+    petSel_ = feedSel_ = stableSel_ = -1; petFeedList_ = false; petFeedShown_.clear();
+    inspect_ = 0; gamePage_ = true;
+    for (uint64_t& v : lootSingle_) v = 0;
 }
 
 GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
@@ -1417,7 +1443,9 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }
-    if (p->clearTarget) { g.setTarget(0, in.nowMs); aim_ = 0; dirty_ = true; }   // 7.26: Old 3DS Y tap
+    if (p->clearTarget && bindArmed_) {   // Triangle held into an armed bind: fixed, not a target clear
+        refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); dirty_ = true;
+    } else if (p->clearTarget) { g.setTarget(0, in.nowMs); aim_ = 0; dirty_ = true; }   // 7.26: Old 3DS Y tap
     if (p->toggleAttack || p->attack) { pressSpell(g, w3n::kSpellAttack, in, out); dirty_ = true; }
     if (p->pageDelta && in.bars) {
         in.bars->turnPage(p->pageDelta);
@@ -1764,9 +1792,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::AmmoPick:
-            tab_ = Tab::Bags; subBags_ = 0; bagFilter_ = -1;
+            setTab(Tab::Bags);   // through setTab: a bind/drag/picker/focus generation must not ride along unseen
+            subBags_ = 0; bagFilter_ = -1;
             selected_ = page_ = 0; selTapped_ = false;
             moveOpen_ = splitOpen_ = false;
+            dirty_ = true;
             break;
         case Act::AmmoClear: g.setAmmo(0, now); break;
         case Act::ItemCard: openCard((uint32_t)arg); break;   // 6.91

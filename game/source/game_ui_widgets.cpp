@@ -620,6 +620,39 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
     mix((uint64_t)compFilter_ + 8 * (uint64_t)compClass_ + 64 * (uint64_t)compRole_ + 512 * (uint64_t)(compSpec_ + 1));
     mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1) + 64 * (uint64_t)(compGearSel_ + 1));
     mix(mapPickMap_); mix(mapPickArea_); mix(skillSel_);
+    // The rest of what decides what sits under a spot (omitted before: a press captured
+    // on one of these pages fired on the next - another NPC's window, another roll,
+    // a different selection/page of the same panel).
+    mix((uint64_t)(compGearScroll_ + 1) + 64 * (uint64_t)(compGiveSel_ + 1) + 4096 * (uint64_t)compGivePage_ +
+        262144 * (uint64_t)compGiveQty_ + 16777216 * (uint64_t)(compPickArg_ + 1));
+    mix((compPickInBag_ ? 1 : 0) | (compPickHeirloom_ ? 2 : 0) | (compGearReturn_ ? 4 : 0) |
+        (trainerAll_ ? 8 : 0) | (craftHaveMats_ ? 16 : 0) | (pinned_ ? 32 : 0) | (place_.on ? 64 : 0));
+    mix(lookTarget_); mix((uint64_t)lookSlot_ + 64 * (uint64_t)lookPage_ + 4096 * (uint64_t)lookPreset_);
+    mix((uint64_t)bookPage_ + 4096 * (uint64_t)bookLine_ + 262144 * (uint64_t)chatScroll_ +
+        16777216 * (uint64_t)mapZoom_);
+    mix(skillFolded_); mix(craftSkill_); mix(craftSel_);
+    mix((uint64_t)craftChipOff_ + 64 * (uint64_t)craftLeft_ + 4096 * (uint64_t)splitCount_ +
+        262144 * (uint64_t)shownSection_ + 16777216 * (uint64_t)shownSet_ + 1073741824ull * (uint64_t)shownCompSet_);
+    mix((uint64_t)(bankSel_ + 1) + 64 * (uint64_t)(bankBagSel_ + 1) + 4096 * (uint64_t)(taxiSel_ + 1) +
+        262144 * (uint64_t)(mailSel_ + 1) + 16777216 * (uint64_t)(auctionSel_ + 1));
+    mix((uint64_t)(auctionSellItem_ + 1) + 64 * (uint64_t)auctionCat_ + 4096 * (uint64_t)auctionSub_ +
+        262144 * (uint64_t)auctionHours_ + 16777216 * (uint64_t)(tradeSel_ + 1));
+    mix((uint64_t)(petSel_ + 1) + 64 * (uint64_t)(feedSel_ + 1) + 4096 * (uint64_t)(stableSel_ + 1) +
+        262144 * (uint64_t)(trainerSel_ + 1) + 16777216 * (uint64_t)(logSel_ + 1));
+    mix(inspect_); mix(buffSel_); mix(useOnSpell_); mix((uint64_t)itemTipScroll_ + 64 * (uint64_t)deathKey_);
+    mix((uint64_t)infoReturn_ + 16 * (uint64_t)confirmReturn_ + 256 * (uint64_t)kbReturn_);
+    // The session's windows themselves: the same panel at another NPC / corpse / roll /
+    // invite / trade partner is another page.
+    mix(g.vendor.npc); mix(g.trainer.npc); mix(g.gossip.npc); mix((uint64_t)g.gossip.textId);
+    mix(g.lootWindow.guid); mix((uint64_t)g.lootWindow.items.size());
+    mix((uint64_t)g.lootRolls.size());
+    if (!g.lootRolls.empty()) { mix(g.lootRolls[0].looted); mix(g.lootRolls[0].itemId); mix(g.lootRolls[0].slot); }
+    mix(g.bank.npc); mix(g.taxi.npc); mix(g.mail.box); mix(g.auction.npc); mix(g.stable.npc);
+    mix(g.wardrobe.npc); mix(g.wardrobe.revision); mix(g.book.page);
+    mix(g.trade.with); mix((uint64_t)g.trade.phase);
+    mix(g.duel.arbiter); mix(g.duel.opponent);
+    mix((uint64_t)g.groupInviteFrom.size()); mix((uint64_t)g.guildInviteFrom.size());
+    mix(g.questDialog.npc); mix(g.questDialog.quest); mix((uint64_t)g.questDialog.kind);
     return sig;
 }
 

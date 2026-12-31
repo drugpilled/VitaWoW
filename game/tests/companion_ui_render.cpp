@@ -576,6 +576,21 @@ int main(int argc, char** argv) {
         cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = true;
         cfg.tapPortrait = cfg.doodads = cfg.fadeIn = false;
         cfg.grass = 0;   // "Density: none" in every language, never "Density No"
+        auto noOverlap = [&] {
+            const auto& bs = ui.buttons();
+            for (size_t i = 0; i < bs.size(); ++i)
+                for (size_t j = i + 1; j < bs.size(); ++j) {
+                    const auto& a = bs[i];
+                    const auto& b = bs[j];
+                    require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+                            "translated settings buttons overlap");
+                }
+        };
+        auto setLang = [&](int lang, const char* file) {
+            cfg.lang = lang;   // draw() re-applies cfg.lang every frame
+            ::ui::setLanguage(lang);
+            if (*file) ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
+        };
         for (const auto& [lang, file, tag] : {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
                                               std::tuple{2, "data/lang_esES.txt", "es"},
                                               std::tuple{3, "data/lang_deDE.txt", "de"},
@@ -591,15 +606,50 @@ int main(int argc, char** argv) {
                 char nm[32];
                 snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
                 shot(nm);
-                const auto& bs = ui.buttons();
-                for (size_t i = 0; i < bs.size(); ++i)
-                    for (size_t j = i + 1; j < bs.size(); ++j) {
-                        const auto& a = bs[i];
-                        const auto& b = bs[j];
-                        require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
-                                "translated settings buttons overlap");
-                    }
+                noOverlap();
             }
+        }
+        // the other half of every two-state label (off/no- variants, volume at zero,
+        // grass/shadows at their ends) in the three languages checked last
+        {
+            const PadConfig keep = cfg;
+            cfg.companionKeys = cfg.l3r3Keys = true;
+            cfg.musicVol = cfg.sfxVol = cfg.ambVol = 0;
+            cfg.fadeIn = false; cfg.shadows = 0; cfg.grass = 0; cfg.grassDist = 3;
+            cfg.dayLight = cfg.zoneFog = cfg.weather = cfg.glare = cfg.godRays = false;
+            cfg.pvs = false; cfg.hlod = 0; cfg.pace = 0; cfg.perfLog = false; cfg.fourthCore = true;
+            cfg.dayOwn = 24.0f;
+            cfg.dimHud = cfg.chatBubbles = false;
+            cfg.compassQuest = cfg.npcNames = false; cfg.companionClassIcons = true;
+            for (const auto& [lang, file, tag] : {std::tuple{1, "", "ru"}, std::tuple{2, "data/lang_esES.txt", "es"},
+                                                  std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
+                setLang(lang, file);
+                for (int page : {0, 1, 2, 5, 3}) {
+                    ui.subSettings_ = page;
+                    char nm[32];
+                    snprintf(nm, sizeof nm, "36_settings_%s_alt_p%d", tag, page);
+                    shot(nm);
+                    noOverlap();
+                }
+            }
+            cfg = keep;
+        }
+        // edge: dark mode with large text and both scales at their maxima
+        {
+            cfg.darkMode = true; cfg.bigText = true; cfg.uiScale = 1.2f; cfg.touchScale = 1.3f;
+            ::ui::setDarkMode(true);
+            for (const auto& [lang, file, tag] : {std::tuple{1, "", "ru"}, std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
+                setLang(lang, file);
+                for (int page : {0, 2, 5, 3, 6}) {
+                    ui.subSettings_ = page;
+                    char nm[40];
+                    snprintf(nm, sizeof nm, "37_settings_%s_dark_big_p%d", tag, page);
+                    shot(nm);
+                    noOverlap();
+                }
+            }
+            ::ui::setDarkMode(false);
+            cfg.darkMode = false; cfg.bigText = false; cfg.uiScale = 1.0f; cfg.touchScale = 1.0f;
         }
         cfg.lang = 0;
         ui.realmSel_ = -1;

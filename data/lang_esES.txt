@@ -234,16 +234,16 @@ Auto tabs	Pestañas auto
 Quest on top	Búsqueda en la cima
 FPS / ping	FPS/ping
 Log / GPU / Frame	Registro / GPU / Marco
-Log	Iniciar sesión
+Log	Registro
 no log	sin registro
 GPU early	GPU temprano
 GPU end	Extremo de la GPU
 Auto 60/30	Auto 60/30
 Steady 30	Constante 30
-Free	Gratis
+Free	Libre
 Horizon	Horizonte
 Debug page	Página de depuración
-Quit	Dejar de fumar
+Quit	Salir
 Chat	Chat
 Spells	Hechizos
 Buffs	Efectos
@@ -868,7 +868,7 @@ Output	Salida
 PICA TEV 3-tap upscale, not AMD FSR	Escalado PICA TEV de 3 toques, no AMD FSR
 Pack	Mochila
 Plain fog	Niebla simple
-Portrait: self	Retrato: uno mismo
+Portrait: self	Retrato: tú
 Portraits	Retratos
 Pouch	Bolsa
 Press the button to clear on 	Pulsa el botón a borrar en 

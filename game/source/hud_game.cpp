@@ -1593,7 +1593,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     // ---- offline: C'Thun's whispers, purple text in a slimy font in the middle of the screen (never dimmed by the HUD fade)
     if (in.centerText && in.centerText[0] && in.centerAlpha > 0) {
         l.fade = 255;
-        l.whisperText(kHudW / 2, kHudH / 2, in.centerText, hudRgba(170, 60, 230, std::clamp(in.centerAlpha, 0, 255)), kHudW - 60);
+        l.whisperText(kHudW / 2, kHudH / 2, in.centerText, hudRgba(135, 35, 200, std::clamp(in.centerAlpha, 0, 255)), kHudW - 60);
     }
 
     // ---- 5.35e: FPS and ping, small, at the bottom centre (never dimmed)

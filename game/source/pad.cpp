@@ -117,9 +117,9 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
         else if (!strcmp(key, "dbgbldg")) dbgBldg = clampI(v, 0, 4);   // 6.57e (a test, not written back)
-        else if (!strcmp(key, "weathertest") && v >= 0.0f && v < 4.0f) weatherTest = v;   // WoWVita (a test, not written back)
+        else if (!strcmp(key, "weathertest")) weatherTest = clampF(v, 0.0f, 3.99f);   // WoWVita (a test, not written back): clamps like every other value
         else if (!strcmp(key, "skymodels")) skyModels = v >= 0.5f;   // (a test, not written back)
-        else if (!strcmp(key, "skyhour") && v >= 0.0f && v < 24.0f) skyHour = v;   // 6.60 (a test, not written back)
+        else if (!strcmp(key, "skyhour")) skyHour = clampF(v, 0.0f, 23.99f);   // 6.60 (a test, not written back): clamps like every other value
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
         else if (!strcmp(key, "dayown")) dayOwn = v <= 0.0f ? 0.0f : clampF(v, 0.25f, 24.0f);   // 0 = the realm's day                  // WoWVita
         else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
@@ -180,11 +180,17 @@ float CameraFollow::update(float camYaw, float charYaw, float dt, bool manualTur
 }
 
 // ------------------------------------------------------------------ schemes
-// SELECT (both schemes, UI stage 3): held + D-pad left/right turns the touch screen's tabs; a tap without the D-pad
-// is the free camera, on release.
+// SELECT (both schemes, UI stage 3): held + D-pad left/right turns the touch screen's tabs; a tap with
+// nothing else pressed with it is the target menu, on release. Any other button pressed while SELECT is
+// held (D-pad up/down, a face button, START, a shoulder) is part of the chord: it does nothing of its
+// own (update strips it) and the release opens no menu. A button already held when SELECT goes down
+// counts too, so pressing D-pad first and then SELECT is still a chord, not a tap.
+constexpr u32 kSelectChord = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_X | KEY_A | KEY_B | KEY_Y |
+                             KEY_START | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
 void Pad::selectKeys(const PadInput& in, PadOut& o) {
-    if (in.down & KEY_SELECT) selectCombo_ = false;
+    if (in.down & KEY_SELECT) selectCombo_ = (in.held & kSelectChord) != 0;
     if (in.held & KEY_SELECT) {
+        if (in.down & kSelectChord) selectCombo_ = true;
         if (in.down & KEY_DLEFT) { o.tabDelta = -1; selectCombo_ = true; }
         if (in.down & KEY_DRIGHT) { o.tabDelta = 1; selectCombo_ = true; }
     }
@@ -209,18 +215,35 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     in.held = padPlaces(in.held);
     in.up = padPlaces(in.up);
     PadInput i = in;
+    // A mode switch (Hold/Toggle, scheme, L2/R2 source, rear sections on/off) starts from no
+    // section: a toggled-on set from the old mode must not survive into the new one and
+    // reappear when the setting is flipped back.
+    const int modeSig = (cfg.toggleModifiers ? 1 : 0) | (cfg.scheme == PadScheme::Old3DS ? 2 : 0) |
+                        (cfg.l2r2 << 2) | (cfg.companionKeys ? 16 : 0) | (cfg.l3r3Keys ? 32 : 0);
+    if (modeSig_ >= 0 && modeSig != modeSig_) {
+        toggled_ = 0; rearToggled_ = 0; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
+        xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false;
+    }
+    modeSig_ = modeSig;
     PadOut tabs;
     selectKeys(in, tabs);
-    if (in.held & KEY_SELECT) {   // the D-pad belongs to SELECT
-        i.down &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
-        i.held &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
+    if (in.held & KEY_SELECT) {   // the chord buttons belong to SELECT: none of them acts on its own
+        selectSuppress_ |= in.held & kSelectChord;
+        xArmed_ = false;   // a Triangle held into SELECT is not "next enemy" on its release
     }
+    // ...and a chord button still held after SELECT is released stays dead until it is let go,
+    // so its held state (ascend, Square's auto-run timer, a shoulder set) cannot leak out.
+    i.down &= ~selectSuppress_;
+    i.held &= ~selectSuppress_;
+    i.up &= ~selectSuppress_;
+    selectSuppress_ &= in.held;
     // WoWVita (#267): key sections (L1/R1 shoulders, L2/R2 rear top, L3/R3 rear bottom). Pressing a section key
     // activates that section, most recent press wins, no cross-section combos; hold vs toggle follows the existing
     // toggleModifiers setting. Start at zero: nothing is active until a section key is pressed. Each rear section
     // has its own settings toggle; with both off this is exactly the old behaviour.
     const bool rearOn = cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys);
-    const int rearMask = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
+    const int rearRaw = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
+    const int rearMask = (in.held & KEY_SELECT) ? 0 : rearRaw;   // SELECT + rear quadrant: no section switch
     // Grip fingers rest on the bottom quadrants and their contact flickers: a section that was touched
     // a moment ago re-touching is the same grip, not a new press, so it must not steal the active
     // section back (on device that read as "L3/R3 only, top and bottom"). A deliberate switch lets
@@ -230,12 +253,13 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     for (int s = 2; s <= 3; ++s)
         rearOffMs_[s] = (rearMask & (s == 2 ? 3 : 12)) ? 0.0f : rearOffMs_[s] + dt * 1000.0f;
     int rearDown = rearMask & ~rearPrev_;
+    if (in.held & KEY_SELECT) rearPrev_ = rearRaw;   // held through SELECT: not a fresh press on release
     if ((rearDown & 3) && offMs[2] < 250.0f && (rearMask & 12)) rearDown &= ~3;
     if ((rearDown & 12) && offMs[3] < 250.0f && (rearMask & 3)) rearDown &= ~12;
-    rearPrev_ = rearMask;
+    if (!(in.held & KEY_SELECT)) rearPrev_ = rearMask;
     // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
-    const bool shL = (in.held & (KEY_L | KEY_ZL)) != 0, shR = (in.held & (KEY_R | KEY_ZR)) != 0;
-    const bool shDown = (in.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;
+    const bool shL = (i.held & (KEY_L | KEY_ZL)) != 0, shR = (i.held & (KEY_R | KEY_ZR)) != 0;
+    const bool shDown = (i.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;   // (i, not in: a shoulder held with SELECT is SELECT's)
     if (rearOn) {
         if (shDown) sectionSeq_[1] = ++sectionClock_;
         if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
@@ -281,7 +305,7 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it.
     // Alone means no key section either: the shoulders arrive as ZL / ZR, and a toggled-on section
     // holds nothing down, so both have to be named or holding a bound Square slot also starts auto-run.
-    if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT)) && !toggled_) {
+    if ((i.held & KEY_Y) && !(i.held & (kSelectChord & ~(u32)KEY_Y)) && !(i.held & KEY_SELECT) && !toggled_ && !compSet) {   // alone means alone: any other button held with Square stops the timer
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);
         if (!sqDone_ && sqHeldMs_ > 1000) { sqDone_ = true; autoRun_ = !autoRun_; }
     } else { sqHeldMs_ = 0; sqDone_ = false; }

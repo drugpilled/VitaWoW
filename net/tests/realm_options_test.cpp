@@ -82,6 +82,14 @@ int main() {
     f = std::fopen(path, "w"); assert(f);
     std::fputs("Rate.Respawn=0\n", f); std::fclose(f);
     assert(realmLoad(path)); assert(g_realm.respawn == 0.25f);
+    // past 0..100 clamps to the nearest end, not back to the default; a switch word that
+    // is not a switch value keeps its default instead of reading as off
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Rate.XP.Kill=1000\nRate.Respawn=-5\nTime.DayLength=1000\nAuctionHouse.Refresh=-2\n"
+               "Durability=banana\nGroup.XP=off\nCompanion.Pets=yes\nDeathSickness=maybe\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_realm.xpKill == 2 && g_realm.respawn == 0.25f && g_realm.dayLength == 24 && g_realm.auctionRefresh == 0.5f);
+    assert(g_durability && !g_realm.groupXp && g_realm.companionPets && g_realm.deathSickness);
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

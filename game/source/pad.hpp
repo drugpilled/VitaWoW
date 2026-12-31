@@ -202,7 +202,7 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
@@ -221,7 +221,9 @@ private:
     uint32_t xHeldMs_ = 0;            // Old 3DS: how long X has been held (tap = next set, hold = target menu)
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set
     bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X (Triangle) went down - the next enemy on release, a 0.5 s hold clears the target
-    bool selectCombo_ = false;        // SELECT was used with the D-pad while held (no free camera on release)
+    bool selectCombo_ = false;        // SELECT was used as a chord while held (no target menu on release)
+    u32 selectSuppress_ = 0;          // chord buttons held with SELECT: dead until each is let go
+    int modeSig_ = -1;                // Hold/Toggle, scheme, L2/R2 source, rear sections: a change clears section state
     void selectKeys(const PadInput& in, PadOut& o);
     PadOut::Mode lastMode_ = PadOut::None;
 };

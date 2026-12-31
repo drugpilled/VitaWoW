@@ -69,6 +69,19 @@ Opt* at(int i) {
     return i >= 0 && i < n ? &t[i] : nullptr;
 }
 
+// A switch word: 1 / 0 (any number), on / off, true / false, yes / no (any case). Anything
+// else is not a value: parsed stays false and the caller keeps the default, instead of a
+// hand-edited "banana" reading as off.
+bool switchValue(const char* w, bool& parsed) {
+    if (!std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes")) { parsed = true; return true; }
+    if (!std::strcmp(w, "off") || !std::strcmp(w, "false") || !std::strcmp(w, "no")) { parsed = true; return false; }
+    char* end = nullptr;
+    const long x = std::strtol(w, &end, 10);
+    if (end != w && end && !*end) { parsed = true; return x != 0; }
+    parsed = false;
+    return false;
+}
+
 bool fileExists(const char* p) {
     if (FILE* f = std::fopen(p, "rb")) { std::fclose(f); return true; }
     return false;
@@ -159,7 +172,9 @@ bool realmLoad(const char* path) {
         if (key == "Companion.AutoGear") {
             char w[8] = {};
             for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
-            g_legacyCompanionAutoGear = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
+            bool parsed = false;
+            const bool val = switchValue(w, parsed);
+            if (parsed) g_legacyCompanionAutoGear = val;   // a word that is not a switch value keeps the default
             continue;
         }
         // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
@@ -182,19 +197,25 @@ bool realmLoad(const char* path) {
         }
         for (int i = 0; i < n; ++i) {
             if (key != t[i].key) continue;
-            if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case)
+            if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
                 char w[8] = {};
                 for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
-                *t[i].b = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
+                bool parsed = false;
+                const bool val = switchValue(w, parsed);
+                if (parsed) *t[i].b = val;
             }
             else {
                 char* end = nullptr;
                 const float x = std::strtof(v, &end);
                 // a value that is not a number keeps the default: atof read "banana" as 0,
                 // silently zeroing a rate (no XP, instant respawns) on a hand-edited line
-                if (end != v && std::isfinite(x) && x >= 0.0f && x <= 100.0f) {
+                if (end != v && std::isfinite(x)) {
+                    // past the range clamps to the nearest end (then the per-choice clamps
+                    // below), instead of dropping to the default: 1000 read as the page's
+                    // maximum, -5 as its minimum, not as stock
+                    const float cx = std::min(100.0f, std::max(0.0f, x));
                     const bool rate = t[i].choices == kRates || t[i].choices == kRest;
-                    *t[i].f = rate && x > 2.0f ? 2.0f : x;
+                    *t[i].f = rate && cx > 2.0f ? 2.0f : cx;
                     if (t[i].choices == kAhRefresh) *t[i].f = std::min(12.0f, std::max(0.5f, *t[i].f));
                     if (t[i].choices == kDayLength) *t[i].f = std::min(24.0f, std::max(0.25f, *t[i].f));
                     if (t[i].choices == kRespawn) *t[i].f = std::min(2.0f, std::max(0.25f, *t[i].f));   // the page's own range: 0 was instant respawns, 100 near-empty zones

@@ -142,6 +142,41 @@ int main() {
         o = press(pc, cl, KEY_SELECT, KEY_DLEFT);
         CHECK(o.tabDelta == -1 && fabsf(o.camYaw) < 1e-6f, "old 3ds: SELECT + D-left is a tab, not a look");
     }
+    {   // SELECT chords leak nothing: up/down, face buttons, D-pad-first, held-after-release
+        Pad ps;
+        press(ps, f, 0, KEY_SELECT);
+        PadOut q = press(ps, f, KEY_SELECT, KEY_DUP);
+        CHECK(q.tabDelta == 0 && q.slot < 0, "SELECT + D-up: no tab, no slot");
+        CHECK(!press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context, "SELECT + D-up: no menu on release");
+        press(ps, f, 0, KEY_SELECT);
+        q = press(ps, f, KEY_SELECT, KEY_B);   // Cross (jump place) with SELECT held
+        CHECK(!q.jump && q.slot < 0, "SELECT + Cross: no jump");
+        q = press(ps, f, KEY_B, 0, 0, 0, 0, 0, false, 0, KEY_SELECT);   // SELECT let go, Cross still held
+        CHECK(!q.jump && !q.ascend && !q.context, "Cross held past SELECT release: still dead, no menu");
+        press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_B);
+        CHECK(press(ps, f, 0, KEY_B).jump, "Cross fresh press after letting go: jumps again");
+        q = press(ps, f, KEY_DRIGHT, KEY_DRIGHT);   // D-pad first, then SELECT joins it
+        press(ps, f, KEY_DRIGHT | KEY_SELECT, KEY_SELECT);
+        CHECK(!press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context, "D-pad first + SELECT: no menu on release");
+        press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_DRIGHT);
+        press(ps, f, 0, KEY_SELECT);
+        q = press(ps, f, KEY_SELECT, KEY_START);
+        CHECK(!q.menu, "SELECT + START: no main menu");
+        CHECK(!press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context, "SELECT + START: no target menu either");
+    }
+    {   // a mode switch clears toggled sections; Square held with another button is not alone
+        Pad pm;
+        press(pm, t, 0, KEY_L);   // Toggle: set 1 on
+        CHECK(press(pm, t, 0, KEY_DUP).slot == 8, "toggle set on before the switch");
+        press(pm, f, 0, 0);       // Hold mode for a frame
+        CHECK(press(pm, t, 0, KEY_DUP).slot == 0, "mode switch: toggled set does not survive");
+        Pad pq;
+        PadOut q;
+        for (int k = 0; k < 40; ++k) q = press(pq, f, KEY_Y | KEY_DUP, 0);
+        CHECK(q.dir == 0, "Square + D-pad held: no auto-run");
+        for (int k = 0; k < 40; ++k) q = press(pq, f, KEY_Y | KEY_B, 0);
+        CHECK(q.dir == 0, "Square + Cross held: no auto-run");
+    }
     // movement: face movement out of combat
     o = press(p, f, 0, 0, 0.0f, 1.0f);
     CHECK(o.dir == MoveFlag::Forward && !o.walk && o.faceYaw && fabsf(o.yaw) < 1e-5f, "full up: run forward");

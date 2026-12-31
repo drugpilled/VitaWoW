@@ -231,7 +231,7 @@ The Vita reserves its fourth CPU core for system processes. The [CapUnlocker](ht
 kernel plugin (installed under `*KERNEL` in your taiHEN config, like other kernel plugins) unlocks it for games.
 WoWVita can use it, but **never requires it**:
 
-- Enable **Settings → Interface → Navigation / more → Fourth core**. It is **off by default** and takes effect
+- Enable **Settings → Graphics → More → Fourth core**. It is **off by default** and takes effect
   immediately; turning it off restores the original scheduling.
 - When active, background work (world streaming, loading) may also run on core 3. The main game thread and
   animation stay where they were, and nothing depends exclusively on core 3.

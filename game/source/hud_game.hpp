@@ -94,6 +94,8 @@ struct HudInput {
     const char* zoneBig = nullptr;        // stage 5.45: the zone banner (ZoneBanner): the zone / subzone name, the subzone under it
     const char* zoneSmall = nullptr;
     int zoneAlpha = 0;                    // 0..255
+    const char* centerText = nullptr;     // offline: C'Thun's whispers, purple and slimy in the middle of the screen
+    int centerAlpha = 0;                  // 0..255
     std::vector<HudCooldown> cooldowns;   // UI stage 12: running cooldowns of the actions not on the shown crossbars
     // WoWVita, the WoW-style layout: the micro menu along the bottom centre (the touch screen's tabs as buttons).
     // -1 hidden; else the lit button (0..7 in hudMicroMenuTab's order, 8 none). The cast bar moves up over it.

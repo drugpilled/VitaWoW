@@ -35,6 +35,8 @@ enum : uint8_t {
     MonsterEmote = 0x0D, Channel = 0x0E, ChannelJoin = 0x0F, ChannelLeave = 0x10, ChannelNotice = 0x12, Afk = 0x14,
     Dnd = 0x15, Ignored = 0x16, Skill = 0x17, Loot = 0x18, MonsterWhisper = 0x1A, RaidLeader = 0x57,
     RaidWarning = 0x58, Battleground = 0x5C, BattlegroundLeader = 0x5D,
+    // offline world only: text in the middle of the screen, not a chat line (C'Thun's whispers); same layout as MonsterWhisper
+    CenterText = 0xE0,
     // not from the server: lines the session writes itself (combat, XP, loot, errors)
     Local = 0xFE,
 };
@@ -704,6 +706,18 @@ public:
     // ---- chat (stage 5.6)
     std::deque<ChatLine> chat;          // newest last, at most kChatKeep
     uint32_t chatCount = 0;             // lines ever added (UI: "new lines since")
+    // offline: the line shown in the middle of the screen (Chat::CenterText), fading in, holding, fading out
+    std::string centerText;
+    uint32_t centerMs = 0;
+    static constexpr uint32_t kCenterFadeInMs = 900, kCenterHoldMs = 4000, kCenterFadeOutMs = 2200;
+    int centerAlpha(uint32_t nowMs) const {   // 0..255, 0 = nothing to draw
+        if (centerText.empty()) return 0;
+        const uint32_t age = nowMs - centerMs;
+        if (age < kCenterFadeInMs) return (int)(255 * age / kCenterFadeInMs);
+        if (age < kCenterFadeInMs + kCenterHoldMs) return 255;
+        const uint32_t out = age - kCenterFadeInMs - kCenterHoldMs;
+        return out < kCenterFadeOutMs ? (int)(255 - 255 * out / kCenterFadeOutMs) : 0;
+    }
     static constexpr size_t kChatKeep = 64;
     // Sends CMSG_MESSAGECHAT in the player's racial language. type Whisper needs 'to', Channel the channel name.
     void sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs);

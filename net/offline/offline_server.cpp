@@ -1327,7 +1327,7 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     Writer w;
     w.u8(type);
     w.u32(7);   // LANG_COMMON
-    if (type == 0x0D || type == 0x1A) {
+    if (type == 0x0D || type == 0x1A || type == 0xE0) {
         // pack2: monster emote / whisper carry the sender's name first, then the target guid -
         // no sender guid. Writing the guid first (as monster say/yell do) made every such line
         // unparseable: the client read the guid as the name length and dropped the packet, so
@@ -6769,6 +6769,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u32((uint32_t)nm.size() + 1);
                 w.raw(Bytes(nm.begin(), nm.end())); w.u8(0);
                 send(0x105, w.b);
+                break;
+            }
+            case SimEvent::CenterText: {   // offline only: the client shows it as centre-screen text (Chat::CenterText)
+                if (e.spell >= 8) break;
+                sendChat(0xE0, 0, kCthunWhispers[e.spell].text, "C'Thun");
                 break;
             }
             case SimEvent::PlaySound: {   // SMSG_PLAY_SOUND u32 / SMSG_PLAY_OBJECT_SOUND u32 + u64 source (distance)

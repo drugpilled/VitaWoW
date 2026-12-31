@@ -1,5 +1,6 @@
 #include <functional>
 #include "hud.hpp"
+#include "whisper_font.h"
 
 #include <algorithm>
 #include <cmath>
@@ -235,6 +236,62 @@ int HudList::text(int x, int y, const std::string& s, uint32_t color, bool shado
         width = pen - x - (pass == 0 ? 1 : 0);
     }
     return width;
+}
+
+int HudList::whisperWidth(const std::string& s) {
+    int w = 0;
+    for (unsigned char c : s) w += kWhisperGlyphs[(c >= 32 && c < 127 ? c : '?') - 32].advance;
+    return w;
+}
+
+std::vector<std::string> HudList::whisperWrap(const std::string& s, int maxW) {
+    std::vector<std::string> out;
+    std::string line;
+    for (size_t i = 0; i < s.size();) {
+        size_t j = s.find(' ', i);
+        if (j == std::string::npos) j = s.size();
+        const std::string word = s.substr(i, j - i);
+        const std::string cand = line.empty() ? word : line + " " + word;
+        if (!line.empty() && whisperWidth(cand) > maxW) { out.push_back(line); line = word; }
+        else line = cand;
+        i = j + 1;
+    }
+    if (!line.empty()) out.push_back(line);
+    if (out.size() == 2) {   // two rows: move the break to where the rows are most even
+        const std::string all = out[0] + " " + out[1];
+        int best = whisperWidth(all) + 1;
+        std::string a = out[0], b = out[1];
+        for (size_t i = all.find(' '); i != std::string::npos; i = all.find(' ', i + 1)) {
+            const std::string x = all.substr(0, i), y = all.substr(i + 1);
+            const int m = std::max(whisperWidth(x), whisperWidth(y));
+            if (m <= maxW && m < best) { best = m; a = x; b = y; }
+        }
+        out[0] = a; out[1] = b;
+    }
+    return out;
+}
+
+void HudList::whisperText(int cx, int cy, const std::string& s, uint32_t color, int maxW) {
+    const std::vector<std::string> lines = whisperWrap(s, maxW);
+    const int lh = WHISPER_FONT_LINE;
+    int y = cy - (int)lines.size() * lh / 2;
+    const uint32_t black = hudRgba(0, 0, 0, color >> 24);   // a solid outline, as opaque as the letters
+    static const int kOut[9][2] = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}, {0, 0}};   // the last: the letters
+    for (const std::string& ln : lines) {
+        for (int pass = 0; pass < 9; ++pass) {
+            const int dx = pass == 8 ? 0 : kOut[pass][0], dy = pass == 8 ? 0 : kOut[pass][1];
+            int pen = cx - whisperWidth(ln) / 2 + dx;
+            const int base = y + WHISPER_FONT_ASCENT + dy;
+            for (unsigned char c : ln) {
+                const WhisperGlyph& g = kWhisperGlyphs[(c >= 32 && c < 127 ? c : '?') - 32];
+                if (g.w && g.h)
+                    quad(pen + g.xoff, base + g.yoff, pen + g.xoff + g.w, base + g.yoff + g.h, g.x, g.y, g.x + g.w, g.y + g.h,
+                         pass == 8 ? color : black, ui::kTexWhisperFont, kHudAlpha);
+                pen += g.advance;
+            }
+        }
+        y += lh;
+    }
 }
 
 int HudList::textCentered(int cx, int y, const std::string& s, uint32_t color, bool shadow, ui::Font f) {

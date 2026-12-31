@@ -44,7 +44,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
 12. Objects: no chair sit action; used-object state is lost on save.
-13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
+13. Gossip: no map POIs, no object gossip options. (NPCs pause while you talk: DONE 2026-12-31, Creature::PauseOutOfCombatMovement,
+    180 s from the last hello / quest hello / list inventory / gossip select, random and waypoint movement only, not in combat, not
+    for creatures flagged NO_MOVEMENT_PAUSE; escorting NPCs are not paused (engine escorts are not generators). The battlemaster
+    hello is not ported - no battlegrounds offline.)
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
     item 18.)
@@ -183,7 +186,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
-17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options, NPC pause while talking,
+17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options,
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).

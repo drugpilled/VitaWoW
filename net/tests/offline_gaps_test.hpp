@@ -2323,6 +2323,30 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // 13a: an NPC stops while a player talks to it (Creature::PauseOutOfCombatMovement, 180 s)
+        printf("\n== NPCs pause while you talk ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_pause.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Talker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_pause.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1000);
+        Entity* p = w.player();
+        Entity* c = data.creature(620) ? w.summonCreature(620, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        h.run(300);
+        CHECK(c != nullptr, "an NPC is there");
+        if (c) {
+            const uint64_t g = c->guid;
+            w.pauseOutOfCombatMovement(*c, h.now);
+            auto it = w.brains_.find(g);
+            CHECK(it != w.brains_.end() && it->second.talkPauseUntil == h.now + 180000u, "its movement is paused for 180 s");
+            c->victim = p->guid;
+            if (it != w.brains_.end()) it->second.talkPauseUntil = 0;
+            w.pauseOutOfCombatMovement(*c, h.now);
+            CHECK(it != w.brains_.end() && it->second.talkPauseUntil == 0, "in combat it is not paused");
+            c->victim = 0;
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

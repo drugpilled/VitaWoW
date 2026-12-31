@@ -42,6 +42,10 @@ bool PadConfig::load(const char* path) {
     // them, and (int)nan is undefined.
     char line[256];
     savepaths::BoundedLineReader reader(f, 64 * 1024, 4096);
+    // A hand-edited value past its range clamps to the nearest end, instead of being
+    // dropped so the default silently takes its place (uiscale 2 read as 1.0, not 1.2).
+    auto clampF = [](float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; };
+    auto clampI = [&](float v, int lo, int hi) { return (int)clampF(v, (float)lo, (float)hi); };
     while (reader.next(line, sizeof line)) {
         char key[32];
         char* end = nullptr;
@@ -52,13 +56,13 @@ bool PadConfig::load(const char* path) {
         const float v = strtof(num, &end);
         if (end == num || !isfinite(v)) continue;
         if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
-        else if (!strcmp(key, "dead") && v >= 0.02f && v <= 0.4f) stickDead = v;
-        else if (!strcmp(key, "run") && v >= 0.1f && v <= 1.0f) runThreshold = v;
-        else if (!strcmp(key, "back") && v >= 0.1f && v <= 1.0f) backThreshold = v;
+        else if (!strcmp(key, "dead")) stickDead = clampF(v, 0.02f, 0.4f);
+        else if (!strcmp(key, "run")) runThreshold = clampF(v, 0.1f, 1.0f);
+        else if (!strcmp(key, "back")) backThreshold = clampF(v, 0.1f, 1.0f);
         else if (!strcmp(key, "face")) faceMovement = v != 0;
         else if (!strcmp(key, "camfollow")) cameraFollow = v != 0;   // WoWVita (#339): missing key (old files) stays off
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
-        else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
+        else if (!strcmp(key, "l2r2")) l2r2 = clampI(v, 0, 2);          // WoWVita
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
@@ -66,25 +70,25 @@ bool PadConfig::load(const char* path) {
         // (the old 'l2r2names' key is ignored: that option was removed, old files still load)
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
-        else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
-        else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
-        else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
+        else if (!strcmp(key, "baropacity")) barOpacity = clampI(v, 25, 100);   // WoWVita
+        else if (!strcmp(key, "layout")) layout = clampI(v, 0, 3);      // WoWVita
+        else if (!strcmp(key, "uiscale")) uiScale = clampF(v, 0.59f, 1.21f);   // WoWVita
         else if (!strcmp(key, "compass")) compass = v != 0;
         else if (!strcmp(key, "compassquest")) compassQuest = v != 0;
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
-        else if (!strcmp(key, "minizoom") && v >= 0.5f && v <= 3.0f) minimapZoom = v;   // WoWVita: missing key (old files) stays 1
+        else if (!strcmp(key, "minizoom")) minimapZoom = clampF(v, 0.5f, 3.0f);   // WoWVita: missing key (old files) stays 1
         else if (!strcmp(key, "tapportrait")) tapPortrait = v != 0;   // WoWVita
         else if (!strcmp(key, "tapclear")) tapClear = v != 0;
-        else if (!strcmp(key, "touchscale") && v >= 0.79f && v <= 1.31f) touchScale = v;
+        else if (!strcmp(key, "touchscale")) touchScale = clampF(v, 0.79f, 1.31f);
         else if (!strcmp(key, "invert")) invertY = v != 0;
-        else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
+        else if (!strcmp(key, "camspeed")) camSpeed = clampF(v, 0.3f, 6.0f);
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
         else if (!strcmp(key, "language")) lang = !(v > 0.0f) ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR (a hand-edited "nan" reads as English, never an undefined cast)
-        else if (!strcmp(key, "dist") && v >= 0 && v <= 3) drawDist = (int)v;
-        else if (!strcmp(key, "horizon") && v >= 0 && v <= 2) horizon = (int)v;
-        else if (!strcmp(key, "crowd") && v >= 0 && v <= 3) crowd = (int)v;
-        else if (!strcmp(key, "topmode") && v >= 0 && v <= 2) topMode = (int)v;
-        else if (!strcmp(key, "fsr") && v >= 0 && v <= 4) fsr = (int)v;   // 7.27: off / sharp / 320 / 240 / 200
+        else if (!strcmp(key, "dist")) drawDist = clampI(v, 0, 3);
+        else if (!strcmp(key, "horizon")) horizon = clampI(v, 0, 2);
+        else if (!strcmp(key, "crowd")) crowd = clampI(v, 0, 3);
+        else if (!strcmp(key, "topmode")) topMode = clampI(v, 0, 2);
+        else if (!strcmp(key, "fsr")) fsr = clampI(v, 0, 4);   // 7.27: off / sharp / 320 / 240 / 200
         else if (!strcmp(key, "doodads")) doodads = v != 0;
         else if (!strcmp(key, "stats")) showStats = v != 0;
         else if (!strcmp(key, "effects")) effects = !(v > 0) ? 0 : v > 2 ? 2 : v;   // "nan" in a hand-edited file must not propagate
@@ -94,39 +98,39 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "bubbles")) chatBubbles = v != 0;
         else if (!strcmp(key, "screenchat")) screenChat = v != 0;   // WoWVita: missing key (old files) stays off
         else if (!strcmp(key, "autotabs")) autoTabs = v != 0;
-        else if (!strcmp(key, "music") && v >= 0 && v <= 10) musicVol = (int)v;
-        else if (!strcmp(key, "sfx") && v >= 0 && v <= 10) sfxVol = (int)v;
-        else if (!strcmp(key, "ambience") && v >= 0 && v <= 10) ambVol = (int)v;
+        else if (!strcmp(key, "music")) musicVol = clampI(v, 0, 10);
+        else if (!strcmp(key, "sfx")) sfxVol = clampI(v, 0, 10);
+        else if (!strcmp(key, "ambience")) ambVol = clampI(v, 0, 10);
         else if (!strcmp(key, "ground")) groundCast = v >= 0.5f ? 1 : 0;
         else if (!strcmp(key, "perflog")) perfLog = v != 0;
         else if (!strcmp(key, "fourthcore")) fourthCore = v != 0;   // WoWVita: missing key (old files) stays off
         else if (!strcmp(key, "gpuearly")) gpuKick = v != 0;   // (6.7: a new key - 'gpukick' files start with it off)
         else if (!strcmp(key, "vsync")) vsync = v != 0;
-        else if (!strcmp(key, "pace") && v >= 0 && v <= 2) pace = (int)v;
+        else if (!strcmp(key, "pace")) pace = clampI(v, 0, 2);
         else if (!strcmp(key, "autodetail")) autoDetail = v != 0;
         else if (!strcmp(key, "fadein")) fadeIn = v != 0;
         else if (!strcmp(key, "staticbatch")) staticBatch = v != 0;
-        else if (!strcmp(key, "lodpx") && v >= 0.25f && v <= 16.0f) lodPixels = v;
-        else if (!strcmp(key, "doodadrange") && v >= 10.0f && v <= 120.0f) doodadRange = v;   // 6.51
-        else if (!strcmp(key, "doodadwide") && v >= 0.3f && v <= 1.5f) doodadWide = v;
-        else if (!strcmp(key, "ghostfog") && v >= 0.25f && v <= 1.0f) ghostFog = v;   // 6.80
+        else if (!strcmp(key, "lodpx")) lodPixels = clampF(v, 0.25f, 16.0f);
+        else if (!strcmp(key, "doodadrange")) doodadRange = clampF(v, 10.0f, 120.0f);   // 6.51
+        else if (!strcmp(key, "doodadwide")) doodadWide = clampF(v, 0.3f, 1.5f);
+        else if (!strcmp(key, "ghostfog")) ghostFog = clampF(v, 0.25f, 1.0f);   // 6.80
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
-        else if (!strcmp(key, "dbgbldg") && v >= 0 && v <= 4) dbgBldg = (int)v;   // 6.57e (a test, not written back)
+        else if (!strcmp(key, "dbgbldg")) dbgBldg = clampI(v, 0, 4);   // 6.57e (a test, not written back)
         else if (!strcmp(key, "weathertest") && v >= 0.0f && v < 4.0f) weatherTest = v;   // WoWVita (a test, not written back)
         else if (!strcmp(key, "skymodels")) skyModels = v >= 0.5f;   // (a test, not written back)
         else if (!strcmp(key, "skyhour") && v >= 0.0f && v < 24.0f) skyHour = v;   // 6.60 (a test, not written back)
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
-        else if (!strcmp(key, "dayown")) dayOwn = (v >= 0.25f && v <= 24.0f) ? v : 0.0f;                  // WoWVita
+        else if (!strcmp(key, "dayown")) dayOwn = v <= 0.0f ? 0.0f : clampF(v, 0.25f, 24.0f);   // 0 = the realm's day                  // WoWVita
         else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
         else if (!strcmp(key, "glare")) glare = v != 0;                             // WoWVita
         else if (!strcmp(key, "godrays")) godRays = v != 0;                         // WoWVita
-        else if (!strcmp(key, "shadows") && v >= 0 && v <= 3) shadows = (int)v;   // WoWVita
-        else if (!strcmp(key, "grass") && v >= 0 && v <= 3) grass = (int)v;       // WoWVita
-        else if (!strcmp(key, "grassdist") && v >= 0 && v <= 3) grassDist = (int)v;   // WoWVita
+        else if (!strcmp(key, "shadows")) shadows = clampI(v, 0, 3);   // WoWVita
+        else if (!strcmp(key, "grass")) grass = clampI(v, 0, 3);       // WoWVita
+        else if (!strcmp(key, "grassdist")) grassDist = clampI(v, 0, 3);   // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
-        else if (!strcmp(key, "hlod") && (v == 0 || (v >= 80 && v <= 600))) hlod = (int)v;   // 6.57
-        else if (!strcmp(key, "hlodon") && v >= 80 && v <= 600) hlodOn = (int)v;
+        else if (!strcmp(key, "hlod")) hlod = v <= 0 ? 0 : clampI(v, 80, 600);   // 6.57
+        else if (!strcmp(key, "hlodon")) hlodOn = clampI(v, 80, 600);
     }
 #if defined(W3D_COMPAT)
     scheme = PadScheme::New3DS;

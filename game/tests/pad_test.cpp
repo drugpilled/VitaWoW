@@ -273,7 +273,7 @@ int main() {
     CHECK(r.scheme == PadScheme::Old3DS && fabsf(r.runThreshold - 0.3f) < 1e-3f && !r.faceMovement && r.toggleModifiers &&
           r.invertY && r.cameraFollow, "pad.txt round trip");
 #endif
-    // 6.51: the doodad distance keys (defaults, round trip, out-of-range values ignored)
+    // 6.51: the doodad distance keys (defaults, round trip, out-of-range values clamped)
     {
         PadConfig d;
         CHECK(d.doodadRange == 45.0f && d.doodadWide == 1.0f, "doodad distance defaults");
@@ -286,9 +286,9 @@ int main() {
         if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("doodadrange 500\ndoodadwide 9\n", fp); fclose(fp); }
         PadConfig bad;
         bad.load("/tmp/w3d_pad_test2.txt");
-        CHECK(bad.doodadRange == 45.0f && bad.doodadWide == 1.0f, "out-of-range doodad distance ignored");
+        CHECK(bad.doodadRange == 120.0f && bad.doodadWide == 1.5f, "out-of-range doodad distance clamps to the end, not the default");
     }
-    {   // 6.71: the frame pacer setting (default auto), round trip, bubbles round trip, an out-of-range value ignored
+    {   // 6.71: the frame pacer setting (default auto), round trip, bubbles round trip, an out-of-range value clamped
         PadConfig d;
         CHECK(d.pace == 2 && d.chatBubbles && d.autoDetail, "pace auto, bubbles and auto detail on by default");
         w.pace = 1; w.chatBubbles = false;
@@ -299,7 +299,7 @@ int main() {
         if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("pace 7\n", fp); fclose(fp); }
         PadConfig bad;
         bad.load("/tmp/w3d_pad_test2.txt");
-        CHECK(bad.pace == 2, "out-of-range pace ignored");
+        CHECK(bad.pace == 2, "out-of-range pace clamps to the last choice");
     }
     {   // #184: enlarged windows persist in pad.txt (default off, round trip, missing key stays off)
         PadConfig d;
@@ -730,7 +730,7 @@ int main() {
         std::fclose(mf);
         PadConfig bad;
         bad.load("/tmp/w3d_minizoom_test.txt");
-        CHECK(bad.minimapZoom == 1.0f, "out-of-range minizoom ignored");
+        CHECK(bad.minimapZoom == 3.0f, "out-of-range minizoom clamps to the end");
         std::remove("/tmp/w3d_minizoom_test.txt");
     }
     {   // #175: the spellbook's "All ranks" choice persists in pad.txt; an old file without the key

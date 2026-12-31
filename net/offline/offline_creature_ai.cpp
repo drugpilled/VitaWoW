@@ -2115,7 +2115,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     ChaseState& cs = chase_[e.guid];
     const float bx = e.x, by = e.y;
     bool walked = false;
-    if (pathFn && !e.flying) {   // with a walking map, as vMaNGOS chases: the path to where the target is; sight only matters in reach
+    if (pathFn && !e.flying && !e.scriptFly) {   // with a walking map, as vMaNGOS chases (a flyer flies straight: PathFinder CanFly): the path to where the target is; sight only matters in reach
         if (cs.target != t.guid) { cs.target = t.guid; cs.nav = NavFollow(); cs.seenNextMs = 0; cs.nextMs = 0; }
         const bool inReach = std::hypot(t.x - e.x, t.y - e.y) <= reach;
         if (inReach && nowMs >= cs.seenNextMs) { cs.seenNextMs = nowMs + 250; cs.seen = lineOfSight(e, t); }
@@ -2159,6 +2159,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
         moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
     }
+    if (e.scriptFly || !canWalkE(e)) moveZToward(e, t.z);   // vertical pursuit (CanFly / water only)
     if (!creature) return;
     // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
     // whether its path reaches the victim; offline the proxy is a chase making no progress while
@@ -2184,7 +2185,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
     WalkState& w = walk_[e.guid];
     if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
-    if (pathFn && !e.flying && std::hypot(tx - e.x, ty - e.y) > stopAt && navStep(e, tx, ty, tz, w.nav, nowMs, stopAt)) return;
+    if (pathFn && !e.flying && !e.scriptFly && std::hypot(tx - e.x, ty - e.y) > stopAt && navStep(e, tx, ty, tz, w.nav, nowMs, stopAt)) return;
     const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
     if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
     if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathBudgetOk(nowMs)) {
@@ -3013,6 +3014,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (!e.used || !e.alive()) return;
         if (st && st->rooted) { e.moving = false; return; }   // parity audit N7: rooted evade waits out the root
         moveAround(e, e.homeX, e.homeY, e.homeZ, nowMs, 0.5f);
+        moveZToward(e, e.homeZ);   // (a flyer / swimmer returns to its height too)
         if (!e.moving) {
             b.evading = false;
             e.aiState = 0;
@@ -3167,7 +3169,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 const bool hostile = hostileTowards(e, *p);
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
-            if (passive || !hostileTowards(e, *p) || std::fabs(e.z - p->z) > kZAttackRange) return;
+            if (passive || !hostileTowards(e, *p) || (!canFlyE(e) && std::fabs(e.z - p->z) > kZAttackRange)) return;   // (CanFly: no height limit)
             float range = attackDistance(e, *p);
             // boss_fankriss MoveInLineOfSight: an extremely large aggro radius - a player (not a companion)
             // within 100 yd in line of sight is attacked, unless feigning death (SPELL_AURA_FEIGN_DEATH 66)
@@ -3178,7 +3180,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             if (e.entry == 15509 && !hasAuraOfType(*p, 66)) range = std::max(range, 80.0f);
             if ((e.entry == 15511 || e.entry == 15543 || e.entry == 15544) && p == player_ && !hasAuraOfType(*p, 66))
                 range = std::max(range, 60.0f);
-            if (d <= range && sees(*p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
+            if (d <= range && !inaccessibleFor(e, *p) && sees(*p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you; INHB: IsInAccessablePlaceFor)
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
@@ -3260,8 +3262,10 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         else e.moving = false;
     } else if ((!st2 || !st2->rooted) && b.combatMovement && (dist2(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t) || unseen))
         chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);   // (batch A: round walls)
-    else
+    else {
         e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)
+        if ((!st2 || !st2->rooted) && b.combatMovement) moveZToward(e, t->z);   // (a flyer / swimmer closes the height too: melee reach is 3D)
+    }
 }
 
 }  // namespace offline

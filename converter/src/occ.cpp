@@ -53,11 +53,26 @@
 #include <set>
 #include <string>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
 namespace {
+
+// The converter window's progress bar reads "@progress done total" lines; not printed to a console.
+static void guiProgress(size_t done, size_t total) {
+#ifdef _WIN32
+    static const bool piped = !_isatty(_fileno(stdout));
+#else
+    static const bool piped = !isatty(fileno(stdout));
+#endif
+    if (piped && total) { std::printf("@progress %zu %zu\n", done, total); std::fflush(stdout); }
+}
 
 static bool seek64(FILE* f, uint64_t off) {
 #ifdef _WIN32
@@ -1840,6 +1855,7 @@ int buildPvs(int argc, char** argv) {
             const size_t d = ++done;
             const size_t pct = d * 20 / std::max<size_t>(1, eyes.size());
             std::lock_guard<std::mutex> g(pm);
+            if (d * 200 / eyes.size() != (d - 1) * 200 / eyes.size()) guiProgress(d, eyes.size());
             if (pct > lastPct) {
                 lastPct = pct;
                 const double el = secs() - tEyes;
@@ -2764,6 +2780,7 @@ int buildHlod(int argc, char** argv) {
         }
         nBlocks += blocks.size();
         outTiles.push_back({tr.tx, tr.ty, std::move(d)});
+        guiProgress(ti + 1, tiles.size());
         if ((ti + 1) % 20 == 0 || ti + 1 == tiles.size()) {
             std::printf("hlod: %zu of %zu tiles (%.0f s)\n", ti + 1, tiles.size(), secs());
             std::fflush(stdout);

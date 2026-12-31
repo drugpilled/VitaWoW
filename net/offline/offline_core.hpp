@@ -740,6 +740,9 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<ScriptTarget>> scriptTargets;
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> staticFlags;   // CSTF: creature_template static_flags1 / 2
     uint32_t staticFlags2(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.second; }
+    // creature_template.inhabit_type (INHB; a creature not listed is the default 3, ground and water): Creature::CanWalk / CanSwim / CanFly
+    std::unordered_map<uint32_t, uint8_t> inhabit;
+    uint8_t inhabitType(uint32_t entry) const { auto it = inhabit.find(entry); return it == inhabit.end() ? 3 : it->second; }
     uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
@@ -925,6 +928,7 @@ struct Entity {
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     float groundQx = 1e9f, groundQy = 1e9f;   // where the ground was last asked (not every step)
+    float wetQx = 1e9f, wetQy = 1e9f, wetQdepth = 0;   // where the water depth was last asked (a ground- or water-bound creature's steps)
     float speed = 7.0f, combatReach = 1.5f, boundingRadius = 0.5f, scale = 1.0f;
 
     int32_t hp = 1, power = 0;
@@ -2798,6 +2802,9 @@ public:
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     bool brainHasSpellForTest(Entity& e, uint32_t s, uint32_t nowMs);   // (the extracted list a script gates)
     void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
+    bool inaccessibleForTest(const Entity& c, const Entity& t) const { return inaccessibleFor(c, t); }
+    void moveZTowardForTest(Entity& e, float tz) { moveZToward(e, tz); }
+    void applyGroundForTest(Entity& e) { applyGround(e); }
     void forceQuestCompleteForTest(uint32_t id) {   // (tests: every objective met - questComplete() recomputes live since parity audit Q2, so the cached flag alone no longer forces it; money/reputation objectives still read live)
         for (QuestLogEntry& e : questLog_) if (e.id == id) {
             e.complete = true; e.explored = true; e.failed = false;
@@ -3647,6 +3654,15 @@ private:
     void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
     void heldMovement(Entity& e, const UnitSpellState& st, uint32_t nowMs);   // feared / confused: vMaNGOS Fleeing / ConfusedMovementGenerator
     void applyGround(Entity& e);
+    // Creature::CanWalk / CanSwim / CanFly (creature_template.inhabit_type, INHB; a pet always swims and never flies)
+    bool canWalkE(const Entity& e) const { return !data_ || e.objType != 3 || e.bot || e.self || e.petOwner || (data_->inhabitType(e.entry) & 1); }
+    bool canSwimE(const Entity& e) const { return !data_ || e.objType != 3 || e.bot || e.self || e.petOwner || (data_->inhabitType(e.entry) & 2); }
+    bool canFlyE(const Entity& e) const { return data_ && e.objType == 3 && !e.bot && !e.self && !e.petOwner && (data_->inhabitType(e.entry) & 4); }
+    float waterDepthAt(float x, float y, float z) const;   // the water's depth over the ground there (0: dry, no map data, lava / slime)
+    float creatureWaterDepth(Entity& e, float x, float y);   // the same for a creature's own step, remembered while it stays within 0.4 yd
+    bool waterBlocksStep(Entity& e, float nx, float ny);   // a ground-bound creature would wade into deep water / a water-bound one leave the water
+    bool inaccessibleFor(const Entity& c, const Entity& target) const;   // Unit::IsInAccessablePlaceFor, negated
+    void moveZToward(Entity& e, float tz);   // vertical pursuit: a flyer / swimmer climbs or sinks at its speed
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);

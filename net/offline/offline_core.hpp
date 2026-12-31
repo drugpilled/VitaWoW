@@ -3375,6 +3375,7 @@ private:
         float fleeX = 0, fleeY = 0;
         uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
+        uint32_t talkPauseUntil = 0;   // 13a: Creature::PauseOutOfCombatMovement (a player talked to it)
         uint32_t nextLookMs = 0;   // no second look at someone behind a wall before this (vMaNGOS AIRelocationNotifyDelay)
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
@@ -3618,6 +3619,7 @@ private:
     std::unordered_map<uint32_t, GoTouched> goTouched_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
+    void pauseOutOfCombatMovement(Entity& e, uint32_t nowMs);   // 13a: NPC_MOVEMENT_PAUSE_TIME 180 s
     void chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const;   // 12b
     // save 47: used objects' respawn timers and pool draws on the open world (an instance resets, as upstream)
     std::vector<SavedGoState> savedGoState(int64_t unixNow) const;

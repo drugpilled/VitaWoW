@@ -2694,6 +2694,10 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         return;
     }
+    if (b.talkPauseUntil && !b.escortQuest) {   // 13a: a player is talking to it: random / waypoint movement waits (PauseOutOfCombatMovement)
+        if ((int32_t)(nowMs - b.talkPauseUntil) < 0) { e.moving = false; return; }
+        b.talkPauseUntil = 0;
+    }
     // N7: the current generator (command 20) runs over the default (67 / spawn)
     const int8_t runMove = b.curMove >= 0 ? b.curMove : b.defaultMove;
     if (runMove == 0 && !b.escortQuest) { e.moving = false; return; }
@@ -3264,5 +3268,21 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
 }
 
+}  // namespace offline
+}  // namespace w3n
+
+namespace w3n {
+namespace offline {
+// Creature::PauseOutOfCombatMovement (NPC_MOVEMENT_PAUSE_TIME 180 s), called from the gossip / quest / vendor / battlemaster
+// hello and a gossip select unless the creature has CREATURE_FLAG_EXTRA_NO_MOVEMENT_PAUSE (0x20); not in combat
+void World::pauseOutOfCombatMovement(Entity& e, uint32_t nowMs) {
+    if (e.objType != 3 || !e.alive() || e.victim || !data_) return;
+    auto it = brains_.find(e.guid);
+    if (it == brains_.end() || it->second.inCombat || it->second.escortQuest) return;
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    if (ai && (ai->flagsExtra & 0x20u)) return;
+    it->second.talkPauseUntil = nowMs + 180000u;
+    e.moving = false;
+}
 }  // namespace offline
 }  // namespace w3n

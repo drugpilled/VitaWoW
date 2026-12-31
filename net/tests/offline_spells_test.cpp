@@ -3977,6 +3977,25 @@ pets:
             }
             return best;
         };
+        // ---- remainders 14: pet stance / autocast in the save (version 46), current and stabled
+        {
+            auto sBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& sv = *sBox;
+            sv.rosterCount = 1; sv.active = 0; sv.roster[0].used = true;
+            sv.roster[0].petReact = 0; sv.roster[0].petAutocast = 0x5; sv.roster[0].petStateEntry = 416;
+            sv.roster[0].stabled[0].entry = 565; sv.roster[0].stabled[0].react = 2; sv.roster[0].stabled[0].autocast = 0x2;
+            sv.roster[0].stabled[1].entry = 681;   // never recorded: defensive + default autocast
+            sv.player = sv.roster[0];
+            const std::string path = "/tmp/w3d_offline_spells/pet_state.w3d";
+            removeSave(path.c_str());
+            auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox; std::string serr;
+            const bool ok = saveOffline(path.c_str(), sv, serr) && loadOffline(path.c_str(), back, serr);
+            removeSave(path.c_str());
+            CHECK(ok && back.roster[0].petReact == 0 && back.roster[0].petAutocast == 0x5 && back.roster[0].petStateEntry == 416,
+                  "pet stance/autocast survive the save (%s)", serr.c_str());
+            CHECK(ok && back.roster[0].stabled[0].react == 2 && back.roster[0].stabled[0].autocast == 0x2 &&
+                  back.roster[0].stabled[1].react == 1 && back.roster[0].stabled[1].autocast == 0xFF,
+                  "stabled pets' stance/autocast survive, unrecorded ones default");
+        }
         // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
         {
             removeSave("/tmp/w3d_offline_spells/pet1.w3d");
@@ -4017,6 +4036,7 @@ pets:
                 h.run(1000);
                 Entity* imp2 = w.petOf(*w.player());
                 CHECK(imp2 && imp2->entry == 416, "after a map change the Imp is back");
+                if (imp2) { imp2->petReact = 0; imp2->petAutocast = 0; }   // passive, Firebolt autocast off (remainders 14)
                 // the demon is kept over a logout (save 10)
                 std::string se;
                 CHECK(h.session.save(&se), "saved (%s)", se.c_str());
@@ -4026,8 +4046,23 @@ pets:
                 h2.run(1500);
                 Entity* imp3 = h2.session.world().petOf(*h2.session.world().player());
                 CHECK(imp3 && imp3->entry == 416 && h2.gs.petGuid() == imp3->guid, "logged in again: the Imp is out");
+                CHECK(imp3 && imp3->petReact == 0 && imp3->petAutocast == 0,
+                      "its stance and autocast came back with it (react %u autocast %u)",
+                      imp3 ? imp3->petReact : 9, imp3 ? imp3->petAutocast : 9);
+                const std::string impName = imp3 ? imp3->petDisplayName : std::string();
                 h2.gs.petDismiss(h2.now); h2.run(500);
                 CHECK(!h2.session.world().petOf(*h2.session.world().player()) && !h2.gs.petGuid(), "dismissed from the pet window");
+                {   // resummoned in the same session: same orders, same generated name
+                    World& w2 = h2.session.world(); Entity* p2 = w2.player();
+                    w2.changeMap(0, -8949.95f, -132.49f, 83.53f, 0, h2.now); h2.run(1000);   // back to Northshire, out of hostile ground
+                    p2 = w2.player();
+                    w2.learnSpell(688, false); p2->power = (int32_t)p2->maxPower; p2->hp = (int32_t)p2->maxHp; p2->dead = false;
+                    w2.castSpell(*p2, 688, p2->guid, nullptr, h2.now, false, 0);
+                    for (int i = 0; i < 60 && !w2.petOf(*p2); ++i) { p2->hp = (int32_t)p2->maxHp; h2.run(250); }   // (hostile ground: keep him standing)
+                    Entity* imp4 = w2.petOf(*p2);
+                    CHECK(imp4 && imp4->petReact == 0 && imp4->petAutocast == 0 && imp4->petDisplayName == impName,
+                          "dismissed and resummoned: stance/autocast/name kept (%s)", imp4 ? imp4->petDisplayName.c_str() : "-");
+                }
             }
         }
         // ---- a hunter: Tame Beast, the pet levels with the hunter, Dismiss / Call / Revive Pet, kept in the save
@@ -4079,6 +4114,7 @@ pets:
                     const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0);
                 for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
                     CHECK(rv == 0 && w.petOf(*p) && w.petOf(*p)->alive(), "Revive Pet (cast %u)", rv);
+                    if (Entity* pp = w.petOf(*p)) { pp->petReact = 2; pp->petAutocast = 0x2; }   // aggressive, second spell only
                     h.gs.petRename("Fang", h.now); h.run(300);
                     std::string se;
                     CHECK(h.session.save(&se), "saved");
@@ -4087,6 +4123,9 @@ pets:
                         h2.run(1500);
                         Entity* p2 = h2.session.world().petOf(*h2.session.world().player());
                         CHECK(p2 && p2->entry == entry && h2.session.world().playerProfile().petName == "Fang", "logged in: the pet is out, named %s", h2.session.world().playerProfile().petName.c_str());
+                        CHECK(p2 && p2->petReact == 2 && p2->petAutocast == 0x2,
+                              "the hunter pet's stance/autocast came back too (react %u autocast %u)",
+                              p2 ? p2->petReact : 9, p2 ? p2->petAutocast : 9);
                     }
                 }
             }

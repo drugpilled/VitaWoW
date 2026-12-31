@@ -542,6 +542,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     // only the entries the version-2 log section wrote)
     for (const auto& log : d.rosterQuests)
         for (size_t i = 0; i < log.size() && i < 64; ++i) payload.u8(log[i].slot);
+    // Version 46: pet stance / autocast, current pet (with the entry they belong to) and
+    // both stable slots (remainders 14; autocast 0xFF = never recorded, defaults on summon)
+    for (const auto& pr : d.roster) {
+        payload.u8(pr.petReact); payload.u8(pr.petAutocast); payload.u32(pr.petStateEntry);
+        for (const auto& st : pr.stabled) { payload.u8(st.react); payload.u8(st.autocast); }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -1375,6 +1381,23 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
     if (ver >= 45)   // parity audit Q4: sparse quest-log slots (older saves: none, log order is the slot order)
         for (auto& log : d.rosterQuests)
             for (auto& q : log) q.slot = p.u8();
+    if (ver >= 46) {   // remainders 14: pet stance / autocast (older saves: defensive + default autocast)
+        for (auto& pr : d.roster) {
+            pr.petReact = p.u8(); pr.petAutocast = p.u8(); pr.petStateEntry = p.u32();
+            if (pr.petReact > 2) pr.petReact = 1;
+            if (pr.petAutocast != 0xFF) pr.petAutocast &= 0xF;
+            for (auto& st : pr.stabled) {
+                st.react = p.u8(); st.autocast = p.u8();
+                if (st.react > 2) st.react = 1;
+                if (st.autocast != 0xFF) st.autocast &= 0xF;
+            }
+        }
+        if (d.active < 4) {
+            const CharacterProfile& pr = d.roster[d.active];
+            d.player.petReact = pr.petReact; d.player.petAutocast = pr.petAutocast; d.player.petStateEntry = pr.petStateEntry;
+            d.player.stabled = pr.stabled;
+        }
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs
         auto carry = [](CharacterProfile& b) { if (b.used) { b.equipInit = true; b.autoGear = g_legacyCompanionAutoGear; } };

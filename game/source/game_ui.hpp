@@ -234,7 +234,33 @@ public:
     void focusMove(int dx, int dy);   // to the nearest button that way
     bool focusSnap();                 // keeps the focus on a button after a redraw; false: no button at all
     int focusX() const { return focusX_; }
-    uint32_t focusGen() const { return focusGen_; }   // bumps when the page under the focus changes (a queued press must not fire on the new page)
+    uint32_t focusGen() const { return focusGen_; }   // bumps when the page identity under the focus changes (a queued press must not fire on the new page); view state (page/scroll/stepper/filter) does not bump it
+    // Acts whose arg is derived from the view state, so the same button carries a
+    // different arg after its own press (MapZoom's absolute zoom, BookNext's line
+    // count, a member cycle's next index): a queued press / the focus matches such
+    // a button by act and spot, not by arg. Direction lives in the spot (the + and
+    // - buttons are different places), so this cannot turn one intent into another.
+    static bool argFollowsView(Act act) {
+        switch (act) {
+            case Act::MapZoom: case Act::MapUnits: case Act::MapQuests: case Act::CraftChips:
+            case Act::BookNext: case Act::BookPrev: case Act::CompGearMember: case Act::LookTarget:
+                return true;
+            default: return false;
+        }
+    }
+    // Acts a held Cross may repeat: steppers, pagers and scrolls only - a fixed
+    // direction per button, no toggle, no purchase, no answer. Anything that
+    // flips state (a setting, a fold, a filter) or spends is deliberately absent.
+    static bool repeatableAct(Act act) {
+        switch (act) {
+            case Act::SplitStep: case Act::CompGiveQty: case Act::PageNext: case Act::PagePrev:
+            case Act::VendorCompPage: case Act::CompGivePage: case Act::LookPage: case Act::CompGearScroll:
+            case Act::ChatScroll: case Act::QuestScroll: case Act::ItemTipScroll: case Act::CraftChips:
+            case Act::MapZoom: case Act::BookNext: case Act::BookPrev:
+                return true;
+            default: return false;
+        }
+    }
     int focusY() const { return focusY_; }
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
@@ -414,15 +440,24 @@ private:
     bool focusStale_ = false;   // the page under the focus changed: re-land on its first button at the next draw
     int focusX_ = 0, focusY_ = 0;
     uint32_t focusGen_ = 0;
-    uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays)
-    uint64_t backSig_ = 0;      // the same, ignoring the active set/section (backButtonUp)
+    uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays/content)
+    uint64_t viewSig_ = 0;      // identity + view state as last drawn (page/scroll/stepper/filter: redraws, never re-lands or drops a queued press by itself)
+    uint64_t backSig_ = 0;      // identity + view, ignoring the active set/section (backButtonUp)
     bool focusSigInit_ = false;
+    Button focusBtn_{};         // the focused button as last drawn/moved to: a view change keeps the focus only if this identity is still under it
+    bool focusBtnValid_ = false;
     bool focusable(const Button& b) const;
-    // Identity of the page under the buttons. With selection=false it is the page
-    // itself (panel/tab/sub-page/overlay/NPC/content), not which row is picked:
-    // picking a row must not yank the focus to the top or drop a queued press,
-    // while a finger press still cancels if the selection moves under it.
-    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true, bool ignoreSet = false) const;   // ignoreSet: a shoulder/rear section joining does not stale the page (Circle+set still goes back)
+    void rememberFocus();       // focusBtn_ := the button under the focus (invalid when stale/off/none)
+    // Signature of the page under the buttons, in three strengths:
+    //  - identity (selection=false, view=false): the page itself (panel/tab/sub-page/
+    //    overlay/NPC/content rows and money). Only this bumps focusGen_ / re-lands
+    //    the focus, so a queued press survives the view changes its own predecessors
+    //    made (a split stepper, a page turn, a scroll, a filter) and is then judged
+    //    by the button identity at its aim.
+    //  - identity + view (view=true): for the redraw gate and backButtonUp.
+    //  - full (selection=true): identity + view + which row is picked. A finger
+    //    press still cancels if any of it moves under the finger.
+    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true, bool ignoreSet = false, bool view = false) const;   // ignoreSet: a shoulder/rear section joining does not stale the page (Circle+set still goes back)
     Panel drawnPanel_ = Panel::Tabs;   // the panel the buttons were last drawn for (tab-bar focus stays out of modal panels)
     bool focusFirst();   // land on the page's safe default, else its first content button; false: none focusable
     const Button* safeFocusButton() const;   // the harmless landing (No / Decline / Pass / the current Settings sub-tab), if drawn

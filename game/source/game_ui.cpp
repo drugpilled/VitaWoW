@@ -69,7 +69,7 @@ const char* kPhrasesRu[] = {"Привет!", "Спасибо!", "Нужна по
 const char* gameUiPhrase(int i) { return ui::tr(kPhrasesEn[i & 7], kPhrasesRu[i & 7]); }
 
 bool GameUi::backButtonUp(const w3n::GameSession& g) const {
-    if (focusSigInit_ && pageSignature(g, false, true) != backSig_) return false;   // stale draw: its back button is gone
+    if (focusSigInit_ && pageSignature(g, false, true, true) != backSig_) return false;   // stale draw (identity or view moved): its back button is gone
     for (const Button& b : buttons_)
         if (b.back && hit(b.cx(), b.cy()) == &b) return true;
     return false;
@@ -1632,8 +1632,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
-        case Act::SubView:
-            ++focusGen_;   // a new sub-page: a queued press from the old one must not fire here
+        case Act::SubView: {
+            const bool bagChip = tab_ == Tab::Bags && arg == 10;   // the bag filter is view, not a sub-page: its repeats queue and the focus stays
+            if (!bagChip) ++focusGen_;   // a new sub-page: a queued press from the old one must not fire here
             bindArmed_ = false;
             useOnPick_ = false; useOnSpell_ = 0;
             if (tab_ == Tab::Bags && arg == 10) cycleBagFilter(g);   // 6.95: the bag chip
@@ -1653,9 +1654,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 }
             }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
-            if (focusOn_ && tab_ != Tab::Settings) focusStale_ = true;   // Settings lands on its sub-tab above
-            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); backSig_ = pageSignature(g, false, true); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
+            if (focusOn_ && tab_ != Tab::Settings && !bagChip) focusStale_ = true;   // Settings lands on its sub-tab above
+            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); viewSig_ = pageSignature(g, false, false, true); backSig_ = pageSignature(g, false, true, true); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
             break;
+        }
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);
             break;

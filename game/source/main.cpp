@@ -2766,6 +2766,15 @@ int main() {
                                  uint64_t guid; bool back; bool found; };
             static QueuedPress queued[8] = {};
             static int queuedN = 0;
+            // Held Cross repeats only the stepper/pager/scroll allowlist
+            // (GameUi::repeatableAct): the captured aim/identity/generation must
+            // still match at every repeat, so a page that changed identity, a
+            // button that vanished at its limit, or a focus that moved stops it.
+            // View changes the repeat itself makes (the page turn, the count) do
+            // not: they no longer bump the generation.
+            static QueuedPress crossRepeat{};
+            static bool crossRepeatOn = false;
+            static uint32_t crossRepeatAt = 0;
             static int synthAtX = 0, synthAtY = 0;   // where the made-up press went down (it does not follow the focus)
             static uint32_t synthUpAt = 0, repeatAt = 0;
             static u32 repeatOrder[4] = {0, 0, 0, 0};   // D-pad directions held, in press order (the last repeats)
@@ -2773,14 +2782,14 @@ int main() {
             static bool navWasMode = false;   // navigation was on at this frame's start (a rear touch that frame forms no section on the way out)
             navWasMode = menuMode;
             if (navGen != worldGen) {   // relog: no navigation, made-up press, queue or repeat from the last character
-                navGen = worldGen; menuMode = false; navWasMode = false; synth = 0; synthLong = false; queuedN = 0;
+                navGen = worldGen; menuMode = false; navWasMode = false; synth = 0; synthLong = false; queuedN = 0; crossRepeatOn = false;
                 repeatAt = 0; synthAtX = synthAtY = 0; synthUpAt = 0;
                 for (u32& k : repeatOrder) k = 0;
             }
             if (modalInputBlocked) {   // the notice owns touch, the queue, a drag and Triangle: nothing of navigation leaks under or past it
                 if (menuMode) { menuMode = false; gameUi.setFocus(false); }
                 gameUi.cancelSynthPress();
-                synth = 0; synthLong = false; queuedN = 0; repeatAt = 0;
+                synth = 0; synthLong = false; queuedN = 0; repeatAt = 0; crossRepeatOn = false;
                 for (u32& k : repeatOrder) k = 0;
             }
             // Panel/window tracking, before navigation and the pad read this frame's
@@ -2851,7 +2860,9 @@ int main() {
                 auto identityMatches = [&](const QueuedPress& e) {
                     const GameUi::Button* b = buttonAt(e.x, e.y);
                     if (!e.found) return b == nullptr;
-                    return b && (int)b->act == e.act && b->arg == e.arg && b->infoKind == e.infoKind &&
+                    return b && (int)b->act == e.act &&
+                           (b->arg == e.arg || GameUi::argFollowsView((GameUi::Act)e.act)) &&   // arg derived from view (MapZoom, BookNext): same act+spot is the same intent
+                           b->infoKind == e.infoKind &&
                            b->dragKind == e.dragKind && b->infoId == e.infoId && b->dragId == e.dragId &&
                            b->guid == e.guid && b->back == e.back;
                 };
@@ -2877,6 +2888,7 @@ int main() {
                     if (synth == 1 || synth == 2) gameUi.cancelPress();
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
                     queuedN = 0;
+                    crossRepeatOn = false;
                 } else if ((synth != 0 || queuedN) && triangleNav && !triangleQueued) {
                     // Not eaten, and not jumping the queue either: it toggles when the
                     // presses before it have fired. Its same-frame partner is the
@@ -2915,7 +2927,7 @@ int main() {
                     queuedN = 0;
                     perf::event("input: menu buttons off (a bind is armed)");
                 }
-                if (!menuMode) for (u32& k : repeatOrder) k = 0;   // repeat never survives leaving navigation (re-entry with the D-pad still held stepped by itself)
+                if (!menuMode) { for (u32& k : repeatOrder) k = 0; crossRepeatOn = false; }   // repeat never survives leaving navigation (re-entry with the D-pad/Cross still held stepped/pressed by itself)
                 if (menuMode) {   // navigation owns the buttons: shoulders/rear form no set under it (pi.rear is zeroed below)
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
@@ -2954,7 +2966,7 @@ int main() {
                         if (startChord && startConsumed) { menuMode = false; gameUi.setFocus(false); pad.suppressHeld(heldRaw); queuedN = 0;
                                           for (u32& k : repeatOrder) k = 0;
                                           if (synth == 1 || synth == 2) { gameUi.cancelPress(); synth = 3; } }
-                        if (selectTabs || triangleQueued) for (u32& k : repeatOrder) k = 0;   // no repeat resumes after SELECT, or past a queued Triangle
+                        if (selectTabs || startChord || triangleQueued) for (u32& k : repeatOrder) k = 0;   // no repeat resumes after SELECT/START, or past a queued Triangle
                         for (u32& k : repeatOrder) if (!(held & k)) k = 0;   // released: out of the order
                         u32 step = 0;
                         bool stepRepeat = false;   // a repeat is not a press: it must not eat a Cross/Square pressed on its frame
@@ -2979,6 +2991,10 @@ int main() {
                             perf::event("input: menu buttons D-pad %s: %d,%d -> %d,%d (%d buttons)",
                                         (step & KEY_DUP) ? "up" : (step & KEY_DDOWN) ? "down" : (step & KEY_DLEFT) ? "left" : "right",
                                         fx0, fy0, gameUi.focusX(), gameUi.focusY(), (int)gameUi.buttons().size());
+                        // Held-Cross repeat dies on anything that re-aims or re-purposes
+                        // the hold: a D-pad step, Square, a SELECT/START chord, a queued
+                        // Triangle. (A fresh Cross press below may arm it again.)
+                        if (step || (down & KEY_Y) || selectTabs || startChord || triangleQueued) crossRepeatOn = false;
                         // A D-pad press this frame is navigation only: enter/Square pressed
                         // with it does not also press the button just landed on. A repeat
                         // step is no press, though: enter/Square landing on its frame
@@ -3006,9 +3022,30 @@ int main() {
                                     synthAtY = aimY;
                                     synthLong = lng;
                                     synthUpAt = now + (synthLong ? 650 : 60);   // Square: held past the 0.5 s long press
+                                    // Arm held-Cross repeat only on a direct press of an
+                                    // allowlisted stepper/pager/scroll (never a queued
+                                    // press, never Square's info hold).
+                                    crossRepeatOn = !lng && aimBtn && GameUi::repeatableAct(aimBtn->act);
+                                    if (crossRepeatOn) { crossRepeat = capturePress(aimX, aimY, false); crossRepeatAt = now + 400; }
                                 } else {
                                     queuePush(capturePress(aimX, aimY, lng));
                                 }
+                            }
+                        }
+                        if (!(held & enter)) crossRepeatOn = false;   // released: the next hold is a fresh press
+                        else if (crossRepeatOn && focusOk && !step && !selectTabs && !startChord && !triangleQueued &&
+                                 !(down & enter) && synth == 0 && !queuedN && now >= crossRepeatAt) {
+                            if (gameUi.focusX() != crossRepeat.x || gameUi.focusY() != crossRepeat.y ||
+                                crossRepeat.gen != gameUi.focusGen() || !identityMatches(crossRepeat)) {
+                                crossRepeatOn = false;   // focus moved, page identity changed, or the button hit its limit and vanished
+                            } else {
+                                perf::event("input: menu buttons repeat at %d,%d", crossRepeat.x, crossRepeat.y);
+                                synth = 1;
+                                synthLong = false;
+                                synthAtX = crossRepeat.x;
+                                synthAtY = crossRepeat.y;
+                                synthUpAt = now + 60;
+                                crossRepeatAt = now + 120;
                             }
                         }
                         // SELECT held: every chord button reaches the pad, which marks the

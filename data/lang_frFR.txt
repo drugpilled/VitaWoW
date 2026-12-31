@@ -232,7 +232,7 @@ Dim: off	Atténué : désactivé
 Bubbles: on	Bulles : activées
 Bubbles: off	Bulles : désactivées
 Auto tabs	Onglets auto
-Quest on top	Quête au sommet
+Quest on top	Quêtes en haut
 FPS / ping	FPS/ping
 Log / GPU / Frame	Journal/GPU/Frame
 Log	Journal
@@ -241,7 +241,7 @@ GPU early	GPU tôt
 GPU end	Fin du GPU
 Auto 60/30	Auto 60/30
 Steady 30	Stable 30
-Free	Gratuit
+Free	Libre
 Horizon	Horizon
 Debug page	Page de débogage
 Quit	Quitter
@@ -249,7 +249,7 @@ Chat	Chat
 Spells	Sorts
 Buffs	Effets
 Settings	Options
-Free camera	Caméra gratuite
+Free camera	Caméra libre
 Pet	Animal de compagnie
 Characters	Personnages
 Close	Fermer
@@ -744,7 +744,7 @@ Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
 < Interface	< Interface
 < Prev	< Préc.
 AVAILABLE	DISPONIBLE
-Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le coeur 3.
+Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
 All ranks: off	Tous les rangs : désactivés
 All ranks: on	Tous les rangs : activés
 Allies	Alliés
@@ -768,8 +768,8 @@ Cannot be used	Inutilisable
 Cannot be used by 	Inutilisable par 
 Cannot equip	Ne peut pas être équipé
 Cannot open the offline world: 	Impossible d'ouvrir le monde hors ligne : 
-CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois coeurs.
-CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois coeurs utilisés.
+CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois cœurs.
+CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois cœurs utilisés.
 Change Bag	Changer de sac
 Changes on the fly, no restart	Change à la volée, sans redémarrage
 City	Ville
@@ -803,9 +803,9 @@ Explore	Explorer
 FSR	FSR
 Focus	Focalisation
 Focus it	Le focaliser
-Fourth CPU core: off	Quatrième coeur CPU : désactivé
-Fourth CPU core: on	Quatrième coeur CPU : activé
-Fourth core	Quatrième coeur
+Fourth CPU core: off	Quatrième cœur CPU : désactivé
+Fourth CPU core: on	Quatrième cœur CPU : activé
+Fourth core	Quatrième cœur
 GIVE AND EQUIP	DONNER ET ÉQUIPER
 GIVE ITEMS TO 	DONNER DES OBJETS À 
 Gear	Équipement
@@ -2985,7 +2985,7 @@ Shadows	Ombres
 Density	Densité
 Density: none	Densité : aucune
 Btn	Boutons
-Folded	Repliée
+Folded	Barre pliée
 Stock vMaNGOS rules? The conf file's grid settings reset too.	Règles vMaNGOS d'origine ? Les réglages de grille du fichier conf sont aussi réinitialisés.
 Distance	Distance
 Lighting / fog	Lumière / brouillard
@@ -3046,7 +3046,7 @@ Window open	Fenêtre ouverte
 Triangle, then D-pad + Cross	Triangle, puis croix directionnelle + Croix
 Target menu or last window; + D-pad: tabs	Menu cible ou dernière fenêtre ; + croix : onglets
 Target yourself; empty: clear (each if enabled, no window)	Cible : vous ; vide : effacer (chacun si activé, sans fenêtre)
-CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le coeur 3.
+CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
 Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer
 Auto: on	Auto : activé

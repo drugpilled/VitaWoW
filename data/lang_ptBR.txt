@@ -211,7 +211,7 @@ Normal	Normal
 Far	Longe
 Max	Máx.
 Auto	Auto
-Crowds	Multidões
+Crowds	Criaturas
 World objects	Objetos do mundo
 Fade in: on	Aparecer: ligado
 Fade in: off	Aparecer: desligado
@@ -233,9 +233,9 @@ Dim: off	Escurecer: desligado
 Bubbles: on	Balões: ligados
 Bubbles: off	Balões: desligados
 Auto tabs	Abas auto
-Quest on top	Missão no topo
+Quest on top	Missões em cima
 FPS / ping	FPS / ping
-Log / GPU / Frame	Registro / GPU / Quadro
+Log / GPU / Frame	Registro / GPU / Ritmo
 Log	Registro
 no log	sem registro
 GPU early	GPU cedo
@@ -2986,7 +2986,7 @@ Shadows	Sombras
 Density	Densidade
 Density: none	Densidade: nenhuma
 Btn	Botões
-Folded	Dobrada
+Folded	Barra dobr.
 Stock vMaNGOS rules? The conf file's grid settings reset too.	Regras padrão do vMaNGOS? Os ajustes de grade do arquivo conf também são redefinidos.
 Distance	Distância
 Lighting / fog	Luz / névoa
@@ -3018,7 +3018,7 @@ No quest dir.	Sem dir.
 Names	Nomes
 No names	Sem nomes
 Icons	Ícones
-Faces	Rostos
+Faces	Retratos
 Left stick	Analógico esquerdo
 Move (light push: walk)	Mover (leve: andar)
 Right stick	Analógico direito

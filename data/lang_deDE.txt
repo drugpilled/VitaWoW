@@ -220,7 +220,7 @@ High	Hoch
 Top screen	Oberer Bildschirm
 Music	Musik
 Effects	Effekte
-Ambience	Umgebung
+Ambience	Umgebungsgeräusche
 off	aus
 muted	stumm
 Language	Sprache
@@ -241,7 +241,7 @@ GPU early	GPU früh
 GPU end	GPU-Ende
 Auto 60/30	Auto 60/30
 Steady 30	Konstant 30
-Free	Kostenlos
+Free	Frei
 Horizon	Horizont
 Debug page	Debug-Seite
 Quit	Beenden
@@ -249,7 +249,7 @@ Chat	Chat
 Spells	Zauber
 Buffs	Effekte
 Settings	Optionen
-Free camera	Kostenlose Kamera
+Free camera	Freie Kamera
 Pet	Haustier
 Characters	Charaktere
 Close	Schließen
@@ -456,13 +456,13 @@ Server	Server
 Account Name	Kontoname
 Account Password	Passwort
 Login	Anmelden
-Realm Selection	Realm-Auswahl
-Realm Name	Realm-Name
+Realm Selection	Welt-Auswahl
+Realm Name	Weltname
 Type	Typ
 Chars	Zeichen
 Population	Bevölkerung
-No realms	Keine Realms
-Change Realm	Realm wechseln
+No realms	Keine Welten
+Change Realm	Welt wechseln
 No characters	Keine Charaktere
 Create New Character	Neuen Charakter erstellen
 Enter World	Welt betreten
@@ -483,7 +483,7 @@ on	auf
 D-pad, A: the top screen	D-Pad, A: der obere Bildschirm
 The password is never saved	Das Passwort wird nie gespeichert
  chars	 Zeichen
-No characters on this realm yet	Noch keine Charaktere auf diesem Realm
+No characters on this realm yet	Noch keine Charaktere in dieser Welt
 Race	Rennen
 Class	Klasse
 Racial traits	Rasseneigenschaften
@@ -880,8 +880,8 @@ Read	Lesen
 Reading	Lesen
 Real clock	Echte Uhr
 Real gear	Echte Ausrüstung
-Realm	Realm
-Realm's day	Tag des Realms
+Realm	Welt
+Realm's day	Tag der Welt
 %g h day	%g Std./Tag
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
@@ -1221,7 +1221,7 @@ Off Hand	Schildhand
 Offline: /export (save this character for the offline mode), /dbg help (offline test commands: fly noclip speed tele skill rep mount fall home kit)	Offline: /export (diesen Charakter für den Offline-Modus speichern), /dbg help (Offline-Testbefehle: fly noclip speed tele skill rep mount fall home kit)
 One-Hand	Einhändig
 Only ammo can go there	Dort kann nur Munition hin
-Only players who have characters on this realm may create here	Nur Spieler, die Charaktere auf diesem Realm haben, können hier welche erstellen
+Only players who have characters on this realm may create here	Nur Spieler, die Charaktere in dieser Welt haben, können hier welche erstellen
 Only the dead can speak to a spirit healer	Nur die Toten können mit einem Geisterheiler sprechen
 Only the party leader can reset the dungeons.	Nur der Gruppenanführer kann die Instanzen zurücksetzen.
 Pet: 	Begleiter: 
@@ -1467,7 +1467,7 @@ You cannot carry that	Das kannst du nicht tragen
 You cannot chat right now: your chat is restricted.	Du kannst jetzt nicht chatten: Dein Chat ist eingeschränkt.
 You cannot dual-wield	Du kannst nicht mit zwei Waffen kämpfen
 You cannot equip another bag of that type	Du kannst keine weitere Tasche dieses Typs anlegen
-You cannot have characters of both factions on a PvP realm	Du kannst auf einem PvP-Realm keine Charaktere beider Fraktionen haben
+You cannot have characters of both factions on a PvP realm	Du kannst keine Charaktere beider Fraktionen in einer PvP-Welt haben
 You cannot ignore yourself	Du kannst dich nicht selbst ignorieren
 You cannot rename this pet	Du kannst diesen Begleiter nicht umbenennen
 You cannot send mail to yourself	Du kannst dir selbst keine Post senden
@@ -1612,7 +1612,7 @@ account suspended	Konto gesperrt
 already logging in	Anmeldung läuft bereits
 already online	bereits online
 auth failed	Authentifizierung fehlgeschlagen
-bad realm address	falsche Realm-Adresse
+bad realm address	falsche Welt-Adresse
 bad server address	falsche Serveradresse
 bad server proof	falscher Servernachweis
 banned	gebannt
@@ -1630,7 +1630,7 @@ login refused: 	Anmeldung abgelehnt:
 login refused: %s	Anmeldung abgelehnt: %s
 no game time	keine Spielzeit
 no random source	keine Zufallsquelle
-realm unavailable	Realm nicht verfügbar
+realm unavailable	Welt nicht verfügbar
 refused	abgelehnt
 rejected	zurückgewiesen
 release {Y}: take target	{Y} loslassen: Ziel übernehmen
@@ -1643,12 +1643,12 @@ suspended	gesperrt
 system error	Systemfehler
 the account needs a PIN/authenticator, not supported yet	das Konto braucht eine PIN/einen Authenticator, noch nicht unterstützt
 the login server does not answer (%s s)	der Anmeldeserver antwortet nicht (%s s)
-the realm does not answer (%s s)	der Realm antwortet nicht (%s s)
+the realm does not answer (%s s)	die Welt antwortet nicht (%s s)
 timed out waiting for the login server	Zeitüberschreitung beim Warten auf den Anmeldeserver
 timed out waiting for the world server	Zeitüberschreitung beim Warten auf den Weltserver
 unexpected reply to logon challenge	unerwartete Antwort auf die Anmeldeherausforderung
 unexpected reply to logon proof	unerwartete Antwort auf den Anmeldenachweis
-unexpected reply to realm list	unerwartete Antwort auf die Realm-Liste
+unexpected reply to realm list	unerwartete Antwort auf die Weltliste
 unknown account	unbekanntes Konto
 version mismatch	Versionskonflikt
 world server refused: 	Weltserver abgelehnt: 
@@ -2677,7 +2677,7 @@ Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]	Gefährt
 Companions: target the companion to dismiss first.	Gefährten: Zielt zuerst auf den zu entlassenden Gefährten.
 Companions: none. Hire one at an innkeeper or with .z add <class> <role>.	Gefährten: keine. Heuert einen bei einem Gastwirt an oder mit .z add <class> <role>.
 Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Orders take a role or class: .z stay healer, .z come not tank. In a raid they reach the raid's allies too; .z lockouts lists your raid lockouts.	Gefährten (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Befehle nehmen eine Rolle oder Klasse: .z stay healer, .z come not tank. In einem Raid erreichen sie auch die Verbündeten des Raids; .z lockouts listet eure Raid-Sperren auf.
-Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Realm).
+Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Welt).
 No raid lockouts.	Keine Raid-Sperren.
 Companions: single player has no other players to give them to.	Gefährten: Einzelspieler hat keine anderen Spieler, denen man sie geben könnte.
 Companions: done.	Gefährten: erledigt.
@@ -2789,7 +2789,7 @@ How fast rest builds up (inns, capitals, logged out); x0 = none	Wie schnell Ruhe
 Molten Core runes	Runen des Geschmolzenen Kerns
 Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomus kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
 Day length	Tageslänge
-Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Realm)
+Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie eine Welt)
 Raid lockouts	Raid-Sperren
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben tot, bis der Raid zurückgesetzt wird (7 / 5 / 3 Tage)
 Holidays	Feiertage
@@ -2985,7 +2985,7 @@ Shadows	Schatten
 Density	Dichte
 Density: none	Dichte: keine
 Btn	Knöpfe
-Folded	Gefaltet
+Folded	Faltleiste
 Stock vMaNGOS rules? The conf file's grid settings reset too.	Standard-vMaNGOS-Regeln? Die Raster-Einstellungen der conf-Datei werden auch zurückgesetzt.
 Distance	Entfernung
 Lighting / fog	Licht / Nebel
@@ -3003,7 +3003,7 @@ Dark mode	Dunkelmodus
 Shown	Angezeigt
 Hidden	Versteckt
 Small scenery	Kleine Objekte
-List text size	Listentext
+List text size	Listentextgröße
 NPC names	NPC-Namen
 No NPC names	Keine NPC-Namen
 My day length	Meine Tageslänge
@@ -3016,7 +3016,7 @@ Quest dir.	Quest-Ziel
 No quest dir.	Kein Pfeil
 Names	Namen
 No names	Keine Namen
-Icons	Icons
+Icons	Symbole
 Faces	Porträts
 Left stick	Linker Stick
 Move (light push: walk)	Bewegen (leicht: gehen)

@@ -210,7 +210,7 @@ Normal	Normal
 Far	Lejos
 Max	Máx.
 Auto	Auto
-Crowds	Multitudes
+Crowds	Criaturas
 World objects	Objetos del mundo
 Fade in: on	Aparición: activada
 Fade in: off	Aparición: desactivada
@@ -232,13 +232,13 @@ Dim: off	Atenuar: desactivado
 Bubbles: on	Burbujas: activadas
 Bubbles: off	Burbujas: desactivadas
 Auto tabs	Pestañas auto
-Quest on top	Búsqueda en la cima
+Quest on top	Misiones arriba
 FPS / ping	FPS/ping
-Log / GPU / Frame	Registro / GPU / Marco
+Log / GPU / Frame	Registro / GPU / Ritmo
 Log	Registro
 no log	sin registro
 GPU early	GPU temprano
-GPU end	Extremo de la GPU
+GPU end	GPU al final
 Auto 60/30	Auto 60/30
 Steady 30	Constante 30
 Free	Libre
@@ -2985,7 +2985,7 @@ Shadows	Sombras
 Density	Densidad
 Density: none	Densidad: ninguna
 Btn	Botones
-Folded	Plegada
+Folded	Barra pleg.
 Stock vMaNGOS rules? The conf file's grid settings reset too.	¿Reglas estándar de vMaNGOS? Los ajustes de cuadrícula del archivo conf también se restablecen.
 Distance	Distancia
 Lighting / fog	Luz / niebla
@@ -3003,7 +3003,7 @@ Dark mode	Modo oscuro
 Shown	Visibles
 Hidden	Ocultos
 Small scenery	Objetos pequeños
-List text size	Texto de listas
+List text size	Tamaño texto listas
 NPC names	Nombres PNJ
 No NPC names	Sin nombres PNJ
 My day length	Mi duración del día
@@ -3017,7 +3017,7 @@ No quest dir.	Sin dir.
 Names	Nombres
 No names	Sin nombres
 Icons	Iconos
-Faces	Caras
+Faces	Retratos
 Left stick	Stick izquierdo
 Move (light push: walk)	Moverse (suave: caminar)
 Right stick	Stick derecho

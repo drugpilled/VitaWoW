@@ -5480,6 +5480,16 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         lavaPulseMs_ += (int32_t)dt;
         if (lavaPulseMs_ >= 1000) { lavaPulseMs_ -= 2000; world_.environmentalDamage(3, 605 + world_.rng().below(6), nowMs); }
     } else lavaPulseMs_ = std::max<int32_t>(0, lavaPulseMs_ - (int32_t)dt * 10);   // regenerates 10x out of the hazard
+    {   // remainders 11 (T3): Naxxramas slime (LiquidType 21, SpellId 28801) - its own query,
+        // because upstream casts it whether or not drowning is on and even flying low through
+        // it; surface above the feet is in/under, on the surface (water-walking) is not
+        float slvl = 0.0f;
+        uint8_t slf = 0xFF;
+        const bool slime = !ghost_ && p->alive() && world_.currentMap() == 533 && world_.liquidInfo &&
+                           world_.liquidInfo(p->x, p->y, p->z + 2.0f, &slvl, &slf) && slf != 0xFF &&
+                           (slf & 0x03) == 3 && slvl > p->z;
+        world_.naxxSlimeTick(*p, slime, nowMs);
+    }
     // T3: the Feign Death bar (mirror type 2) mirrors the aura: sent when feigning starts (or the
     // aura is refreshed), stopped when it ends for any reason; running out kills (offline_spells.cpp)
     uint32_t feignSpell = 0, feignLeft = 0, feignMax = 0;

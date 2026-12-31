@@ -38,7 +38,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
 10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
-11. Naxxramas slime damage (spell 28801 not in the pack); breath threshold is a fixed 2.0 yd.
+11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
+    the slime applies it, removed on leaving.)
 12. Objects: no chair sit action; used-object state is lost on save.
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
 14. Pets: autocast and react do not persist across relog; Ritual of Doom and Infernal break-free timers missing; charmed
@@ -170,8 +171,10 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     parent field is 0).
 13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
     against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
-14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell;
-    Naxxramas slime (spell 28801 is absent from the pack, and no LiquidType spell is carried).
+14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell.
+    Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the
+    player and companions (LiquidType 21's SpellId, the only liquid entry that has one; the converted liquid data
+    keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
@@ -210,11 +213,11 @@ pack now carries QGRT, TGRT, ATRG, RSVN, PNGN, PETL (21,739 bytes), BTSN, CSTF a
 true; 30, 489, 529 are not, as accepted); quests 2969, 7622, 7632 and the Deeprun Tram quests; the Sun spells and
 templates 24065, 25039, 25681, 12038, 9435, 18951, 19502, 25228, 15112, 7785, 16236 (eye stalk), 14337 and the object
 templates 179512, 178404, 177749, 180647. Spells 2313, 22814, 22816, 26525 and 26526 were added to the pack
-2026-12-31 with tools/offline_data/add_spells.py (item 18 above). Still absent from the pack (checked):
+2026-12-31 with tools/offline_data/add_spells.py (item 18 above), and spell 28801 with the same tool (item 11 above).
+Still absent from the pack (checked):
 
 | Item | Used by |
 |---|---|
-| spell 28801 (Naxxramas slime) | environmental damage |
 | spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
 | `INHB` (creature inhabit type) | capability-aware movement (item 20) |

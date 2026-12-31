@@ -5935,6 +5935,43 @@ naxx:
         Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
         CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+        {   // remainders 11 (T3): standing in Naxxramas slime casts spell 28801 on you
+            // (LiquidType 21's SpellId): all attributes -90 %, 100 nature damage every 2 s,
+            // removed when you leave; on the surface (water-walking) it does not apply
+            float slimeLevel = p->z + 0.5f;
+            bool inSlime = true;
+            w.liquidInfo = [&](float x, float y, float, float* lv, uint8_t* fl) {
+                if (!inSlime || std::hypot(x - p->x, y - p->y) > 3.0f) return false;
+                *lv = slimeLevel; *fl = 3; return true;
+            };
+            p->hp = (int32_t)p->maxHp;
+            h.run(300);
+            CHECK(w.engineHasAuraForTest(*p, 28801), "Naxxramas slime applies spell 28801");
+            int32_t statPct = 0, tickDmg = 0;
+            uint32_t tickMs = 0;
+            if (const UnitSpellState* st = w.spellStateIf(*p))
+                for (int i = 0; i < st->auraCount; ++i)
+                    if (st->auras[i].spell == 28801)
+                        for (int k = 0; k < 3; ++k) {
+                            if (st->auras[i].type[k] == 137) statPct = st->auras[i].amount[k];
+                            if (st->auras[i].type[k] == 3) { tickDmg = st->auras[i].amount[k]; tickMs = st->auras[i].period[k]; }
+                        }
+            CHECK(statPct == -90 && tickDmg == 100 && tickMs == 2000,
+                  "slime is -90%% attributes and 100 nature every 2 s (%d%%, %d per %u ms)", statPct, tickDmg, tickMs);
+            const int32_t hpInSlime = p->hp;
+            h.run(2300);
+            CHECK(hpInSlime - p->hp >= 50 && hpInSlime - p->hp <= 100,
+                  "the slime tick lands (%d health in about 2 s)", hpInSlime - p->hp);
+            inSlime = false;
+            h.run(300);
+            CHECK(!w.engineHasAuraForTest(*p, 28801), "leaving the slime removes spell 28801");
+            inSlime = true;
+            slimeLevel = p->z;   // on the surface, not in it
+            h.run(300);
+            CHECK(!w.engineHasAuraForTest(*p, 28801), "standing on the slime surface does not apply spell 28801");
+            w.liquidInfo = nullptr;
+            p->hp = (int32_t)p->maxHp;
+        }
         auto& n = w.inst_.naxx;
         auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 533) return &sp; return nullptr; };
         auto bringBots = [&]() { int k = 0; for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { w.setPosition(*b, p->x + 2.0f + (float)(k++), p->y + 2.0f, p->z, 0); } };

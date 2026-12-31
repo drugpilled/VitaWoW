@@ -2984,6 +2984,32 @@ public:
         };
         std::vector<Sprite> sprites;
     } kindal_;
+    // Silithus, the Ahn'Qiraj gate (silithus.cpp): A Pawn on the Eternal Board (8519) - the Crystalline Tear calls Anachronos the
+    // Ancient, who closes the gate again with the dragonflights' help while the Kaldorei and the Qiraji fight - and Bang a Gong!
+    // (8743), whose first turn-in opens the gate for good (offline: the first, always - there is no realm to be first on)
+    struct AqGateScene {
+        bool active = false, wasOpen = true;
+        uint32_t stage = 0, at = 0;        // the next stage runs at `at` (0: it waits for a walk to end)
+        uint8_t wait = 0;                  // the walk the scene waits on (see offline_kalimdor.cpp)
+        uint64_t player = 0, anachronos = 0, fandral = 0, merithra = 0, caelestrasz = 0, arygos = 0, trigger = 0;
+        uint64_t barrier = 0, runes = 0, roots = 0;
+        int8_t force[3] = {-1, -1, -1};    // barrier / runes / roots state a gate object spawning now takes while the scene runs
+        std::vector<uint64_t> army;
+        uint32_t blockedUntil = 0;         // AbortScene: no new scene for 15 min
+    } aqg_;
+    struct AqGong { bool active = false; uint8_t step = 0; uint32_t at = 0; uint64_t gong = 0; } aqGong_;
+    bool aqGateOpen() const { return questDone(8743); }   // the gong was rung: the gate stays open
+    void aqGateObjectSpawned(Entity& go);
+    void aqQuestAccepted(uint32_t quest, uint64_t giver, uint32_t nowMs);
+    void aqQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);
+    void aqSceneBegin(Entity& tear, uint32_t nowMs);
+    void aqSceneAbort(uint32_t nowMs);
+    void aqSceneEnd(uint32_t nowMs);
+    void aqSceneStage(uint32_t nowMs);
+    void aqSetupGate(int phase, uint32_t nowMs);
+    void aqAnimateGate(Entity* go, int phase, uint32_t nowMs);
+    void tickAqGate(uint32_t nowMs);
+    void tickAqGong(uint32_t nowMs);
     void kindalBegin(Entity& kindal, uint32_t nowMs);
     void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
     void tickKindal(uint32_t nowMs);
@@ -3313,7 +3339,8 @@ private:
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile
-        float scriptX = 0, scriptY = 0;
+        float scriptX = 0, scriptY = 0, scriptZ = 0;
+        bool scriptHasZ = false;   // the scripted move also climbs / sinks to scriptZ (a flyer: with scriptFly)
         float idleX = 0, idleY = 0;
         float idleZ = 0; bool idleHasZ = false;   // N9 remainders 17: MOVE_TO's destination height
         float moveSpeed = 0;      // MOVE_TO travel time / movement options (0: the usual run or walk)

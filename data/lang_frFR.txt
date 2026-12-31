@@ -2972,3 +2972,60 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	La sauvegarde hors ligne principale était illisible, une ancienne copie de sauvegarde a donc été restaurée. La progression depuis cette copie peut être manquante.
 Your offline progress could not be saved (	Votre progression hors ligne n'a pas pu être enregistrée (
 ). Progress since the last successful save may be lost; check the SD card.	). La progression depuis la dernière sauvegarde réussie peut être perdue ; vérifiez la carte SD.
+Audio	Audio
+Sound effects	Effets sonores
+Start running at	Courir à partir de
+Controls overview	Aperçu des commandes
+< Controls	< Commandes
+More >	Plus >
+< Graphics	< Graphismes
+Shadows	Ombres
+Density	Densité
+Distance	Distance
+Lighting / fog	Lumière / brouillard
+Sky	Ciel
+Far buildings	Bâtiments lointains
+Hide hidden: on	Masquer les cachés : oui
+Hide hidden: off	Masquer les cachés : non
+One mesh: on	Un maillage : oui
+One mesh: off	Un maillage : non
+Performance	Performances
+Free pace	Rythme libre
+Perf log: on	Journal perf : oui
+Perf log: off	Journal perf : non
+Dark mode	Mode sombre
+Dim HUD	HUD atténué
+Quest dir.	Direction
+No quest dir.	Sans direction
+Names	Noms
+No names	Sans noms
+Icons	Icônes
+Faces	Visages
+Left stick	Stick gauche
+Move (light push: walk)	Bouger (doux : marcher)
+Right stick	Stick droit
+Action bar slots	Emplacements de la barre
+Cross	Croix
+Jump (hold: swim up)	Sauter (tenir : nager)
+Circle	Cercle
+Square	Carré
+Interact / talk / loot / attack	Interagir / parler / butin / attaquer
+Hold Square	Tenir Carré
+Auto-run on/off	Course auto oui/non
+Triangle	Triangle
+Tap: cycle enemies, hold: clear target	Toucher : ennemis, tenir : effacer la cible
+Extra action-bar sets	Barres supplémentaires
+Rear pad top	Arrière haut
+L2 / R2 keys (if enabled)	Touches L2/R2 (si activées)
+Rear pad bottom	Arrière bas
+L3 / R3 keys (if enabled)	Touches L3/R3 (si activées)
+Target menu; SELECT + D-pad: switch tab	Menu cible ; SELECT + croix : onglets
+Main menu	Menu principal
+Tap creature	Toucher une créature
+Target it; tap again to interact	Cible ; retoucher : interagir
+Tap portrait	Toucher le portrait
+Target yourself	Cible : vous
+Window open	Fenêtre ouverte
+Triangle: button navigation	Triangle : navigation par boutons
+Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
+Target menu; + D-pad: switch tab	Menu cible ; + croix : onglets

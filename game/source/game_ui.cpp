@@ -1961,6 +1961,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita (#267): L2 / R2 key section
                 case 282: in.cfg->l3r3Keys = !in.cfg->l3r3Keys; break;             // WoWVita (#267): L3 / R3 key section
                 case 283: in.cfg->darkMode = !in.cfg->darkMode; ui::setDarkMode(in.cfg->darkMode); break;   // WoWVita: dark mode, applies at once
+                case 286: case 287: case 288: case 289: in.cfg->shadows = arg - 286; break;   // shadow quality, picked directly
+                case 290: in.cfg->bigText = false; break;
+                case 291: in.cfg->bigText = true; break;
+                case 292: in.cfg->darkMode = true; ui::setDarkMode(true); break;
+                case 293: in.cfg->darkMode = false; ui::setDarkMode(false); break;
                 case 285: in.cfg->screenChat = !in.cfg->screenChat; break;         // WoWVita: on-screen chat
                 case 284: in.cfg->cameraFollow = !in.cfg->cameraFollow; break;     // WoWVita (#339): camera behind the character (284: 283 is dark mode)
                 case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)

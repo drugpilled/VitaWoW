@@ -720,6 +720,8 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     }
     mix(questKey_); mix(windowNpc_); mix(infoEntry_); mix(infoSpell_);
     mix((uint64_t)confirmAct_ + 256 * (uint64_t)(confirmArg_ + 1));
+    mix(confirmKey_);   // who/what the question is about, not just which act it runs
+    if (open_ == Panel::Confirm) mixStr(confirmText_);
     if (vw) mix((uint64_t)compFilter_ + 8 * (uint64_t)compClass_ + 64 * (uint64_t)compRole_ + 512 * (uint64_t)(compSpec_ + 1));   // companion filters: view
     mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1));
     if (selection) mix((uint64_t)(compGearSel_ + 1));
@@ -816,8 +818,13 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     // mail arrives, a roster refreshes) must not yank focus in another window.
     // Nearby/party rows carry their guid on the button itself instead.
     const Panel pn = panel(g);
-    if (pn == Panel::Vendor) for (const auto& it : g.vendor.items) { mix(it.slot); mix(it.entry); }
-    if (pn == Panel::Trainer) for (const auto& sp : g.trainer.spells) { mix(sp.spell); mix(sp.state); }
+    if (pn == Panel::Vendor || pn == Panel::Confirm)   // under a confirm too: its target rows are not gated out
+        for (const auto& it : g.vendor.items) { mix(it.slot); mix(it.entry); mix(it.price); mix(it.stock); mix(it.buyCount); }
+    if (pn == Panel::Vendor && vendorMode_ == 3) {   // companion repair quotes: the money on each Repair button
+        for (const auto& m : g.party.members) mix(m.guid);
+        for (const auto& q : g.companionRepairQuotes) { mix(q.first); mix(q.second); }
+    }
+    if (pn == Panel::Trainer || pn == Panel::Confirm) for (const auto& sp : g.trainer.spells) { mix(sp.spell); mix(sp.state); mix(sp.cost); }
     if (pn == Panel::Gossip) {
         for (const auto& o : g.gossip.options) { mix(o.index); for (char c : o.text) mix((uint64_t)(unsigned char)c); }
         for (const auto& q : g.gossip.quests) mix(q.id);
@@ -828,13 +835,17 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
             for (const auto& l : *lines) { mix(l.item); mix(l.count); }
     }
     if (pn == Panel::Loot) for (const auto& it : g.lootWindow.items) { mix(it.slot); mix(it.itemId); mix(it.count); }
-    if (pn == Panel::Mail)   // the money on a letter too: Take / Delete queued on one amount must not land on another
+    if (pn == Panel::Mail || pn == Panel::Confirm)   // the money on a letter too: Take / Delete queued on one amount must not land on another
         for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); mix(m.money); mix(m.cod); mix(m.itemCount); }
-    if (pn == Panel::Auction) {   // the prices too: a bid raised under a queued Bid / Buy must drop it, not pay the new price
+    if (pn == Panel::Auction || pn == Panel::Confirm) {   // the prices too: a bid raised under a queued Bid / Buy must drop it, not pay the new price
         for (const auto& a : g.auction.results) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
         for (const auto& a : g.auction.owned) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
     }
-    if (pn == Panel::Stable) for (const auto& pet : g.stable.pets) { mix(pet.number); mix(pet.entry); mix(pet.slot); }
+    if (pn == Panel::Stable || pn == Panel::Confirm) {
+        mix(g.stable.slots);
+        for (const auto& pet : g.stable.pets) { mix(pet.number); mix(pet.entry); mix(pet.slot); mix(pet.level); }
+    }
+    if (pn == Panel::Taxi) { mix(g.taxi.current); for (uint32_t w : g.taxi.mask) mix(w); }
     if (pn == Panel::Wardrobe) {
         for (const auto& t : g.wardrobe.targets) mix(t.guid);
         for (uint32_t e : g.wardrobe.items) mix(e);
@@ -842,13 +853,13 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     // The social lists and the quest log draw under Panel::Tabs on their own tabs,
     // not under Panel::Menu: gated there, their rows could change under a queued
     // press (arg is a row index) and the press landed on whoever took the row.
-    if (pn == Panel::Tabs && tab_ == Tab::Social) {
+    if ((pn == Panel::Tabs || pn == Panel::Confirm) && tab_ == Tab::Social) {
         for (const auto& m : g.party.members) mix(m.guid);
         for (const auto& f : g.friends) mix(f.guid);
         for (uint64_t v : g.ignored) mix(v);
         for (const auto& m : g.guild.members) mix(m.guid);
     }
-    if (pn == Panel::Tabs && tab_ == Tab::Quests)
+    if ((pn == Panel::Tabs || pn == Panel::Confirm) && tab_ == Tab::Quests)
         for (uint32_t v : logIds_) mix(v);
     if (pn == Panel::Pet) {
         for (uint32_t sp : g.pet.spells) mix(sp);

@@ -1444,13 +1444,23 @@ int main(int argc, char** argv) {
             ui.auctionBuyout_ = 2000; ui.auctionSellItem_ = 1;
             shot("21zh_auction_sell_item");
             require(stampOf(GameUi::Act::AuctionSell) != sellStamp, "Create's stamp follows the item");
+            ui.auctionSellItem_ = 0; ui.auctionHours_ = 2;
+            shot("21zh2_auction_sell_hours");
+            require(stampOf(GameUi::Act::AuctionSell) != sellStamp, "Create's stamp follows the duration");
+            ui.auctionHours_ = 1;
             s.auction.open = false; s.auction.npc = 0; s.auction.results.clear(); s.auction.owned.clear();
             ui.auctionMode_ = 0; ui.auctionSel_ = -1; ui.auctionSellItem_ = -1; ui.auctionBid_ = ui.auctionBuyout_ = 0;
             // trade: the page follows both sides' gold and who has accepted
             s.trade.phase = TradeState::Phase::Open; s.trade.with = 0xB01;
             s.trade.mine.gold = 100; s.trade.theirs.gold = 200;
-            ui.page_ = 0;
+            ui.page_ = 0; ui.tradeSel_ = 0;
             shot("21zi_trade_gold");
+            const uint64_t offerStamp = stampOf(GameUi::Act::TradeOffer);
+            require(offerStamp == ui.sellable(s)[0].guid, "Offer carries the selected item's guid");
+            ui.tradeSel_ = 1;
+            shot("21zi2_trade_offer_item");
+            require(stampOf(GameUi::Act::TradeOffer) != offerStamp, "Offer's stamp follows the selected item");
+            ui.tradeSel_ = -1;
             const uint64_t tradeSig = ui.pageSignature(s, false);
             s.trade.mine.gold = 101;
             require(ui.pageSignature(s, false) != tradeSig, "our trade gold changing is a new page");
@@ -1467,6 +1477,223 @@ int main(int argc, char** argv) {
             s.trade.mine.gold = 999;
             require(ui.pageSignature(s, false) == noTradeSig, "trade gold off the trade panel does not yank the page");
             s.trade.mine.gold = s.trade.theirs.gold = 0;
+            // vendor / trainer / taxi / stable / companion repair / loot stamps,
+            // and the vendor page following price and stock
+            {
+                if (s.objects.find(selfGuid)->fields.size() < 1200)
+                    s.objects.find(selfGuid)->fields.resize(1200, 0);
+                s.objects.find(selfGuid)->fields[UF::PLAYER_FIELD_COINAGE] = 100000;
+                VendorItem stock;
+                stock.slot = 1; stock.entry = 9101; stock.price = 100; stock.stock = 3; stock.buyCount = 1;
+                s.vendor.open = true; s.vendor.npc = 0xBE11; s.vendor.items = {stock}; s.vendor.canRepair = true;
+                ui.vendorMode_ = 0; ui.vendorSel_ = 0; ui.vendorPage_ = 0;
+                shot("21zj_vendor_buy");
+                const uint64_t buyStamp = stampOf(GameUi::Act::VendorBuy);
+                const uint64_t vendorSig = ui.pageSignature(s, false);
+                s.vendor.items[0].price = 101;
+                require(ui.pageSignature(s, false) != vendorSig, "a vendor price changing is a new page");
+                shot("21zj2_vendor_price");
+                require(stampOf(GameUi::Act::VendorBuy) != buyStamp, "Buy's stamp follows the price");
+                s.vendor.items[0].price = 100; s.vendor.items[0].stock = 2;
+                require(ui.pageSignature(s, false) != vendorSig, "vendor stock changing is a new page");
+                shot("21zj3_vendor_stock");
+                require(stampOf(GameUi::Act::VendorBuy) != buyStamp, "Buy's stamp follows the stock");
+                s.vendor.items[0].stock = 3;
+                ui.vendorMode_ = 1; ui.vendorSel_ = 0;
+                shot("21zj4_vendor_sell");
+                const uint64_t sellItemStamp = stampOf(GameUi::Act::VendorSell);
+                require(sellItemStamp != 0, "Sell carries a stamp");
+                ui.vendorSel_ = 1;
+                shot("21zj5_vendor_sell_item");
+                require(stampOf(GameUi::Act::VendorSell) != sellItemStamp, "Sell's stamp follows the item");
+                // companion repairs: member + quote, all + total
+                const std::vector<PartyMember> savedParty = s.party.members;
+                PartyMember mate; mate.guid = 0xC01; mate.name = "Mate";
+                s.party.members = {mate};
+                s.companionRepairQuotes = {{0xC01, 250}, {0, 250}};
+                ui.vendorMode_ = 3; ui.vendorPage_ = 0;
+                shot("21zj6_companion_repair");
+                const uint64_t repairStamp = stampOf(GameUi::Act::VendorCompPay);
+                require(repairStamp != 0, "companion Repair carries a stamp");
+                s.companionRepairQuotes = {{0xC01, 251}, {0, 251}};
+                shot("21zj7_companion_repair_price");
+                require(stampOf(GameUi::Act::VendorCompPay) != repairStamp, "companion Repair's stamp follows the quote");
+                s.companionRepairQuotes.clear(); s.party.members = savedParty;
+                s.vendor.open = false; s.vendor.npc = 0; s.vendor.items.clear(); s.vendor.canRepair = false;
+                ui.vendorMode_ = 0; ui.vendorSel_ = -1;
+            }
+            {
+                TrainerSpell spell; spell.spell = 12345; spell.state = 0; spell.cost = 500;
+                s.trainer.open = true; s.trainer.npc = 0x7A11; s.trainer.spells = {spell};
+                ui.trainerSel_ = 0; ui.page_ = 0;
+                shot("21zk_trainer");
+                const uint64_t trainStamp = stampOf(GameUi::Act::TrainerTrain);
+                require(trainStamp != 0, "Train carries a stamp");
+                s.trainer.spells[0].cost = 501;
+                shot("21zk2_trainer_cost");
+                require(stampOf(GameUi::Act::TrainerTrain) != trainStamp, "Train's stamp follows the cost");
+                s.trainer.open = false; s.trainer.npc = 0; s.trainer.spells.clear(); ui.trainerSel_ = -1;
+            }
+            {
+                s.taxi.open = true; s.taxi.npc = 0x7A12; s.taxi.current = 1;
+                s.taxi.mask[0] = (1u << 0) | (1u << 1);   // nodes 1 (here) and 2
+                ui.taxiSel_ = 2; ui.page_ = 0;
+                shot("21zl_taxi");
+                require(stampOf(GameUi::Act::TaxiFly) != 0, "Fly carries its destination stamp");
+                const uint64_t taxiSig = ui.pageSignature(s, false);
+                s.taxi.mask[0] |= (1u << 2);
+                require(ui.pageSignature(s, false) != taxiSig, "a newly known flight path is a new page");
+                s.taxi.open = false; s.taxi.npc = 0; s.taxi.mask[0] = 0; ui.taxiSel_ = -1;
+            }
+            {
+                StabledPet cur; cur.number = 11; cur.entry = 9102; cur.level = 40; cur.slot = 1; cur.name = "Cur";
+                StabledPet kept; kept.number = 12; kept.entry = 9102; kept.level = 39; kept.slot = 2; kept.name = "Kept";
+                s.stable.open = true; s.stable.npc = 0x57A; s.stable.slots = 1; s.stable.pets = {cur, kept};
+                ui.stableSel_ = 2;
+                shot("21zm_stable");
+                const uint64_t unstableStamp = stampOf(GameUi::Act::StableUnstable);
+                require(unstableStamp != 0 && stampOf(GameUi::Act::StableStable) != 0 &&
+                        stampOf(GameUi::Act::StableBuy) == 2, "stable buttons carry their pet / slot stamps");
+                s.stable.pets[1].number = 13;
+                shot("21zm2_stable_pet");
+                require(stampOf(GameUi::Act::StableUnstable) != unstableStamp, "Take out's stamp follows the pet");
+                s.stable.open = false; s.stable.npc = 0; s.stable.pets.clear(); ui.stableSel_ = -1;
+            }
+            {
+                // loot Equip for the single companion it would improve
+                s.items_[9105].statValue[0] = 10;
+                const std::vector<CompanionGearView> savedGear = s.companionGearCache;
+                CompanionGearView view; view.guid = 0xC01; view.name = "Mate"; view.level = 60; view.cls = 8;
+                s.companionGearCache = {view};
+                s.lootWindow.open = true; s.lootWindow.guid = 0x999; s.lootWindow.items = {{0, 9105, 1}};
+                shot("21zn_loot_equip");
+                const uint64_t equipStamp = stampOf(GameUi::Act::LootEquip);
+                require(equipStamp != 0, "loot Equip carries a stamp");
+                s.companionGearCache[0].guid = 0xC02;
+                shot("21zn2_loot_equip_who");
+                require(stampOf(GameUi::Act::LootEquip) != equipStamp, "loot Equip's stamp follows the companion");
+                s.lootWindow = LootWindow(); s.companionGearCache = savedGear;
+                s.items_[9105].statValue[0] = 0;
+            }
+            // A yes/no question is bound to its target: Yes after the selection,
+            // list or price moved under it cancels and sends nothing; Yes on the
+            // same target still acts. (Sent packets counted through the tap.)
+            {
+                int sent = 0;
+                s.tap = [&](uint32_t, int dir, uint16_t, const Bytes&) { if (dir == 1) ++sent; };
+                GameUi::Output to;
+                auto yes = [&] { ui.doAction(s, in, GameUi::Act::ConfirmYes, 0, to); };
+                // friend remove: the row's occupant changed
+                ui.setTab(GameUi::Tab::Social); ui.subSocial_ = 2;
+                FriendEntry f1; f1.guid = 0xF01; FriendEntry f2; f2.guid = 0xF02;
+                s.friends = {f1, f2};
+                ui.doAction(s, in, GameUi::Act::FriendRemove, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "friend remove asks first");
+                shot("21zo_confirm_friend");
+                const uint64_t yesStamp = stampOf(GameUi::Act::ConfirmYes);
+                require(yesStamp != 0 && yesStamp == stampOf(GameUi::Act::ConfirmNo),
+                        "Yes / No carry the question's identity");
+                const uint64_t confirmSig = ui.pageSignature(s, false);
+                s.friends = {f2, f1};
+                require(ui.pageSignature(s, false) != confirmSig,
+                        "the friend rows changing under a confirm is a new page");
+                yes();
+                require(sent == 0 && ui.panel(s) != GameUi::Panel::Confirm,
+                        "Yes on a changed friend row cancels, removes nobody");
+                ui.doAction(s, in, GameUi::Act::FriendRemove, 0, to);
+                yes();
+                require(sent == 1, "Yes on the same friend removes them");
+                s.friends.clear();
+                // auction bid: the price rose under the question
+                AuctionItem lot;
+                lot.id = 9001; lot.item = 9102; lot.count = 1;
+                lot.startBid = 1000; lot.bid = 1500; lot.minOutbid = 100; lot.buyout = 5000;
+                s.auction.open = true; s.auction.npc = 0xA11; s.auction.results = {lot};
+                ui.auctionMode_ = 0; ui.auctionSel_ = 0;
+                ui.doAction(s, in, GameUi::Act::AuctionBid, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "a bid asks first");
+                s.auction.results[0].bid = 1600;
+                yes();
+                require(sent == 1, "Yes after the bid rose pays nothing");
+                ui.doAction(s, in, GameUi::Act::AuctionBid, 0, to);
+                yes();
+                require(sent == 2, "Yes at the shown bid bids");
+                // buyout: another lot took the selection
+                ui.doAction(s, in, GameUi::Act::AuctionBuyout, 0, to);
+                s.auction.results[0].id = 9003;
+                yes();
+                require(sent == 2, "Yes on a changed lot buys nothing");
+                s.auction.open = false; s.auction.npc = 0; s.auction.results.clear(); ui.auctionSel_ = -1;
+                // mail delete: another letter took the selection
+                MailEntry letter;
+                letter.id = 77; letter.sender = 0xB01; letter.subject = "Coins"; letter.money = 500;
+                s.mail.open = true; s.mail.box = 0xB0B; s.mail.listed = true; s.mail.mails = {letter};
+                ui.mailView_ = 1; ui.mailSel_ = 0;
+                ui.doAction(s, in, GameUi::Act::MailDelete, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "deleting a letter with money asks first");
+                s.mail.mails[0].id = 78;
+                yes();
+                require(sent == 2, "Yes on a changed letter deletes nothing");
+                ui.doAction(s, in, GameUi::Act::MailDelete, 0, to);
+                yes();
+                require(sent == 3, "Yes on the same letter deletes it");
+                s.mail.open = false; s.mail.box = 0; s.mail.mails.clear(); ui.mailView_ = 0; ui.mailSel_ = -1;
+                // bank slot: a slot was bought under the question (price tier moved)
+                s.bank.open = true; s.bank.npc = 0xBA11;
+                s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 2u << 16;
+                ui.doAction(s, in, GameUi::Act::BankBuySlot, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "buying a bank slot asks first");
+                s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 3u << 16;
+                yes();
+                require(sent == 3, "Yes after the slot count moved buys nothing");
+                ui.doAction(s, in, GameUi::Act::BankBuySlot, 0, to);
+                yes();
+                require(sent == 4, "Yes at the shown slot count buys");
+                s.bank.open = false; s.bank.npc = 0;
+                s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 0;
+                // destroy / sell: the selection moved
+                ui.setTab(GameUi::Tab::Bags); ui.subBags_ = 0; ui.bagFilter_ = -1; ui.selected_ = 0;
+                ui.doAction(s, in, GameUi::Act::Destroy, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "destroy asks first");
+                ui.selected_ = 1;
+                yes();
+                require(sent == 4, "Yes after the selection moved destroys nothing");
+                ui.selected_ = 0;
+                ui.doAction(s, in, GameUi::Act::Destroy, 0, to);
+                yes();
+                require(sent == 5, "Yes on the same item destroys it");
+                int rareIdx = -1;
+                const std::vector<InvItem> sell = ui.sellable(s);
+                for (int i = 0; i < (int)sell.size(); ++i)
+                    if (s.items_[sell[(size_t)i].entry].quality >= 3) rareIdx = i;
+                require(rareIdx >= 0, "a rare item to sell");
+                s.items_[sell[(size_t)rareIdx].entry].sellPrice = 100;   // the merchant wants it
+                s.vendor.open = true; s.vendor.npc = 0xBE11; ui.vendorMode_ = 1; ui.vendorSel_ = rareIdx;
+                ui.doAction(s, in, GameUi::Act::VendorSell, 0, to);
+                require(ui.panel(s) == GameUi::Panel::Confirm, "selling a rare asks first");
+                ui.vendorSel_ = rareIdx == 0 ? 1 : 0;
+                yes();
+                require(sent == 5, "Yes after the sell selection moved sells nothing");
+                ui.vendorSel_ = rareIdx;
+                ui.doAction(s, in, GameUi::Act::VendorSell, 0, to);
+                yes();
+                require(sent == 6, "Yes on the same rare sells it");
+                s.vendor.open = false; s.vendor.npc = 0; ui.vendorSel_ = -1;
+                s.items_[sell[(size_t)rareIdx].entry].sellPrice = 0;
+                // talent wipe: arrives by itself inside an update; Square that same
+                // update must not answer it unseen, the next one may
+                s.wipeNpc = 0x7A11; s.wipeCost = 100; ui.wipeAsked_ = 0;
+                PadOut pad; pad.interact = true;
+                in.pad = &pad;
+                ui.update(s, in, true);
+                require(ui.panel(s) == GameUi::Panel::Confirm && sent == 6 && s.wipeNpc != 0,
+                        "Square on the wipe question's arrival frame answers nothing");
+                ui.update(s, in, true);
+                require(sent == 7 && s.wipeNpc == 0, "Square once the wipe question was seen accepts it");
+                in.pad = nullptr;
+                s.tap = nullptr;
+                s.objects.find(selfGuid)->fields[UF::PLAYER_FIELD_COINAGE] = 0;
+            }
             ui.setTab(GameUi::Tab::Social);
             ui.subSocial_ = 6; ui.socialSel_ = -1; ui.page_ = 0;
         }

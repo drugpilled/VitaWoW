@@ -1458,10 +1458,11 @@ static int menuAnchor(GameUi::Tab t) {
     }
 }
 // Panels a bare Circle/Square answers (decline/cancel, accept): an invite, a duel
-// (the Invite panel), a trade, the innkeeper's binder confirm. These must never be
-// answered unseen - folded away, or on the very frame they arrive.
+// (the Invite panel), a trade, the innkeeper's binder confirm, a yes/no question.
+// These must never be answered unseen - folded away, or on the very frame they arrive.
 static bool answerModalPanel(GameUi::Panel p) {
-    return p == GameUi::Panel::Invite || p == GameUi::Panel::Trade || p == GameUi::Panel::Binder;
+    return p == GameUi::Panel::Invite || p == GameUi::Panel::Trade || p == GameUi::Panel::Binder ||
+           p == GameUi::Panel::Confirm;
 }
 // The panels START's menu may open over (game_ui.cpp's menuPanel, mirrored here so
 // navigation only leaves for a START that will actually be consumed).
@@ -1472,19 +1473,29 @@ static bool menuPanelOf(GameUi::Panel p) {
 }
 // Who/what an answer-modal is about: a new inviter, challenger, trader or innkeeper
 // replacing the old one under the same panel is a new arrival, not the one on screen.
-static uint64_t answerModalSignature(const w3n::GameSession& gs, GameUi::Panel p) {
+static uint64_t answerModalSignature(const w3n::GameSession& gs, const GameUi& ui, GameUi::Panel p) {
     uint64_t h = 1469598103934665603ull ^ (uint64_t)(uint8_t)p;
     auto mix = [&](uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
     auto mixStr = [&](const std::string& s) { for (unsigned char c : s) mix(c); mix(s.size()); };
     mixStr(gs.groupInviteFrom);
     mixStr(gs.guildInviteFrom);
+    mixStr(gs.guildInviteName);   // the same inviter asking into another guild is another question
     mix(gs.duel.challenged ? 1 : 0);
     mix(gs.duel.asked ? 2 : 0);
     mix(gs.duel.opponent);
     mix(gs.duel.arbiter);
     mix((uint64_t)(uint8_t)gs.trade.phase);
     mix(gs.trade.with);
+    // The offer itself: slots or gold swapped, or an accept landing, under the same
+    // trade panel is a new arrival - Square must not seal an offer never seen.
+    for (const w3n::TradeOffer* o : {&gs.trade.mine, &gs.trade.theirs}) {
+        mix(o->gold);
+        for (const w3n::TradeSlotView& sl : o->slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
+    }
+    for (const w3n::InvItem& it : gs.trade.myItems) mix(it.guid);
+    mix((gs.trade.weAccepted ? 1 : 0) | (gs.trade.theyAccepted ? 2 : 0));
     mix(gs.binderConfirm);
+    mix(ui.confirmIdentity());   // a new yes/no target under the Confirm panel likewise
     return h;
 }
 #endif
@@ -2809,7 +2820,7 @@ int main() {
             static int trackedGen = -1;
             {
                 const GameUi::Panel curPanel = gameUi.panel(gs);
-                const uint64_t curSig = answerModalSignature(gs, curPanel);
+                const uint64_t curSig = answerModalSignature(gs, gameUi, curPanel);
                 const bool curOpen = compatLayoutMode() >= 2 && compatPanelIsOpen();
                 if (trackedGen != worldGen) {   // relog: the first panel seen is not an arrival
                     trackedGen = worldGen;
@@ -3390,7 +3401,7 @@ int main() {
                 static int autoGen = -1;
                 if (autoGen != worldGen) { autoGen = worldGen; autoOpened = false; lastPanel = GameUi::Panel::Tabs; lastModalSig = 0; lastTab = gameUi.tab(); }
                 const GameUi::Panel p = gameUi.panel(gs);
-                const uint64_t modalSig = answerModalSignature(gs, p);
+                const uint64_t modalSig = answerModalSignature(gs, gameUi, p);
                 // A newly arriving invite/duel/trade/binder opens the window from
                 // whatever panel was up (folded vendor, folded tabs, another modal
                 // it replaced), not only from Tabs: it must be seen to be answered.

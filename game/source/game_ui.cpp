@@ -135,6 +135,7 @@ void GameUi::reset() {
     skillSel_ = 0; skillFolded_ = 0; craftChipOff_ = 0; craftSkill_ = craftSel_ = 0;
     craftCastMs_ = craftLastMs_ = 0; craftLeft_ = 0; craftPick_ = craftHaveMats_ = false;
     confirmText_.clear(); confirmAct_ = Act::ClosePanel; confirmArg_ = 0; confirmed_ = false; wipeAsked_ = 0;
+    confirmKey_ = 0; confirmBound_ = false; confirmBorn_ = 0;
     qsOn_ = false; qsAcc_ = 0; auctionHours_ = 1; auctionCat_ = auctionSub_ = 0;
     petSel_ = feedSel_ = stableSel_ = -1; petFeedList_ = false; petFeedShown_.clear();
     inspect_ = 0; gamePage_ = true;
@@ -226,7 +227,8 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
     if (!g.wipeNpc) wipeAsked_ = 0;
     else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm) {
         wipeAsked_ = g.wipeNpc;   // WoWVita: the class trainer's talent reset waits for a yes (online)
-        confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0);
+        confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0,
+                confirmTargetKey(g, Act::TalentWipe, 0));
     }
     const bool combat = g.inCombat();
     if (combat != wasInCombat_) {
@@ -246,12 +248,97 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
     }
 }
 
+namespace {
+// One folded identity from the numbers that name a confirm's target: never 0, and
+// never a bare small id another act could share.
+uint64_t confirmFold(uint64_t seed, uint64_t v) {
+    uint64_t h = seed ^ 0x9e3779b97f4a7c15ull;
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h | (1ull << 63);
+}
+}  // namespace
+
+uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) const {
+    const uint64_t seed = (uint64_t)act + 256ull * (uint64_t)(arg + 2);
+    auto key2 = [&](uint64_t a, uint64_t b) { return confirmFold(confirmFold(seed, a), b); };
+    switch (act) {
+        case Act::AuctionBid: case Act::AuctionBuyout: {
+            if (auctionSel_ < 0 || auctionSel_ >= (int)g.auction.results.size()) return key2(0, 0);
+            const w3n::AuctionItem& a = g.auction.results[auctionSel_];
+            return key2(a.id, act == Act::AuctionBuyout ? a.buyout : a.nextBid());
+        }
+        case Act::AuctionCancel:
+            return arg >= 0 && arg < (int)g.auction.owned.size() ? key2(g.auction.owned[arg].id, g.auction.owned[arg].item) : key2(0, 0);
+        case Act::FriendRemove:
+            return arg >= 0 && arg < (int)g.friends.size() ? key2(g.friends[arg].guid, 0) : key2(0, 0);
+        case Act::MailDelete: {
+            if (mailSel_ < 0 || mailSel_ >= (int)g.mail.mails.size()) return key2(0, 0);
+            const w3n::MailEntry& m = g.mail.mails[mailSel_];
+            return confirmFold(key2(m.id, m.item), (uint64_t)m.money << 32 | m.itemCount);
+        }
+        case Act::BankBuySlot: return key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc);
+        case Act::Destroy: {
+            const std::vector<w3n::InvItem> items = listed(g);
+            if (selected_ < 0 || selected_ >= (int)items.size()) return key2(0, 0);
+            const w3n::InvItem& it = items[selected_];
+            return confirmFold(key2(it.guid, it.entry), it.count);
+        }
+        case Act::VendorSell: {
+            const std::vector<w3n::InvItem> items = sellable(g);
+            if (vendorSel_ < 0 || vendorSel_ >= (int)items.size()) return key2(0, 0);
+            const w3n::InvItem& it = items[vendorSel_];
+            return confirmFold(key2(it.guid, it.entry), g.sellValue(it));
+        }
+        case Act::VendorSellJunk: {
+            uint64_t h = seed;
+            for (const w3n::InvItem& it : sellable(g)) {
+                const w3n::ItemInfo* ji = g.itemInfoIfKnown(it.entry);
+                if (ji && !ji->missing && ji->quality == 0 && g.sellValue(it))
+                    h = confirmFold(confirmFold(h, it.guid), g.sellValue(it));
+            }
+            return h | (1ull << 63);
+        }
+        case Act::VendorCompPay: {
+            auto quote = [&](uint64_t guid) -> uint64_t {
+                for (const auto& q : g.companionRepairQuotes) if (q.first == guid) return q.second;
+                return 0;
+            };
+            if (arg == -1) {
+                uint64_t h = key2(0, quote(0));
+                for (const auto& m : g.party.members) h = confirmFold(h, m.guid);
+                return h;
+            }
+            return arg >= 0 && arg < (int)g.party.members.size()
+                       ? key2(g.party.members[arg].guid, quote(g.party.members[arg].guid)) : key2(0, 0);
+        }
+        case Act::TalentWipe: return key2(g.wipeNpc, g.wipeCost);
+        case Act::SkillAbandon: return key2(skillSel_, 0);
+        case Act::LogAbandon: {
+            const std::vector<w3n::QuestLogEntry> log = g.questLog();
+            return logSel_ >= 0 && logSel_ < (int)log.size() ? key2(log[logSel_].id, log[logSel_].slot) : key2(0, 0);
+        }
+        case Act::PetDismiss: return key2(g.pet.guid, g.petCanAbandon() ? 1 : 0);
+        case Act::GroupLeave: return key2(g.guild.id, (uint64_t)subSocial_);
+        default: return 0;   // no target beyond the question itself (quit, reset, ...)
+    }
+}
+
 void GameUi::confirm(const std::string& question, Act act, int arg, uint64_t key) {
-    (void)key;
     if (press_.active) press_.cancelled = true;   // the finger that asked must not answer on release
     confirmText_ = question;
     confirmAct_ = act;
     confirmArg_ = arg;
+    // Bound to its target: the caller's key (confirmTargetKey) when it has one, else
+    // the question's own fingerprint - either way another question under this panel
+    // is another identity, and a queued Yes/No for the old one drops.
+    confirmBound_ = key != 0;
+    confirmKey_ = key;
+    if (!confirmKey_) {
+        uint64_t h = confirmFold((uint64_t)act, (uint64_t)(arg + 2));
+        for (unsigned char c : question) h = confirmFold(h, c);
+        confirmKey_ = h;
+    }
+    confirmBorn_ = updateCount_;   // Square/Circle this same update answer nothing unseen
     if (open_ != Panel::Confirm) confirmReturn_ = open_;
     open_ = Panel::Confirm;
     dirty_ = true;
@@ -653,7 +740,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
         else g.answerGuildInvite(true, in.nowMs);
         return;
     }
-    if (p == Panel::Confirm) { doAction(g, in, Act::ConfirmYes, 0, out); return; }
+    if (p == Panel::Confirm) { if (confirmBorn_ != updateCount_) doAction(g, in, Act::ConfirmYes, 0, out); return; }   // not on its arrival frame: unseen
     if (p == Panel::Trade) {
         if (g.trade.phase == w3n::TradeState::Phase::Asked) g.answerTrade(true, in.nowMs);
         else if (g.trade.open()) g.acceptTrade(in.nowMs);
@@ -755,7 +842,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (card_) { card_ = false; dirty_ = true; return; }   // 6.91: the item's mini window
     const Panel p = panel(g);
     if (p == Panel::Death || p == Panel::Roll || p == Panel::Keyboard) return;   // nothing to cancel: not the target, not the attack
-    if (p == Panel::Confirm) { open_ = confirmReturn_; return; }
+    if (p == Panel::Confirm) { if (confirmBorn_ != updateCount_) open_ = confirmReturn_; return; }   // Circle likewise: no unseen No
     if (p == Panel::ItemInfo || p == Panel::SpellInfo) {   // back to what it covered, not always the tabs
         open_ = (infoReturn_ == Panel::ItemInfo || infoReturn_ == Panel::SpellInfo) ? Panel::Tabs : infoReturn_;
         return;
@@ -982,6 +1069,7 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
 }
 
 GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking) {
+    ++updateCount_;
     compResizeAvailable_ = companionResizeAvailable(in.offline);
     clicked_ = false;
     syncWatch(g, in);
@@ -1664,6 +1752,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::CancelCast: g.cancelCast(now); break;
         case Act::ConfirmYes: {
             open_ = confirmReturn_ == Panel::Confirm ? Panel::Tabs : confirmReturn_;
+            // The question was about one target: if the selection/list/price moved
+            // under it, Yes cancels instead of acting on whatever took its place.
+            if (confirmBound_ && confirmTargetKey(g, confirmAct_, confirmArg_) != confirmKey_) break;
             confirmed_ = true;
             doAction(g, in, confirmAct_, confirmArg_, out);
             confirmed_ = false;
@@ -1718,7 +1809,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (vendorSel_ < 0 || vendorSel_ >= (int)items.size()) break;
             const w3n::ItemInfo* info = g.itemInfoIfKnown(items[vendorSel_].entry);
             if (info && info->quality >= 3 && !confirmed_) {   // rare and better: ask first
-                confirm(std::string(tr("Sell ", "Продать ")) + g.itemName(items[vendorSel_].entry) + "?", Act::VendorSell, 0);
+                confirm(std::string(tr("Sell ", "Продать ")) + g.itemName(items[vendorSel_].entry) + "?", Act::VendorSell, 0, confirmTargetKey(g, Act::VendorSell, 0));
                 break;
             }
             g.sellItem(items[vendorSel_], now);
@@ -1738,7 +1829,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 char b[96];
                 snprintf(b, sizeof b, "%s %u (%u%s %u%s %u%s)?", tr("Sell grey items:", "Продать хлам:"), (unsigned)junk.size(),
                          (unsigned)(total / 10000), "g", (unsigned)(total / 100 % 100), "s", (unsigned)(total % 100), "c");
-                confirm(b, Act::VendorSellJunk, 0);
+                confirm(b, Act::VendorSellJunk, 0, confirmTargetKey(g, Act::VendorSellJunk, 0));
                 break;
             }
             for (const w3n::InvItem& it : junk) g.sellItem(it, now);
@@ -1763,7 +1854,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::VendorCompPage: vendorPage_ = std::max(0, vendorPage_ + arg); break;
         case Act::VendorCompPay:
             if (!in.offline) break;
-            if (!confirmed_) { confirm(tr("Repair equipped companion gear?", "Отремонтировать снаряжение спутников?"), Act::VendorCompPay, arg); break; }
+            if (!confirmed_) { confirm(tr("Repair equipped companion gear?", "Отремонтировать снаряжение спутников?"), Act::VendorCompPay, arg, confirmTargetKey(g, Act::VendorCompPay, arg)); break; }
             if (arg == -1) g.companionRepair(0, true, now);
             else if (arg >= 0 && arg < (int)g.party.members.size()) g.companionRepair(g.party.members[arg].guid, true, now);
             g.companionRepairQuotes.clear();
@@ -1874,7 +1965,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (!sl || sl->category != 11) break;
             if (!confirmed_) {
                 confirm(std::string(tr("Unlearn ", "Забыть навык «")) + sl->name + tr("? Its progress is lost.", "»? Прогресс будет потерян."),
-                        Act::SkillAbandon, 0);
+                        Act::SkillAbandon, 0, confirmTargetKey(g, Act::SkillAbandon, 0));
                 break;
             }
             g.unlearnSkill(skillSel_, now);
@@ -1903,7 +1994,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (logSel_ < 0 || logSel_ >= (int)log.size()) break;
             const w3n::QuestLogEntry& e = log[logSel_];
             if (!confirmed_) {
-                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + ui::trText(g.questTitle(e.id)) + tr("\"?", "»?"), Act::LogAbandon, 0);
+                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + ui::trText(g.questTitle(e.id)) + tr("\"?", "»?"), Act::LogAbandon, 0, confirmTargetKey(g, Act::LogAbandon, 0));
                 break;
             }
             g.abandonQuest(e.slot, now);
@@ -2399,7 +2490,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             else if (act == Act::Equip) g.equipItem(it, now);
             else if (act == Act::Unequip) g.unequipItem(it, now);
             else if (!confirmed_) confirm(std::string(tr("Destroy ", "Уничтожить ")) + g.itemName(it.entry) +
-                                          (it.count > 1 ? " x" + std::to_string(it.count) : std::string()) + "?", Act::Destroy, 0);
+                                          (it.count > 1 ? " x" + std::to_string(it.count) : std::string()) + "?", Act::Destroy, 0, confirmTargetKey(g, Act::Destroy, 0));
             else g.destroyItem(it, now);
             break;
         }
@@ -2525,7 +2616,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::FriendRemove:
             if (arg >= 0 && arg < (int)g.friends.size()) {
-                if (!confirmed_) { confirm(std::string(tr("Remove ", "Удалить ")) + g.playerName(g.friends[arg].guid, now) + tr(" from friends?", " из друзей?"), Act::FriendRemove, arg); break; }
+                if (!confirmed_) { confirm(std::string(tr("Remove ", "Удалить ")) + g.playerName(g.friends[arg].guid, now) + tr(" from friends?", " из друзей?"), Act::FriendRemove, arg, confirmTargetKey(g, Act::FriendRemove, arg)); break; }
                 g.removeFriend(g.friends[arg].guid, now);
                 socialSel_ = -1;
             }
@@ -2546,7 +2637,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::GroupLeave:
             if (subSocial_ == 1) {
-                if (!confirmed_) { confirm(tr("Leave your guild?", "Покинуть гильдию?"), Act::GroupLeave, 0); break; }
+                if (!confirmed_) { confirm(tr("Leave your guild?", "Покинуть гильдию?"), Act::GroupLeave, 0, confirmTargetKey(g, Act::GroupLeave, 0)); break; }
                 g.leaveGuild(now);
             } else {
                 g.leaveGroup(now);
@@ -2597,7 +2688,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::BankBuySlot:
-            if (!confirmed_) { confirm(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?"), Act::BankBuySlot, 0); break; }
+            if (!confirmed_) { confirm(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?"), Act::BankBuySlot, 0, confirmTargetKey(g, Act::BankBuySlot, 0)); break; }
             g.buyBankSlot(now);
             break;
         case Act::BankClose: g.closeBank(); break;
@@ -2642,7 +2733,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (!confirmed_) {
                 confirm(g.petCanAbandon() ? tr("Abandon the pet FOR GOOD? It cannot be called back.", "Бросить питомца НАВСЕГДА? Его не вернуть.")
                                           : tr("Dismiss the pet?", "Отпустить питомца?"),
-                        Act::PetDismiss, 0);
+                        Act::PetDismiss, 0, confirmTargetKey(g, Act::PetDismiss, 0));
                 break;
             }
             g.petDismiss(now);
@@ -2721,7 +2812,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (mailSel_ >= 0 && mailSel_ < (int)g.mail.mails.size()) {
                 const w3n::MailEntry& m = g.mail.mails[mailSel_];
                 if ((m.item || m.money) && !confirmed_) {
-                    confirm(tr("Delete the letter with what is attached?", "Удалить письмо вместе с вложением?"), Act::MailDelete, 0);
+                    confirm(tr("Delete the letter with what is attached?", "Удалить письмо вместе с вложением?"), Act::MailDelete, 0, confirmTargetKey(g, Act::MailDelete, 0));
                     break;
                 }
                 g.deleteMail(m.id, now);
@@ -2788,7 +2879,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 char b[160];
                 snprintf(b, sizeof b, "%s %s %s?", act == Act::AuctionBuyout ? tr("Buy out", "Выкупить") : tr("Bid", "Ставка"),
                          g.itemName(a.item).c_str(), w3n::moneyText(price).c_str());
-                confirm(b, act, arg);
+                confirm(b, act, arg, confirmTargetKey(g, act, arg));
                 break;
             }
             g.bidAuction(a, price, now);
@@ -2815,7 +2906,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::AuctionCancel:
             if (arg >= 0 && arg < (int)g.auction.owned.size()) {
-                if (!confirmed_) { confirm(tr("Cancel this auction? The deposit is lost.", "Снять лот? Залог не вернётся."), Act::AuctionCancel, arg); break; }
+                if (!confirmed_) { confirm(tr("Cancel this auction? The deposit is lost.", "Снять лот? Залог не вернётся."), Act::AuctionCancel, arg, confirmTargetKey(g, Act::AuctionCancel, arg)); break; }
                 g.cancelAuction(g.auction.owned[arg].id, now);
             }
             break;

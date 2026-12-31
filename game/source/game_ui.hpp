@@ -266,6 +266,9 @@ public:
         }
     }
     int focusY() const { return focusY_; }
+    // Who/what the open yes/no question is about (0: none up): a different target
+    // under the same Confirm panel is a new arrival, never the question on screen.
+    uint64_t confirmIdentity() const { return open_ == Panel::Confirm ? confirmKey_ : 0; }
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
@@ -361,6 +364,10 @@ private:
     void setTab(Tab t);
     void autoTabs(w3n::GameSession& g, const Input& in);
     void confirm(const std::string& question, Act act, int arg, uint64_t key = 0);
+    // The live target a confirm act would hit right now, folded to one key (0: the
+    // act has no target beyond its question). Asked when the question opens and
+    // again on Yes: a changed target cancels instead of acting on its successor.
+    uint64_t confirmTargetKey(const w3n::GameSession& g, Act act, int arg) const;
     uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir = 1) const;
     uint64_t aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const;
     void faceTarget(const w3n::GameSession& g, const Input& in, Output& out) const;
@@ -612,6 +619,10 @@ private:
     Act confirmAct_ = Act::ClosePanel;
     uint64_t wipeAsked_ = 0;   // WoWVita: the trainer whose talent reset we already asked about
     int confirmArg_ = 0;
+    uint64_t confirmKey_ = 0;      // the target the question was asked about (or its text's fingerprint)
+    bool confirmBound_ = false;    // confirmKey_ names a live target Yes must re-check, not just the text
+    uint32_t updateCount_ = 0;     // update() calls so far: a question's arrival frame is its own
+    uint32_t confirmBorn_ = 0;     // the updateCount_ the open question arrived in (Square/Circle that frame answer nothing)
     Panel confirmReturn_ = Panel::Tabs;
     bool confirmed_ = false;           // doAction runs the confirmed action (no second question)
     // touch: the button under the finger, long press, drag

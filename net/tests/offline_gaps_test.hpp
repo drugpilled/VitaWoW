@@ -2323,6 +2323,31 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // 12b: a chair seats the player at its nearest slot (GameObject::Use, GAMEOBJECT_TYPE_CHAIR)
+        printf("\n== Chairs ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_chair.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sitter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_chair.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1000);
+        WorldData& md = const_cast<WorldData&>(data);
+        GoTemplate t; t.entry = 990701; t.type = 7; t.displayId = 1; t.name = "bench"; t.size = 1.0f; t.data[0] = 2; t.data[1] = 1;
+        md.goIndex[t.entry] = (uint32_t)md.goTemplates.size(); md.goTemplates.push_back(t);
+        Entity* p = w.player();
+        Entity* bench = w.summonObject(990701, p->x + 1.0f, p->y, p->z, 0, 600000, h.now);
+        CHECK(bench && bench->goType == 7, "a two-seat bench is placed");
+        if (bench) {
+            p->y = bench->y + 0.4f;   // nearer the slot at +0.5
+            CHECK(w.useGameObject(*bench, h.now) == World::GoNothing, "using it is accepted");
+            CHECK(p->standState == 5, "the player sits on a chair of medium height (state %u)", (unsigned)p->standState);
+            CHECK(std::fabs(p->y - (bench->y + 0.5f)) < 0.02f && std::fabs(p->x - bench->x) < 0.02f, "on the nearest slot (%.2f, %.2f of %.2f, %.2f)", p->y, p->x, bench->y + 0.5f, bench->x);
+            w.setStandState(*p, 0);
+            p->x = bench->x + 10.0f;
+            w.useGameObject(*bench, h.now);
+            CHECK(p->standState == 0, "out of reach it does nothing");
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

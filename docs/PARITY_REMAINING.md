@@ -43,7 +43,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
-12. Objects: no chair sit action; used-object state is lost on save.
+12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
+    the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd) used-object state is lost on save.
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
@@ -181,7 +182,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
-16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
+16. Objects (T5): touched state is session-only (not in the save); display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
 17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options, NPC pause while talking,
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,

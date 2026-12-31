@@ -3602,6 +3602,7 @@ private:
     std::unordered_map<uint32_t, GoTouched> goTouched_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
+    void chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const;   // 12b
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);
     void topUpGoQuestLoot(Entity& go);

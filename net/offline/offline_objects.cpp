@@ -280,6 +280,21 @@ uint32_t World::goDynFlags(const Entity& go) const {
     return 0;
 }
 
+// GameObject::GetClosestChairSlotPosition: the slots lie on a line across the chair, size apart; the closest to the user
+void World::chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const {
+    ox = go.x; oy = go.y;
+    const uint32_t slots = t.data[0];
+    if (!slots) return;
+    float lowest = 90.0f;   // DEFAULT_VISIBILITY_DISTANCE
+    const float orth = go.o + 1.5707964f;
+    for (uint32_t i = 0; i < slots; ++i) {
+        const float rel = t.size * (float)i - t.size * (float)(slots - 1) / 2.0f;
+        const float x = go.x + rel * std::cos(orth), y = go.y + rel * std::sin(orth);
+        const float dist = d2(ux, uy, x, y);
+        if (dist <= lowest) { lowest = dist; ox = x; oy = y; }
+    }
+}
+
 World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (!player_ || !go.used || go.objType != 5) return GoGone;
     if (!player_->alive()) return GoNothing;   // T5: the dead use nothing (HandleGameObjectUseOpcode)
@@ -304,6 +319,15 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
                               (go.goType == 9 && t->data[3]) || (go.goType == kGoGoober && t->data[17]) ||
                               (go.goType == 22 && t->data[3]);
     if (!allowMounted && entityMounted(*player_)) dismount(*player_, nowMs);
+    if (go.goType == 7) {   // GAMEOBJECT_TYPE_CHAIR (12b): the player goes to the nearest slot and sits (GameObject::Use)
+        float sx, sy;
+        chairSlot(go, *t, player_->x, player_->y, sx, sy);
+        if (std::hypot(d2(sx, sy, player_->x, player_->y), go.z - player_->z) > 3.0f) return GoNothing;   // MAX_SITCHAIRUSE_DISTANCE
+        setPosition(*player_, sx, sy, go.z, go.o);
+        emit(SimEvent::Message, player_->guid, 0, 0, 0, 0, 0xFD);   // the client is put there (MSG_MOVE_TELEPORT_ACK)
+        setStandState(*player_, (uint8_t)(4 + std::min<uint32_t>(t->data[1], 2)));   // UNIT_STAND_STATE_SIT_LOW_CHAIR + chair.height
+        return GoNothing;
+    }
     auto questGate = [&](uint32_t questId) {
         return !questId || questId == 0xFFFFFFFFu ||
                (questInLog(questId) && !questComplete(questId) && !questFailed(questId));

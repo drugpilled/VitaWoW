@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "INHB")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -63,7 +63,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # gossip menus, conditions
           "event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
-          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
+          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions", "points_of_interest",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras", "spell_threat", "item_required_target", "pet_name_generation",
           # batch G: the C++ scripts' area triggers
@@ -1426,6 +1426,12 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for r in tables.get("gossip_menu_option", []):
         opts_by.setdefault(I(g(r, "menu_id")), []).append(r)
     want = set(menu_of.values())
+    # 13b: a gameobject's gossip menu (questgiver data3, goober data19; only its plain gossip options show)
+    for r in tables.get("gameobject_template", []):
+        typ = I(g(r, "type"))
+        m = I(g(r, "data3")) if typ == 2 else I(g(r, "data19")) if typ == 10 else 0
+        if m and (m in menus_by or m in opts_by):
+            want.add(m)
     want.add(202)   # Kalimdor dungeons: the Disciple of Naralex's menu once the Fanglords are dead (SetDefaultGossipMenuId)
     for (kind, sid, r) in rows:
         if I(g(r, "command")) == 84 and I(g(r, "datalong")):
@@ -1468,6 +1474,20 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             if b:
                 texts.add(b)
     sec["GOSP"] = gb.b
+    # ---- GPOI (13c): points_of_interest the options' action_poi_id names, and which option names which
+    poi_rows = {I(g(r, "entry")): r for r in tables.get("points_of_interest", [])}
+    links = [(I(g(r, "menu_id")), I(g(r, "id")), I(g(r, "action_poi_id"))) for r in orows if I(g(r, "action_poi_id")) in poi_rows]
+    pb = Bin()
+    used_poi = sorted({p for _, _, p in links})
+    pb.u32(len(used_poi))
+    for p in used_poi:
+        r = poi_rows[p]
+        pb.u32(p); pb.f32(F(g(r, "x"))); pb.f32(F(g(r, "y"))); pb.u32(I(g(r, "icon"))); pb.u32(I(g(r, "flags"))); pb.u32(I(g(r, "data")))
+        pb.s(str(g(r, "icon_name", default="") or "")[:250])
+    pb.u32(len(links))
+    for m, i, p in links:
+        pb.u32(m); pb.u32(i); pb.u32(p)
+    sec["GPOI"] = pb.b
     # ---- SHOK: quests' start / complete scripts and spell casts; the object spawns' database guids (GOBJ order)
     hk = Bin()
     qh = [q for q in quests_out if q.get("startScript") or q.get("completeScript") or any(q.get("spellCasts", []))]

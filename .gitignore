@@ -10,3 +10,6 @@ build-pc-lite/
 
 # a device path committed by accident once (sdmc:/...): never again
 sdmc:/
+
+# host test binary, built in-tree by mistake more than once
+offline_spells_test

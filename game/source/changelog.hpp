@@ -9,9 +9,9 @@
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
     {"C'Thun whispers", "Ahn'Qiraj Temple: on the way to C'Thun you now hear him whisper up to three times, each as purple dripping text in the middle of your screen. No reconvert needed."},
-    {"Settings tidied up", "Settings now make sense: sound has its own tab, graphics is one tab, and Controls has a button showing what every button does. No reconvert needed."},
     {"The Ahn'Qiraj gate event", "Silithus: the Crystalline Tear now calls Anachronos, and \"A Pawn on the Eternal Board\" plays out with the dragonflights flying in over the gate. Ringing the Scarab Gong announces you as champion and opens the Ahn'Qiraj gate for good. No reconvert needed."},
     {"No more flicker under auctioneers", "The platforms the auctioneers stand on in Ironforge no longer flicker. No reconvert needed."},
     {"Tank companion stays beside you", "Your tank companion now runs at your right side instead of running into you and shuffling over. No reconvert needed."},
+    {"Relics equip again", "Paladins, druids and shamans can equip their libram, idol or totem again. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

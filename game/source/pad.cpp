@@ -247,7 +247,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "hlod")) { if (v == floorf(v)) hlod = v <= 0 ? 0 : (int)clampF(v, 80.0f, 600.0f); else choiceInvalid = true; }   // 6.57
         else if (!strcmp(key, "hlodon")) setI(hlodOn, v, 80, 600);
         else known = false;
-        if (tail && known && !choiceInvalid) keepLine("# " + rawLine);   // past the cap it never applied; commented, a save cannot make it live over the settings above it
+        if (tail && known && !choiceInvalid && !testKey) keepLine("# " + rawLine);   // past the cap it never applied; commented, a save cannot make it live over the settings above it (a test key is the exception: hand-written only, it rides through verbatim below like anywhere else)
         else if (!known || choiceInvalid || testKey) keepLine(rawLine);   // unknown / no-choice / test line: written back as-is
         else {   // a known key's trailing comment survives too, as its own line
             for (const char* q = s + klen; *q; ++q)

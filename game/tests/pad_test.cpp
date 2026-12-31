@@ -471,7 +471,7 @@ int main() {
         if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) {
             fputs("music 7\n", fp);
             for (int i = 0; i < 5000; ++i) fprintf(fp, "# filler %d\n", i);
-            fputs("music 1\n# tail note\n", fp);
+            fputs("music 1\nskyhour 12.5\nskymodels 1\ndbgbldg 2\n# tail note\n", fp);
             fclose(fp);
         }
         PadConfig cap;
@@ -479,10 +479,22 @@ int main() {
         CHECK(cap.musicVol == 7, "cap-tail music line not read");
         CHECK(cap.text().find("# music 1") != std::string::npos, "cap-tail known line kept as a comment");
         CHECK(cap.text().find("# tail note") != std::string::npos, "cap-tail note kept whole");
+        // a valid test key past the cap is hand-written only: not read this load,
+        // but preserved verbatim (not commented dead), so the test survives a save
+        CHECK(cap.skyHour == -1.0f && !cap.skyModels && cap.dbgBldg == 0, "cap-tail test keys not read");
+        CHECK(cap.text().find("\nskyhour 12.5\n") != std::string::npos &&
+              cap.text().find("\nskymodels 1\n") != std::string::npos &&
+              cap.text().find("\ndbgbldg 2\n") != std::string::npos,
+              "cap-tail test keys preserved verbatim, not commented");
         cap.save("/tmp/w3d_pad_test2.txt");
         PadConfig again;
         again.load("/tmp/w3d_pad_test2.txt");
         CHECK(again.musicVol == 7, "cap-tail line does not override after a save");
+        // still past the cap in the saved file, so still unread - but still
+        // verbatim, not commented dead: trimming the filler revives the test
+        CHECK(again.text().find("\nskyhour 12.5\n") != std::string::npos &&
+              again.text().find("# skyhour") == std::string::npos,
+              "cap-tail test keys survive a save/reload verbatim");
     }
     // config round trip
     PadConfig w = f;

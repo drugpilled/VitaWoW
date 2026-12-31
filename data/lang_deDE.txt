@@ -222,9 +222,10 @@ Music	Musik
 Effects	Effekte
 Ambience	Umgebung
 off	aus
+muted	stumm
 Language	Sprache
 Text size	Textgröße
-Large	Gross
+Large	Groß
 Dim HUD / bubbles	HUD abdunkeln / Blasen
 Dim: on	Abdunkeln: an
 Dim: off	Abdunkeln: aus

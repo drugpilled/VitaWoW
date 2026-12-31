@@ -140,16 +140,16 @@ void LoginFlow::init() {
                 if (v.empty()) { if (!legacy) { emptyAccount = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveAccount && !emptyAccount && identity::validAccount(v)) { account_ = v; haveAccount = applied = true; }
             } else if (k == "protocol") {
+                // Only an applied line counts as seen (here and client/log below):
+                // a junk line is kept whole but neither forces the default nor
+                // blocks a later valid line, in the destination or a legacy file.
                 long n = 0;
-                if (!seenProtocol) { protocol_ = wholeInt(v, n) && n == 8 ? 8 : 3; applied = wholeInt(v, n); }
-                if (!legacy || applied) seenProtocol = true;   // a legacy junk line does not block the next legacy file's word
+                if (!seenProtocol && wholeInt(v, n)) { protocol_ = n == 8 ? 8 : 3; seenProtocol = applied = true; }
             } else if (k == "client") {   // 6.58
-                if (!seenClient) { turtle_ = v == "turtle"; applied = v == "turtle" || v == "vanilla"; }
-                if (!legacy || applied) seenClient = true;
+                if (!seenClient && (v == "turtle" || v == "vanilla")) { turtle_ = v == "turtle"; seenClient = applied = true; }
             } else if (k == "log") {
                 long n = 0;
-                if (!seenLog) { logOn_ = wholeInt(v, n) && n != 0; applied = wholeInt(v, n); }
-                if (!legacy || applied) seenLog = true;
+                if (!seenLog && wholeInt(v, n)) { logOn_ = n != 0; seenLog = applied = true; }
             } else if (k == "realm") {
                 if (v.empty()) { if (!legacy) { emptyRealm = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveRealm && !emptyRealm) {

@@ -222,6 +222,7 @@ Music	Música
 Effects	Efectos
 Ambience	Ambiente
 off	desactivado
+muted	silencio
 Language	Idioma
 Text size	Tamaño del texto
 Large	Grande
@@ -2996,8 +2997,8 @@ One mesh: on	Una malla: activada
 One mesh: off	Una malla: desactivada
 Performance	Rendimiento
 Free pace	Ritmo libre
-Perf log: on	Registro: activado
-Perf log: off	Registro: desactivado
+Perf log: on	Registro perf.: activado
+Perf log: off	Registro perf.: desactivado
 Dark mode	Modo oscuro
 Shown	Visibles
 Hidden	Ocultos

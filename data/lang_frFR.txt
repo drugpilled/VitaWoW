@@ -222,9 +222,10 @@ Music	Musique
 Effects	Effets
 Ambience	Ambiance
 off	désactivé
+muted	muet
 Language	Langue
 Text size	Taille du texte
-Large	Grande
+Large	Grand
 Dim HUD / bubbles	HUD atténué / bulles
 Dim: on	Atténué : activé
 Dim: off	Atténué : désactivé
@@ -2996,8 +2997,8 @@ One mesh: on	1 maillage : activé
 One mesh: off	1 maillage : désactivé
 Performance	Performances
 Free pace	Rythme libre
-Perf log: on	Journal : activé
-Perf log: off	Journal : désactivé
+Perf log: on	Journal perf. : activé
+Perf log: off	Journal perf. : désactivé
 Dark mode	Mode sombre
 Shown	Affichés
 Hidden	Masqués

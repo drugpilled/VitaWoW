@@ -3996,6 +3996,37 @@ pets:
                   back.roster[0].stabled[1].react == 1 && back.roster[0].stabled[1].autocast == 0xFF,
                   "stabled pets' stance/autocast survive, unrecorded ones default");
         }
+        // ---- the Infernal's enslavement (WarlockInfernoScript casts Enslave Demon 20882 on it): it obeys for that aura, then
+        // HandleModCharm's removal gives it its own faction back and sets it on the warlock with its whole health pool in threat
+        {
+            removeSave("/tmp/w3d_offline_spells/infernal.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Infernalist"; ci.race = 1; ci.cls = 9;
+            if (!h.start(data, "/tmp/w3d_offline_spells/infernal.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+            const SpellInfo* inf = data.spellInfo(1122);
+            int ik = -1;
+            if (inf) for (int k = 0; k < 3; ++k) if (inf->effect[k] == 112) ik = k;
+            CHECK(inf && ik >= 0, "Inferno carries SUMMON_DEMON");
+            if (inf && ik >= 0) {
+                w.applyEffectForTest(*p, *inf, ik, p, h.now);
+                Entity* d = w.guardianOfForTest(*p);
+                CHECK(d && d->breakFreeMs > h.now && d->faction == p->faction, "the Infernal obeys, its enslavement running");
+                if (d) {
+                    const uint64_t g = d->guid;
+                    d->despawnMs = h.now + 3600000;
+                    d->breakFreeMs = h.now + 1;   // (the aura's end)
+                    h.run(1500);
+                    Entity* e = w.entity(g);
+                    CHECK(e && !e->petOwner && e->breakFreeMs == 0 && e->faction != p->faction, "the enslavement ends: its own faction, no master");
+                    CHECK(e && e->victim == p->guid, "the freed Infernal goes for the warlock");
+                    bool hasThreat = false;
+                    if (e) for (int i = 0; i < e->threatCount; ++i) if (e->threat[i].who == p->guid && e->threat[i].value >= (int32_t)e->maxHp / 2) hasThreat = true;
+                    CHECK(hasThreat, "with its whole health pool in threat on the warlock");
+                }
+            }
+        }
         // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
         {
             removeSave("/tmp/w3d_offline_spells/pet1.w3d");

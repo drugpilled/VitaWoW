@@ -9280,21 +9280,15 @@ static int parityAuditTestsRem20(const WorldData& data) {
         }
     }
 
-    // D3: Skeram's True Fulfillment carries its haste / heal-mod / immunity auras, the timer
+    // D3: Skeram's True Fulfillment carries its cast-speed / healing / mechanic-immunity auras, the timer
     // rearms only on a landed cast, and the next victim cancels the previous one's auras
     {
-        // the three aura spells are absent from the shipped pack's spell table (verified):
-        // lent rows here, the exporter wanted-set fix is converter-bundle material
-        WorldData& md = const_cast<WorldData&>(data);
-        CHECK(!data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526),
-              "the fulfillment auras are absent from the pack spell table (bundle material)");
-        md.durations[990320] = SpellDurationRow{20000, 0, 20000};
-        for (uint32_t id : {2313u, 26525u, 26526u}) {
-            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
-            si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
-            si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
-            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
-        }
+        // the three aura spells are in the shipped pack's spell table (added 2026-12-31,
+        // tools/offline_data/add_spells.py); before that the casts silently failed
+        CHECK(data.spellInfo(2313) && data.spellInfo(26525) && data.spellInfo(26526),
+              "the fulfillment auras are in the pack spell table");
+        CHECK(data.spellInfo(22814) && data.spellInfo(22816),
+              "and the Gordok ogre-suit learn spells are in the pack spell table");
         removeSave("/tmp/w3d_offline_spells/audit_rem20aq.w3d");
         AUDIT_HARNESS(h3);   // party on: companions for him to turn
         CharCreateInfo ci3; ci3.name = "Fulfilled"; ci3.race = 1; ci3.cls = 1;
@@ -9342,7 +9336,7 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 if (victim) {
                     CHECK(w3.engineHasAuraForTest(*victim, 2313) && w3.engineHasAuraForTest(*victim, 26525) &&
                           w3.engineHasAuraForTest(*victim, 26526),
-                          "with haste, heal-mod and immunity auras");
+                          "with cast-speed, healing and mechanic-immunity auras");
                     CHECK(a.skTF >= due + 20500 && a.skTF <= due + 26000,
                           "the timer rearmed 20.5-25 s out (%u ms)", a.skTF - due);
                     // the next fulfillment cancels this victim's auras
@@ -9359,9 +9353,6 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 }
             }
         }
-        for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
-        md.spellInfos.resize(md.spellInfos.size() - 3);
-        md.durations.erase(990320);
     }
     return fails ? 1 : 0;
 }

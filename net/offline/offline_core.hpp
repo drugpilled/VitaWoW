@@ -1219,6 +1219,7 @@ struct SimEvent {
         AiReaction = 29,   // SMSG_AI_REACTION (spell = the reaction: 0 alert)
         TextEmote = 30,    // SMSG_TEXT_EMOTE (spell = TextEmotes.dbc id, a = who, b = target guid): voice + text
         PlaySound = 31,    // SMSG_PLAY_SOUND (value 0, spell = SoundEntries id) / SMSG_PLAY_OBJECT_SOUND (value 1, a = source)
+        CenterText = 32,   // offline only: purple text in the middle of the screen (spell = kCthunWhispers index)
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -1226,6 +1227,14 @@ struct SimEvent {
     int32_t value = 0;
     uint8_t school = 0, flags = 0;
     uint8_t text[48] = {};             // short message for Message events
+};
+
+// C'Thun's whispers (instance_temple_of_ahnqiraj: script_texts -1531033 .. -1531040, type whisper): text and sound.
+struct CthunWhisper { const char* text; uint32_t sound; };
+inline constexpr CthunWhisper kCthunWhispers[8] = {
+    {"Death is close...", 8580}, {"You are already dead.", 8581}, {"Your courage will fail.", 8582},
+    {"Your friends will abandon you.", 8583}, {"You will betray your friends.", 8584}, {"You will die.", 8585},
+    {"You are weak.", 8586}, {"Your heart will explode.", 8587},
 };
 
 // ---------------------------------------------------------------- character profile (persisted)
@@ -1657,6 +1666,9 @@ public:
         // C'Thun: 0 the Eye, 1 emerging, 2 under the Carapace, 3 weakened
         int cthunPhase = 0;
         bool cthunPulled = false;
+        // the whispers on the way in (UpdateCThunWhisper, offline: at most three, none once the chamber is reached)
+        int cthunWhispers = 0;
+        uint32_t cthunWhisperMs = 0, cthunWhisperSeen = 0;   // seen: bit mask of the lines already heard
         uint32_t cT[6] = {};
         float glareDir = 0;
         int glareSign = 1;
@@ -2384,6 +2396,7 @@ public:
     bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
+    void tickCthunWhispers(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
     void cthunAreaTrigger(uint32_t id, uint32_t nowMs);
     void cthunTentacle(uint32_t entry, float x, float y, float z, Entity* at, uint32_t nowMs);

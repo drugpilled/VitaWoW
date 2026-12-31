@@ -17,6 +17,7 @@ namespace ui {
 
 enum class Font : uint8_t { Small = 0, Normal = 1, Large = 2 };
 constexpr uint16_t kTexNone = 0, kTexBuiltinFont = 1, kTexPack0 = 2;
+constexpr uint16_t kTexWhisperFont = 0xFFEE;   // C'Thun's slimy centre-screen font (whisper_font.h), made on first use
 // UI stage 8: textures made at run time, not in the pack (ui_render.cpp: uiSetExternalTexture): the portraits of the unit
 // frames - kTexExternal0 + 0 ours, + 1 the target's. Their picture is the whole texture (kPortraitSize square).
 constexpr uint16_t kTexExternal0 = 0xFFF0, kExternalCount = 4;

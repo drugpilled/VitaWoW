@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ui_shbin.h"
+#include "whisper_font.h"
 #include "../../common/save_paths.h"
 
 namespace {
@@ -48,6 +49,7 @@ UiVertex* g_v = nullptr;
 int g_used = 0;                 // quads written this frame
 uint32_t g_frame = 1;
 Tex g_font;                     // the built-in font
+Tex g_whisper;                  // C'Thun's whisper font, made when first drawn
 std::vector<Tex> g_tex;         // pack textures (index = id - kTexPack0)
 Tex g_ext[ui::kExternalCount];  // UI stage 8: run-time textures (portraits), not owned here
 UiTexStats g_stats;
@@ -82,6 +84,27 @@ void initBuiltinFont() {
     g_font.w = w;
     g_font.h = h;
     g_font.kind = W3D_UITEX_FONT;
+}
+
+// The slimy font of the centre-screen whispers (whisper_font.h): an A8 texture made the first time it is drawn.
+void initWhisperFont() {
+    if (g_whisper.ok || g_whisper.failed) return;
+    const int w = WHISPER_FONT_W, h = WHISPER_FONT_H;
+    if (!C3D_TexInit(&g_whisper.t, (u16)w, (u16)h, GPU_A8)) { g_whisper.failed = true; return; }
+    uint8_t* d = (uint8_t*)g_whisper.t.data;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t p = (size_t)y * w + x;
+            const uint8_t a = (p & 1) ? (kWhisperAlpha4[p >> 1] >> 4) : (kWhisperAlpha4[p >> 1] & 15);
+            d[(size_t)((y >> 3) * (w >> 3) + (x >> 3)) * 64 + morton8(x & 7, y & 7)] = (uint8_t)(a * 17);
+        }
+    GSPGPU_FlushDataCache(g_whisper.t.data, (u32)(w * h));
+    C3D_TexSetFilter(&g_whisper.t, GPU_NEAREST, GPU_NEAREST);
+    C3D_TexSetWrap(&g_whisper.t, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    g_whisper.ok = true;
+    g_whisper.w = w;
+    g_whisper.h = h;
+    g_whisper.kind = W3D_UITEX_FONT;
 }
 
 void freeTex(Tex& t) {
@@ -225,6 +248,7 @@ void loaderCollect() {
 // The texture of an id, uploaded on first use (nullptr: none / failed / an icon or map page still being read).
 Tex* resolve(uint16_t id) {
     if (id == ui::kTexBuiltinFont) return g_font.ok ? &g_font : nullptr;
+    if (id == ui::kTexWhisperFont) { initWhisperFont(); return g_whisper.ok ? &g_whisper : nullptr; }
     if (ui::isExternalTex(id)) { Tex& e = g_ext[id - ui::kTexExternal0]; return e.ok ? &e : nullptr; }
     const ui::Assets& a = ui::assets();
     if (id < ui::kTexPack0 || !a.loaded()) return nullptr;
@@ -305,6 +329,9 @@ void uiRenderShutdown() {
     g_tex.clear();
     if (g_font.ok) C3D_TexDelete(&g_font.t);
     g_font.ok = false;
+    if (g_whisper.ok) C3D_TexDelete(&g_whisper.t);
+    g_whisper.ok = false;
+    g_whisper.failed = false;
     if (g_v) linearFree(g_v);
     g_v = nullptr;
     shaderProgramFree(&g_prog);

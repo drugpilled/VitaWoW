@@ -5753,7 +5753,7 @@ int main() {
             // WoWVita: not inside a building - there the portal walk decides what is seen (Undercity is all halls: its city list
             // hid walls and floors of the canals and sewers, whose collision stayed: invisible walls, liquid seen through gaps)
             static bool pvsInside = false;
-            const bool inBldg = cameraIndoors(cam.pos);
+            const bool inBldg = cameraIndoors(cam.pos) && !pvs::indoorsToo();   // (a dungeon's own file applies indoors)
             if (inBldg != pvsInside) { pvsInside = inBldg; perf::event("PVS: %s", inBldg ? "off (inside a building)" : "on"); }
             const pvs::FrameInfo pf = pvs::frame(cam.pos, cam.drawDist, streamerReadyTiles(),
                                                  padCfg.pvs && !(rs.gpuTestOff & kGtPvsOff) && !loginUi && !inBldg, rs);

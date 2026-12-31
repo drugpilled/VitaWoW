@@ -17,6 +17,7 @@
 //       floors clustered into height levels (a gap over 3 yd starts a new one), each level the union of its eyes' views. Occluders
 //       only what the client surely draws (doodads within 40 + occrange x radius); candidates within 40 + maxrange x radius. Then
 //       a check: random cameras in the area in the client's view, the file read back - "MISSING" lists what was seen but culled.
+//       --dungeon: the whole map (no --around), floors on buildings only: for instance maps.
 //       Writes map<ID>.pvs and map<ID>.pvs.txt.
 //   w3docc --hlod <map.w3dp> [--around x y radius ...] [--switch 160] [-o file.hlod]
 //       6.57: the horizon - per 133-yd block of every tile (or of the tiles in the areas) one coarse mesh of its buildings (outside
@@ -1609,7 +1610,7 @@ std::string pvsPathFor(const std::string& pack) {
 int buildPvs(int argc, char** argv) {
     if (argc < 3) {
         std::puts("usage: w3docc --pvs <map.w3dp> --around x y radius [--around ...] [--cell 16] [--res 256] [--threads N] [--check 300]\n"
-                  "       [--occrange 25] [--maxrange 120] [--dist 533] [--near 25] [-o out.pvs]");
+                  "       [--occrange 25] [--maxrange 120] [--dist 533] [--near 25] [--dungeon] [-o out.pvs]");
         return 1;
     }
     const std::string packPath = argv[2];
@@ -1619,6 +1620,7 @@ int buildPvs(int argc, char** argv) {
     int res = 256, checks = 300, sub = 4, margin = 1;   // (6.54d: sub 4 - the synthetic town's misses through diagonal gaps 12 -> 1)
     int threads = (int)std::max(1u, std::thread::hardware_concurrency());
     bool interiorNear = false;
+    bool dungeon = false;   // --dungeon: the whole map, floors on buildings only (instance maps)
     bool thinNone = false;   // 6.56e: --thin-none drops the narrow heights (no level there) as before   // (6.56d: interiors with portals far by default)
     std::string outPath = pvsPathFor(packPath);
     for (int i = 3; i < argc; ++i) {
@@ -1629,6 +1631,7 @@ int buildPvs(int argc, char** argv) {
         else if (a == "--sub" && i + 1 < argc) sub = std::max(2, std::min(9, std::atoi(argv[++i])));
         else if (a == "--margin" && i + 1 < argc) margin = std::max(0, std::min(1, std::atoi(argv[++i])));
         else if (a == "--threads" && i + 1 < argc) threads = std::max(1, std::atoi(argv[++i]));
+        else if (a == "--dungeon") { dungeon = true; area.push_back({0.0f, 0.0f, 1e6f}); }
         else if (a == "--thin-none") thinNone = true;
         else if (a == "--interior-near") interiorNear = true;   // 6.56: interiors from outside only near (v3; pad.txt interiors 0)
         else if (a == "--check" && i + 1 < argc) checks = std::max(0, std::atoi(argv[++i]));
@@ -1677,6 +1680,15 @@ int buildPvs(int argc, char** argv) {
     std::printf("pvs: %zu tiles, %u placements (%u without a model), %zu instances; pool: %s\n", sc.tiles.size(), sc.placements, sc.missing,
                 sc.inst.size(), packs.poolNote.c_str());
     if (sc.placements && sc.missing * 2 > sc.placements) { std::fprintf(stderr, "most placements have no model (is common.w3dp next to the map pack?)\n"); return 1; }
+    if (dungeon) {   // the map's buildings give the extent
+        ax = ay = 1e30f; bx = by = -1e30f;
+        for (const Inst& in : sc.inst) {
+            if (in.kind == kDoodad) continue;
+            ax = std::min(ax, in.pos[0] - in.radius); ay = std::min(ay, in.pos[1] - in.radius);
+            bx = std::max(bx, in.pos[0] + in.radius); by = std::max(by, in.pos[1] + in.radius);
+        }
+        if (ax > bx) { std::fprintf(stderr, "--dungeon: no buildings in this map\n"); return 1; }
+    }
     const int N = std::max(1, (int)lroundf(kTile / cellWant));
     const float cs = kTile / (float)N;
     // the cells
@@ -1686,6 +1698,7 @@ int buildPvs(int argc, char** argv) {
         for (int cy = 0; cy < N; ++cy)
             for (int cx = 0; cx < N; ++cx) {
                 const float x = o[0] + (cx + 0.5f) * cs, y = o[1] + (cy + 0.5f) * cs;
+                if (dungeon && (x < ax || x > bx || y < ay || y > by)) continue;
                 for (const Around& a : area)
                     if ((x - a.x) * (x - a.x) + (y - a.y) * (y - a.y) <= a.r * a.r) { cells.push_back({(int)ti, cx, cy}); break; }
             }
@@ -1699,6 +1712,7 @@ int buildPvs(int argc, char** argv) {
         const W3dTerrainVertex* tv = reinterpret_cast<const W3dTerrainVertex*>(td.terr.data() + h->offVertices);
         const uint16_t* ix = reinterpret_cast<const uint16_t*>(td.terr.data() + h->offIndices);
         const W3dTerrainBatch* bt = reinterpret_cast<const W3dTerrainBatch*>(td.terr.data() + h->offBatches);
+        if (dungeon) continue;   // (the camera stands on building floors only)
         for (uint32_t b = 0; b < h->batchCount; ++b)
             for (uint32_t k = bt[b].firstIndex[0]; k + 2 < bt[b].firstIndex[0] + bt[b].indexCount[0]; k += 3) {
                 float w[3][3];
@@ -1707,7 +1721,7 @@ int buildPvs(int argc, char** argv) {
             }
     }
     for (const Inst& in : sc.inst) {
-        if (in.kind == kDoodad && in.radius < 2.0f) continue;
+        if (in.kind == kDoodad && (dungeon || in.radius < 2.0f)) continue;
         if (in.pos[0] + in.radius < rg.x0 || in.pos[1] + in.radius < rg.y0 || in.pos[0] - in.radius > rg.x0 + rg.nx * rg.cs ||
             in.pos[1] - in.radius > rg.y0 + rg.ny * rg.cs) continue;
         for (uint32_t s = 0; s < in.m->h->submeshCount; ++s) {

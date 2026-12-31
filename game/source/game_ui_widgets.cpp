@@ -149,8 +149,13 @@ GameUi::Button& GameUi::btn(int x, int y, int w, int h, const std::string& label
             // WoWVita: a long (translated) label shrinks to fit whole instead of being cut
             // with ".." - on a Realm rule that hid the value itself. Only a label still too
             // long at the smallest readable scale is cut.
-            const float k = std::max(0.65f, (float)(w - 6) / (float)tw);
-            const std::string t = HudList::fit(label, (int)((w - 6) / k), f);
+            const float raw = (float)(w - 6) / (float)tw;
+            const float k = std::max(0.65f, raw);
+            // Unclamped, the whole label fits by construction: budget it at its own width.
+            // (w - 6) / k in float can land a hair under tw, and truncating that to tw - 1
+            // made fit() cut the last character and add ".." to a label that fit whole.
+            // Clamped at the smallest readable scale, ceil so the budget is not a pixel short.
+            const std::string t = HudList::fit(label, raw >= 0.65f ? tw : (int)ceilf((float)(w - 6) / k), f);
             list_.textScaled(x + (w - (int)(HudList::width(t, f) * k)) / 2,
                              ty + (int)((1.0f - k) * (float)HudList::lineHeight(f) / 2.0f), t, text, k, true, f);
         }

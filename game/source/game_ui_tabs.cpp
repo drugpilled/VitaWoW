@@ -1862,44 +1862,45 @@ void GameUi::drawSettings(const Input& in) {
     auto optRow = [&](int x, int total, std::initializer_list<RowBtn> bs) { rowBtns(x, y, total, bh, Act::Setting, bs); };
     // a note/value that does not fit its space shrinks whole instead of ending in ".." or
     // running under the neighbouring button (the language note, the fourth-core note, Bar %)
-    auto textShrink = [&](int x, int yy, const std::string& t, int maxW, uint32_t col, bool centred, bool shadow = false) {
+    auto textShrink = [&](int x, int yy, const std::string& t, int maxW, uint32_t col, bool centred, bool shadow = false,
+                          float maxK = 1.0f) {
         const int tw = HudList::width(t, Font::Small);
-        if (tw <= maxW) {
+        if (tw <= maxW && maxK >= 1.0f) {
             if (centred) list_.textCentered(x, yy, t, col, shadow, Font::Small);
             else list_.text(x, yy, t, col, shadow, Font::Small);
         } else {
-            const float k = (float)maxW / (float)tw;
+            const float k = std::min(maxK, (float)maxW / (float)std::max(tw, 1));
             list_.textScaled(centred ? x - (int)(tw * k) / 2 : x,
                              yy + (int)((1.0f - k) * (float)HudList::lineHeight(Font::Small) / 2.0f),
                              t, col, k, shadow, Font::Small);
         }
     };
     char b[32];
-#if defined(W3D_COMPAT)
+    // 19px rows on both builds: at 21 the non-Vita pages ran under the tab bar
+    // (Interface's ninth row, Graphics' ambience volume, both past kTabY).
     const int rs = 19;
-#else
-    const int rs = 21;
-#endif
     if (subSettings_ == 0) {
 #if !defined(W3D_COMPAT)
+        y -= 3;   // Scheme plus the rows below (and the Old scheme's notes) clear Debug / Quit
         label(tr("Scheme", "Схема"));
         opt(120, 96, "Forever", c.scheme == PadScheme::New3DS, 0);   // WoWVita: the 3DS schemes keep their old names
         opt(220, 96, "Classic", c.scheme == PadScheme::Old3DS, 1);
         y += rs;
         if (c.scheme == PadScheme::Old3DS) {   // 7.23: the Old 3DS D-pad is always the hotbar (X changes the set)
+            // Two short note lines in 16px, shrunk whole to the column (never cut): the
+            // run / face / hold rows below stay live under this scheme, so they stay shown.
             label(tr("D-pad", "Крестовина"));
-            list_.textFit(120, y + 1, btnText(tr("{X}: tap set, hold target menu", "{X}: тап — сет, удержание — меню цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            list_.textFit(120, y + 10, btnText(tr("{Y}: hold look (D-pad zoom), tap clear target",
-                                          "{Y}: удержание — обзор (крестовина — зум), тап — сброс цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            list_.textFit(120, y + 19, btnText(tr("{L} + {Y}: aim the target ring", "{L} + {Y}: прицел кольцом цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            y += 30;
-        } else
+            textShrink(120, y, btnText(tr("{X}: tap set, hold target menu", "{X}: тап — сет, меню цели")), 196, kGrey, false, false, 0.85f);
+            textShrink(120, y + 8, btnText(tr("{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring",
+                                              "{Y}: обзор (зум), сброс цели; {L} + {Y}: прицел")),
+                       196, kGrey, false, false, 0.85f);
+            y += 16;
+        }
 #endif
         {
+#if defined(W3D_COMPAT)
             y -= 3;   // seven rows clear the Controls overview button pinned below
+#endif
             label(tr("Start running at", "Бег от"));
             opt(120, 62, "0.3", fabsf(c.runThreshold - 0.3f) < 0.05f, 10);
             opt(186, 62, "0.5", fabsf(c.runThreshold - 0.5f) < 0.05f, 11);
@@ -1987,9 +1988,11 @@ void GameUi::drawSettings(const Input& in) {
             y += 26;
         }
 #endif
-    } else if (subSettings_ == 2
-#if !defined(W3D_COMPAT)
-               || subSettings_ == 1
+    } else if (subSettings_ ==
+#if defined(W3D_COMPAT)
+               2   // Graphics page 1 (Audio is 1)
+#else
+               1   // Graphics (Interface is 2: claiming it here too made Horizon unreachable)
 #endif
               ) {
         y -= 3;   // seven rows clear the More button pinned below
@@ -2106,7 +2109,11 @@ void GameUi::drawSettings(const Input& in) {
                2
 #endif
               ) {
-        // eight rows at 19px fill the page exactly (no pinned button on this page)
+        // Vita: eight rows at 19px fill the page exactly (no pinned button on this page).
+        // Non-Vita's eight rows end with Horizon: start 3px up so it clears the tab bar.
+#if !defined(W3D_COMPAT)
+        y -= 3;
+#endif
         label(tr("Language", "Язык"));
         {   // One switch for interface + converted data: tap to cycle. A language whose
             // converted data is not installed is UI-only — the button is unlit and the
@@ -2178,13 +2185,11 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);
         y += rs;
-        label(tr("Quest on top", "Квест сверху"));
-        opt(120, 96, tr("On", "Вкл"), c.questTracker, 60);
-        opt(220, 96, tr("Off", "Выкл"), !c.questTracker, 61);
-        y += rs;
-        label(tr("FPS / ping", "FPS / пинг"));   // 5.35e: small, at the bottom of the top screen
-        opt(120, 96, tr("On", "Вкл"), c.showStats, 180);
-        opt(220, 96, tr("Off", "Выкл"), !c.showStats, 181);
+        // Quest tracker and FPS / ping share a row (each button toggles, lit = shown, as
+        // on the Vita page): nine rows do not fit above the tab bar even at 19px.
+        label(tr("Show on screen", "На экране"));
+        optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62},
+                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}});   // 5.35e: small, at the bottom of the top screen
         y += rs;
         label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));
         opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), true, 202);
@@ -2201,21 +2206,19 @@ void GameUi::drawSettings(const Input& in) {
         const char* fm[5] = {tr("Off", "Выкл"), tr("Sharp", "Резк."), "320", "240", "200"};
         for (int i = 0; i < 5; ++i) opt(120 + i * 39, 39, fm[i], c.fsr == i, 220 + i);
         y += 20;
+        // Notes shrink whole to their column instead of ending in ".." (textFit cut them).
         label(tr("Output", "Выход"));
-        list_.textFit(120, y + 2, c.topMode == 1 ? "800x240 (wide)" : c.topMode == 2 ? "400x240 (3D)" : "400x240", 190, kText, false);
+        textShrink(120, y + 2, c.topMode == 1 ? "800x240 (wide)" : c.topMode == 2 ? "400x240 (3D)" : "400x240", 190, kText, false);
         y += 20;
         label(tr("Wide mode", "Широкий"));
-        list_.textFit(120, y + 2, tr("uses 2x the internal width", "удваивает внутр. ширину"), 190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("uses 2x the internal width", "удваивает внутр. ширину"), 190, kGrey, false);
         y += 20;
         label(tr("What it is", "Что это"));
-        list_.textFit(120, y + 2, tr("PICA TEV 3-tap upscale, not AMD FSR", "PICA TEV 3-tap апскейл, не AMD FSR"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("PICA TEV 3-tap upscale, not AMD FSR", "PICA TEV 3-tap апскейл, не AMD FSR"), 190, kGrey, false);
         y += 20;
-        list_.textFit(120, y + 2, tr("HUD and UI stay at the output size", "HUD и UI — в разрешении экрана"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("HUD and UI stay at the output size", "HUD и UI — в разрешении экрана"), 190, kGrey, false);
         y += 20;
-        list_.textFit(120, y + 2, tr("Changes on the fly, no restart", "Меняется на лету, без перезапуска"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("Changes on the fly, no restart", "Меняется на лету, без перезапуска"), 190, kGrey, false);
     }
 #if !defined(W3D_COMPAT)
     // Debug / Quit stay on the Controls page and in START (the Vita page has the overview there)

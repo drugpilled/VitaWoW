@@ -197,6 +197,29 @@ int main(int argc, char** argv) {
     require(cfg.toggleModifiers, "Toggle works");
     ui.doAction(s, in, GameUi::Act::Setting, 30, out);
     require(!cfg.toggleModifiers, "Hold works");
+    {   // A button label that shrinks to fit is drawn whole, never cut with "..": the
+        // fit budget used to truncate to one pixel under the label's own width for some
+        // widths, dropping the last character. Sweep label lengths and button widths in
+        // the shrink-but-not-clamped range and count the glyph quads drawn (two passes:
+        // shadow and face) - a cut label draws a different number of glyphs.
+        int swept = 0;
+        for (int len = 8; len <= 40; ++len) {
+            const std::string label((size_t)len, 'W');
+            const int tw = HudList::width(label, ::ui::Font::Small);
+            for (int w = 30; w <= 316; ++w) {
+                const float k = (float)(w - 6) / (float)tw;
+                if (k < 0.66f || k >= 1.0f) continue;   // shrinks, but above the 0.65 clamp
+                ui.list_.clear();
+                ui.buttons_.clear();
+                ui.btn(0, 0, w, 19, label, GameUi::Act::Setting, 0, GameUi::Style::Toggle, ::ui::Font::Small);
+                int glyphs = 0;
+                for (const auto& q : ui.screen().q) if (q.mode == kHudAlpha) ++glyphs;
+                require(glyphs == 2 * len, "shrunk button label drawn whole, not cut");
+                ++swept;
+            }
+        }
+        require(swept > 100, "whole-label sweep covered many widths");
+    }
     ui.subSettings_ = 1;   // Audio: the volumes live here now, not in Graphics
     shot("11_audio");
     for (int arg : {140, 141, 150, 151, 160, 161}) require(has(arg), "volume control missing from Audio");
@@ -824,6 +847,64 @@ int main(int argc, char** argv) {
         ui.subSettings_ = 0;
         ui.realmPage_ = 0;
     }
+#else
+    // Non-Vita (3DS) settings geometry: every page fits above the tab bar. At 21px rows
+    // Interface's ninth row (Horizon) and Graphics' ambience volume ran under it, and
+    // the Old scheme hid the still-live run / face / hold-toggle rows. CI builds this
+    // file for Vita; build it without W3D_COMPAT to run these checks.
+    ui.setTab(GameUi::Tab::Settings);
+    auto has = [&](int arg) {
+        for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::Setting && b.arg == arg) return true;
+        return false;
+    };
+    auto require = [](bool ok, const char* what) {
+        if (!ok) { fprintf(stderr, "Settings regression: %s\n", what); std::exit(1); }
+    };
+    auto fitsPage = [&](const char* what) {
+        const auto& bs = ui.buttons();
+        for (size_t i = 0; i < bs.size(); ++i) {
+            const auto& a = bs[i];
+            if (!(a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0 && a.x + a.w <= kTouchW &&
+                  (a.act == GameUi::Act::Tab || a.y + a.h <= GameUi::kTabY)))   // nothing under the tab bar
+                fprintf(stderr, "off page: act=%d arg=%d x=%d y=%d w=%d h=%d\n", (int)a.act, a.arg, a.x, a.y, a.w, a.h);
+            require(a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0 && a.x + a.w <= kTouchW, what);
+            if (a.act != GameUi::Act::Tab) require(a.y + a.h <= GameUi::kTabY, what);
+            for (size_t j = i + 1; j < bs.size(); ++j) {
+                const auto& b = bs[j];
+                if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)
+                    fprintf(stderr, "overlap: act=%d arg=%d %d,%d %dx%d with act=%d arg=%d %d,%d %dx%d\n",
+                            (int)a.act, a.arg, a.x, a.y, a.w, a.h, (int)b.act, b.arg, b.x, b.y, b.w, b.h);
+                require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), what);
+            }
+        }
+    };
+    for (int scheme = 0; scheme < 2; ++scheme) {
+        cfg.scheme = scheme ? PadScheme::Old3DS : PadScheme::New3DS;
+        ui.subSettings_ = 0;
+        shot(scheme ? "10_controls_old_scheme" : "10_controls_new_scheme");
+        fitsPage("non-Vita Controls page fits above the tab bar without overlaps");
+        for (int arg : {0, 1, 10, 11, 12, 20, 21, 30, 31, 40, 50, 51, 190, 191})
+            require(has(arg), "non-Vita Controls option reachable under both schemes");
+    }
+    cfg.scheme = PadScheme::New3DS;
+    ui.subSettings_ = 1;   // Graphics (volumes included on this build)
+    shot("11_graphics");
+    fitsPage("non-Vita Graphics page fits above the tab bar without overlaps");
+    for (int arg : {70, 80, 90, 170, 95, 140, 150, 160, 161})
+        require(has(arg), "non-Vita Graphics option reachable, ambience included");
+    ui.subSettings_ = 2;   // Interface, Horizon last
+    shot("12_interface");
+    fitsPage("non-Vita Interface page fits above the tab bar without overlaps");
+    for (int arg : {100, 292, 290, 120, 130, 62, 182, 202, 210, 211, 212})
+        require(has(arg), "non-Vita Interface option reachable, Horizon included");
+    ui.subSettings_ = 3;   // FSR notes
+    shot("13_fsr");
+    fitsPage("non-Vita FSR page fits above the tab bar without overlaps");
+    ui.subSettings_ = 4;   // Realm
+    ui.realmPage_ = 0;
+    shot("14_realm");
+    fitsPage("non-Vita Realm page fits above the tab bar without overlaps");
+    ui.subSettings_ = 0;
 #endif
     {   // WoWVita: L2 / R2 (rear touchpad) companion keys - assigned on the Orders page while held, then used
         CompanionKeys keys;

@@ -196,7 +196,7 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 | △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target (with a set or rear key section active — held or toggled — it is that set's slot; with a window open and none active, it enters button navigation; while a bind is armed it is fixed, like Cross and Square) |
 | SELECT | With a menu window open, the target's context menu; with none, reopen the last menu window (under an NPC window, a confirmation, the death page or the keyboard it does nothing) |
 | SELECT + D-pad left/right | Previous/next menu tab (opens the window if it was closed; menu tabs only, not under an NPC window or while binding/dragging) |
-| START | Main menu (not under an NPC window); START with anything else is the menu only — no slot, jump or section toggle rides along |
+| START | Main menu (not under an NPC window); START with anything else — SELECT included — is the menu only: no slot, jump, tab turn or section toggle rides along |
 | Tap a creature or NPC | Select it; tap again to interact |
 | Tap your own portrait | Target yourself (Settings → Controls → Touch taps, on by default; no window open). Tapping empty ground clears the target only if that separate toggle is on |
 
@@ -220,7 +220,7 @@ quadrants (**L3/R3**). Enable each rear section separately under **Settings → 
 
 ### Menus and interface
 
-Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open and no action-bar set active, Triangle enters button navigation: use the D-pad to move between buttons, the enter button (Cross, or Circle on Japanese systems) to activate, Square for item/spell information (nothing on a button with no information), Triangle to leave navigation, and the back button (Circle, or Cross on Japanese systems) to go back or close the window. SELECT + D-pad left/right still turns menu tabs while navigating; shoulders and the rear pad form no set until navigation is left, and arming a bind leaves it. Circle pressed with Triangle is Circle's (back/close), START leaves navigation with the menu, and rapid presses queue in order on the page they were pressed on.
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open and no action-bar set active, Triangle enters button navigation: use the D-pad to move between buttons, the enter button (Cross, or Circle on Japanese systems) to activate, Square for item/spell information (nothing on a button with no information), Triangle to leave navigation, and the back button (Circle, or Cross on Japanese systems) to go back or close the window. SELECT + D-pad left/right still turns menu tabs while navigating; shoulders and the rear pad form no set until navigation is left (a rear touch held through leaving it forms none either), and arming a bind leaves it. Circle pressed with Triangle is Circle's (back/close), START leaves navigation with the menu, rapid presses queue in order on the page they were pressed on (picking a row does not drop them), and navigation stays inside a modal window instead of escaping to the tab bar. A data or map notice owns touch, buttons and the rear pad until it is answered: nothing pressed under it acts afterwards.
 
 The world fills the screen; windows open over it and fold away to a bar.
 

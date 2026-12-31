@@ -63,8 +63,11 @@ struct BoundedLineReader {
     int pend_[8] = {};
     int pendN_ = 0, pendPos_ = 0;
     int pendUnit_ = -1;    // a UTF-16 unit read past a lone high surrogate: it is the next character, not eaten
+    int rawPend_[16] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
+    int rawPendN_ = 0, rawPendPos_ = 0;
     bool capped_ = false, eof_ = false;
     int raw() {
+        if (rawPendPos_ < rawPendN_) return rawPend_[rawPendPos_++];
         if (eof_) return EOF;
         if (!bytesLeft) {   // exactly at the cap: EOF there is a whole file, not a truncated one
             if (fgetc(f) == EOF) { eof_ = true; return EOF; }
@@ -87,17 +90,29 @@ struct BoundedLineReader {
         if (pendPos_ < pendN_) return pend_[pendPos_++];
         pendN_ = pendPos_ = 0;
         if (!enc_) {
-            const int a = raw(), b = raw();
-            if (a == 0xFF && b == 0xFE) enc_ = 2;
-            else if (a == 0xFE && b == 0xFF) enc_ = 3;
+            // Peek at the first pairs: a UTF-16 save without a BOM (some editors write
+            // one) is ASCII keys with a NUL beside every byte, all on the same side.
+            // Plain text has no NULs, so the pattern cannot be mistaken for it; the
+            // peeked bytes go back through raw() and decode like a BOM'd file, and
+            // preserved lines are written back as UTF-8 text, whole.
+            int peek[8], pn = 0;
+            while (pn < 8 && bytesLeft) { const int c = raw(); if (c == EOF) break; peek[pn++] = c; }   // never peek past the cap: that probe alone marked the file truncated
+            if (pn >= 2 && peek[0] == 0xFF && peek[1] == 0xFE) { enc_ = 2; rawPendN_ = pn - 2; }
+            else if (pn >= 2 && peek[0] == 0xFE && peek[1] == 0xFF) { enc_ = 3; rawPendN_ = pn - 2; }
+            else if (pn >= 3 && peek[0] == 0xEF && peek[1] == 0xBB && peek[2] == 0xBF) { enc_ = 1; rawPendN_ = pn - 3; }
             else {
-                enc_ = 1;
-                if (a == 0xEF && b == 0xBB) {
-                    const int c = raw();
-                    if (c != 0xBF) { push(a); push(b); push(c); }
-                } else { push(a); push(b); }
-                return decoded();
+                int le = 0, be = 0;
+                for (int i = 0; i + 1 < pn; i += 2) {
+                    if (peek[i] && !peek[i + 1]) ++le;
+                    else if (!peek[i] && peek[i + 1]) ++be;
+                }
+                enc_ = le && !be ? 2 : be && !le ? 3 : 1;
+                rawPendN_ = pn;
             }
+            const int skip = pn - rawPendN_;
+            for (int i = 0; i < rawPendN_; ++i) rawPend_[i] = peek[skip + i];
+            rawPendPos_ = 0;
+            if (enc_ == 1) return raw();
         }
         if (enc_ == 1) return raw();
         int cp = unit();
@@ -112,6 +127,22 @@ struct BoundedLineReader {
         else if (cp < 0x10000) { push(0xE0 | (cp >> 12)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
         else { push(0xF0 | (cp >> 18)); push(0x80 | ((cp >> 12) & 0x3F)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
         return decoded();
+    }
+    // A whole line, however long (a hand note past 255 chars is still the player's
+    // line: the fixed-buffer next() skipped it, and the next save sealed the loss).
+    bool nextLine(std::string& out) {
+        if (linesLeft <= 0) return false;
+        out.clear();
+        bool any = false;
+        int ch;
+        while ((ch = decoded()) != EOF) {
+            any = true;
+            out += (char)ch;
+            if (ch == '\n') break;
+        }
+        if (capped_ || !any) return false;
+        --linesLeft;
+        return true;
     }
     bool next(char* buf, size_t cap) {
         while (linesLeft > 0) {

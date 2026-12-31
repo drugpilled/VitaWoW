@@ -2277,7 +2277,7 @@ int main() {
 
         perf::mark("input");
 #if defined(W3D_COMPAT)
-        compatCharacterPreviewInput(!revisionWarning() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
+        compatCharacterPreviewInput(!revisionWarning() && mapProblem[0].empty() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
@@ -2288,7 +2288,7 @@ int main() {
         const bool modalInputBlocked = revisionInputBlocked || !mapProblem[0].empty();   // a notice owns the buttons: nothing leaks under it
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked && !clearHud;
+        bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !modalInputBlocked && !clearHud;   // a notice (revision or map) owns touch too
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -2527,7 +2527,7 @@ int main() {
                 // A short tap still opens the Map tab below. The slider closes itself when a window opens,
                 // the minimap is off, or we die; combat and zone changes leave it up.
                 int sx = 0, sy = 0;
-                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !revisionInputBlocked && !clearHud;
+                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !modalInputBlocked && !clearHud;
                 const int hx = sx * hudW() / kHudW, hy = sy * hudH() / kHudH;
                 const bool onMini = finger && padCfg.minimap && compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
                                     hudMinimapHit(hx, hy);
@@ -2635,9 +2635,17 @@ int main() {
             static uint32_t synthUpAt = 0, repeatAt = 0;
             static u32 repeatOrder[4] = {0, 0, 0, 0};   // D-pad directions held, in press order (the last repeats)
             static int navGen = -1;
+            static bool navWasMode = false;   // navigation was on at this frame's start (a rear touch that frame forms no section on the way out)
+            navWasMode = menuMode;
             if (navGen != worldGen) {   // relog: no navigation, made-up press, queue or repeat from the last character
-                navGen = worldGen; menuMode = false; synth = 0; synthLong = false; queuedN = 0;
-                pendingTriangle = false; repeatAt = 0;
+                navGen = worldGen; menuMode = false; navWasMode = false; synth = 0; synthLong = false; queuedN = 0;
+                pendingTriangle = false; repeatAt = 0; synthAtX = synthAtY = 0; synthUpAt = 0;
+                for (u32& k : repeatOrder) k = 0;
+            }
+            if (modalInputBlocked) {   // the notice owns touch, the queue, a drag and Triangle: nothing of navigation leaks under or past it
+                if (menuMode) { menuMode = false; gameUi.setFocus(false); }
+                gameUi.cancelSynthPress();
+                synth = 0; synthLong = false; queuedN = 0; pendingTriangle = false; repeatAt = 0;
                 for (u32& k : repeatOrder) k = 0;
             }
             int synthX = 0, synthY = 0, synthNow = 0;   // (synthNow: the state this frame's input shows)
@@ -2761,7 +2769,11 @@ int main() {
                                     synthAtY = gameUi.focusY();
                                     synthLong = lng;
                                     synthUpAt = now + (synthLong ? 650 : 60);   // Square: held past the 0.5 s long press
-                                } else if (queuedN < 8) {
+                                } else {
+                                    if (queuedN == 8) {   // full: the newest press is the intent, the oldest drops - never eat the press just made
+                                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                                        --queuedN;
+                                    }
                                     queued[queuedN++] = {gameUi.focusX(), gameUi.focusY(), gameUi.focusGen(), lng};
                                 }
                             }
@@ -2823,7 +2835,7 @@ int main() {
                 if (rearGen != worldGen) { rearGen = worldGen; rearThroughNav = false; }
                 const int rawRear = compatRearHeld();
                 if (!rawRear) rearThroughNav = false;
-                if (menuMode && rawRear) rearThroughNav = true;
+                if ((menuMode || navWasMode || modalInputBlocked) && rawRear) rearThroughNav = true;   // held through navigation (or its exit frame, or a notice): no fresh section on the other side
                 pi.rear = modalInputBlocked || gameUi.wardrobeOpen(gs) || rearThroughNav ? 0 : rawRear;
             }
 #endif
@@ -2905,9 +2917,9 @@ int main() {
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.compKeys = &compKeys;
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
-            uiIn.touchUp = !revisionInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
+            uiIn.touchUp = !modalInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
 #if defined(W3D_COMPAT)
-            if (synthNow && !revisionInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
+            if (synthNow && !modalInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
                 uiIn.touchX = synthX;
                 uiIn.touchY = synthY;
                 uiIn.touched = synthNow == 1;
@@ -2921,6 +2933,8 @@ int main() {
             {
                 static int statusAge = 0;
                 static std::string status;
+                static int statusGen = -1;
+                if (statusGen != worldGen) { statusGen = worldGen; statusAge = 0; status.clear(); }   // relog: no companion status from the last character
                 if (!uiIn.offline) status.clear();
                 else if (statusAge++ % 20 == 0) status = g_login.offlineCompanionStatus();
                 uiIn.compStatus = status;

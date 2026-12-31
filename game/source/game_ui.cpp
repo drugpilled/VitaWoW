@@ -131,6 +131,11 @@ void GameUi::reset() {
     qsOn_ = false; qsAcc_ = 0; auctionHours_ = 1; auctionCat_ = auctionSub_ = 0;
     petSel_ = feedSel_ = stableSel_ = -1; petFeedList_ = false; petFeedShown_.clear();
     inspect_ = 0; gamePage_ = true;
+    phrasePage_ = 0; clicked_ = false; soundTab_ = soundPanel_ = 0xFF; soundTarget_ = 0; soundLevel_ = 0;
+    compResizeAvailable_ = false; qsX_ = qsY_ = qsW_ = qsH_ = 0;
+    mapU0_ = mapV0_ = 0; mapSpan_ = 1; mapRectX_ = mapRectY_ = 0; mapRectW_ = mapRectH_ = 1;
+    qareas_.clear(); barsView_ = nullptr; gameSess_ = nullptr; focusSig_ = 0; drawnPanel_ = Panel::Tabs;
+    weaponIcon_[0] = weaponIcon_[1] = ui::Image();
     for (uint64_t& v : lootSingle_) v = 0;
 }
 
@@ -864,6 +869,12 @@ void GameUi::cancelPress() {
     dirty_ = true;
 }
 
+void GameUi::cancelSynthPress() {
+    if (press_.active || drag_.active) dirty_ = true;
+    press_ = Press();
+    drag_ = Drag();
+}
+
 void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
     constexpr uint32_t kLongMs = 500;
     if (in.touched) {
@@ -873,7 +884,7 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         // the page changed since the buttons were drawn (an NPC window, a roll, death
         // arriving by itself): this press's buttons are stale, so it taps nothing and
         // the redraw catches up - never the button that used to sit there
-        if (focusSigInit_ && press_.sig != focusSig_) press_.cancelled = true;
+        if (focusSigInit_ && pageSignature(g, false) != focusSig_) press_.cancelled = true;
         press_.x0 = press_.x = in.touchX;
         press_.y0 = press_.y = in.touchY;
         press_.startMs = in.nowMs;
@@ -1624,7 +1635,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
             if (focusOn_ && tab_ != Tab::Settings) focusStale_ = true;   // Settings lands on its sub-tab above
-            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
+            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
             break;
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);

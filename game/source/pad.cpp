@@ -39,7 +39,7 @@ namespace {
 // A hand-edited number as written: a comma decimal ("1,2" in most of the game's
 // languages), and an exponent past float range ("1e999") is a huge number to clamp,
 // not a non-number to drop for the default. Literal nan/inf stay non-values.
-bool parseValue(const char* s, float& out) {
+bool parseValue(const char* s, float& out, bool switchWord = true) {
     while (*s == ' ' || *s == '\t' || *s == '=' || *s == '"') ++s;
     std::string t(s);
     {   // a leading comma decimal (",5" / "-,5" = 0.5 in most of the game's languages)
@@ -57,6 +57,7 @@ bool parseValue(const char* s, float& out) {
         if (errno == ERANGE) { out = v < 0 ? -1e30f : 1e30f; return true; }   // overflow: clamp like any past-range value
         return false;
     }
+    if (!switchWord) return false;   // "language on" is not a choice: only a switch key takes a switch word
     std::string w;
     for (const char* q = s; *q && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n' && *q != '#' && *q != ';' && *q != '"'; ++q)
         w += (char)tolower((unsigned char)*q);
@@ -67,12 +68,26 @@ bool parseValue(const char* s, float& out) {
 // The shortest decimal that reads back as the same float: a hand-edited 0.123456
 // survives a save instead of being rounded to the two places the file used to keep.
 std::string fmtFloat(float v) {
-    char b[64];
+    char b[96];
     for (int prec = 1; prec <= 9; ++prec) {
         snprintf(b, sizeof b, "%.*g", prec, (double)v);
         if (strtof(b, nullptr) == v) break;
     }
-    return b;
+    std::string out(b);
+    if (out.find_first_of("eE") != std::string::npos) {
+        // A settings file a player edits by hand says 0.00001, not 1e-05: expand the
+        // scientific form when a plain decimal still reads back as the same float.
+        for (int prec = 0; prec <= 15; ++prec) {
+            snprintf(b, sizeof b, "%.*f", prec, (double)v);
+            std::string plain(b);
+            if (plain.find('.') != std::string::npos) {
+                while (!plain.empty() && plain.back() == '0') plain.pop_back();
+                if (!plain.empty() && plain.back() == '.') plain.pop_back();
+            }
+            if (strtof(plain.c_str(), nullptr) == v) return plain;
+        }
+    }
+    return out;
 }
 }  // namespace
 bool PadConfig::load(const char* path) {
@@ -81,13 +96,13 @@ bool PadConfig::load(const char* path) {
     if (!f) return false;
     preserved.clear();   // unknown keys and comments ride through a save instead of being wiped by it
     auto keepLine = [&](const std::string& l) {
-        if (preserved.size() < 8192) { preserved += l; if (l.empty() || l.back() != '\n') preserved += '\n'; }
+        if (preserved.size() < 65536) { preserved += l; if (l.empty() || l.back() != '\n') preserved += '\n'; }
     };
     // One "key value" a line, a bad line skipped: the old fscanf loop stopped at the first
     // line it could not read, so one hand-edited or torn line silently dropped every setting
     // below it (and the next save sealed the loss). nan/inf are not values either: %f read
     // them, and (int)nan is undefined.
-    char line[256];
+    std::string line;
     savepaths::BoundedLineReader reader(f, 64 * 1024, 4096);
     // A hand-edited value past its range clamps to the nearest end, instead of being
     // dropped so the default silently takes its place (uiscale 2 read as 1.0, not 1.2).
@@ -97,9 +112,9 @@ bool PadConfig::load(const char* path) {
     auto setI = [&](int& dst, float v, int lo, int hi) {
         if (v == floorf(v)) dst = (int)clampF(v, (float)lo, (float)hi);
     };
-    while (reader.next(line, sizeof line)) {
+    while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
-        char* s = line;
+        char* s = line.data();
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
             s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         char key[32];
@@ -119,7 +134,15 @@ bool PadConfig::load(const char* path) {
             continue;
         }
         float v = 0;
-        if (!parseValue(s + klen, v)) { keepLine(rawLine); continue; }   // unreadable: kept, not sealed away
+        static const char* const kSwitchKeys[] = {
+            "face", "camfollow", "toggle", "companionclassicons", "companionkeys", "l3r3keys", "npcnames",
+            "bigwindows", "spellranks", "compass", "compassquest", "minimap", "tapportrait", "tapclear",
+            "invert", "tracker", "doodads", "stats", "bigtext", "darkmode", "dimhud", "bubbles", "screenchat",
+            "autotabs", "perflog", "fourthcore", "gpuearly", "vsync", "autodetail", "fadein", "staticbatch",
+            "pvs", "interiors", "skymodels", "daylight", "weather", "glare", "godrays", "zonefog"};
+        bool switchKey = false;
+        for (const char* k : kSwitchKeys) switchKey = switchKey || !strcmp(key, k);
+        if (!parseValue(s + klen, v, switchKey)) { keepLine(rawLine); continue; }   // unreadable (or a switch word on a number/choice): kept, not sealed away
         bool known = true;
         if (!strcmp(key, "scheme")) { int sc = scheme == PadScheme::Old3DS ? 1 : 0; setI(sc, v, 0, 1); scheme = sc ? PadScheme::Old3DS : PadScheme::New3DS; }
         else if (!strcmp(key, "dead")) stickDead = clampF(v, 0.02f, 0.4f);
@@ -262,15 +285,17 @@ float CameraFollow::update(float camYaw, float charYaw, float dt, bool manualTur
 constexpr u32 kSelectChord = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_X | KEY_A | KEY_B | KEY_Y |
                              KEY_START | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
 void Pad::selectKeys(const PadInput& in, PadOut& o) {
+    const bool start = (in.down & KEY_START) || (in.held & KEY_START);   // START beats SELECT: the menu only, no tab turn or target menu rides along
     if (in.down & KEY_SELECT) selectCombo_ = (in.held & kSelectChord) != 0;
-    if (in.held & KEY_SELECT) {
+    if (start && ((in.held & KEY_SELECT) || (in.down & KEY_SELECT) || (in.up & KEY_SELECT))) selectCombo_ = true;
+    if ((in.held & KEY_SELECT) && !start) {
         if (in.down & kSelectChord) selectCombo_ = true;
         if (in.down & KEY_DLEFT) { o.tabDelta = -1; selectCombo_ = true; }
         if (in.down & KEY_DRIGHT) { o.tabDelta = 1; selectCombo_ = true; }
     }
     if ((in.up & KEY_SELECT) && (in.down & kSelectChord)) selectCombo_ = true;   // let go as another button lands: still a chord
     // WoWVita: a tap of SELECT (no D-pad with it) opens / closes the target's menu (Triangle's old job)
-    if ((in.up & KEY_SELECT) && !selectCombo_) o.context = true;
+    if ((in.up & KEY_SELECT) && !selectCombo_ && !start) o.context = true;
     // Stage 5.31: a tap no longer switches to the free camera (it went on by accident, the user asked for it gone).
     o.freeCamera = false;
 }
@@ -308,8 +333,8 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     if (selectRear_) tabs.context = false;   // SELECT with a rear section is that section's chord, no target menu,
                                              // even if the rear touch let go before SELECT did
     if (in.up & KEY_SELECT) selectRear_ = false;
-    if (in.held & KEY_SELECT) {   // the chord buttons belong to SELECT: none of them acts on its own
-        selectSuppress_ |= in.held & kSelectChord;
+    if (in.held & KEY_SELECT) {   // the chord buttons belong to SELECT: none of them acts on its own (START excepted: it beats SELECT)
+        selectSuppress_ |= in.held & kSelectChord & ~(u32)KEY_START;
         xArmed_ = false;   // a Triangle held into SELECT is not "next enemy" on its release
     }
     // ...and a chord button still held after SELECT is released stays dead until it is let go,

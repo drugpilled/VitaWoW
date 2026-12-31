@@ -541,7 +541,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     // The 250 ms gate never keeps stale buttons: a page that changed by itself (an NPC
     // window, a roll, death) redraws at once, however fresh the last draw is.
     if (!dirty_ && g.chatCount == lastChat_ && in.nowMs - lastDrawMs_ < 250 &&
-        (!focusSigInit_ || pageSignature(g) == focusSig_)) return false;
+        (!focusSigInit_ || pageSignature(g, false) == focusSig_)) return false;
     dirty_ = false;
     lastChat_ = g.chatCount;
     lastDrawMs_ = in.nowMs;
@@ -559,6 +559,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     qsOn_ = false;   // 6.94: the quest windows set it when they draw
     list_.rect(0, 0, kTouchW, kTouchH, kBg);
     const Panel p = panel(g);
+    drawnPanel_ = p;
     header(g, panelTitle(g, p));
     list_.clip(0, kTop, kTouchW, kContentH);
     drawPanel(g, in);
@@ -583,7 +584,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     }
     {   // the page identity: any change re-lands the focus and bumps the generation, so a
         // queued press from the old page never fires on the new one (pageSignature)
-        const uint64_t sig = pageSignature(g);
+        const uint64_t sig = pageSignature(g, false);   // identity, not selection: picking a row neither yanks focus nor drops queued presses
         if (focusSigInit_ && sig != focusSig_) { if (focusOn_) focusStale_ = true; ++focusGen_; }
         focusSig_ = sig;
         focusSigInit_ = true;
@@ -601,7 +602,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
 // selections that decide what sits under a given spot. Any change means the last drawn
 // buttons (and a press captured on them) are stale: an NPC window opening by itself, a
 // confirm, a card, the keyboard, a page turn, a new selection...
-uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
+uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection) const {
     uint64_t sig = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
     mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
@@ -612,34 +613,44 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
     mix((card_ ? 1 : 0) | (bindArmed_ ? 2 : 0) | (drag_.active ? 4 : 0) | (phrases_ ? 8 : 0) |
         (kb_.on ? 16 : 0) | (petFeedList_ ? 32 : 0) | (moveOpen_ ? 64 : 0) | (splitOpen_ ? 128 : 0) |
         (useOnPick_ ? 256 : 0) | (craftPick_ ? 512 : 0) | (lootPick_ >= 0 ? 1024 : 0) | (compGiveOpen_ ? 2048 : 0));
-    mix((uint64_t)(page_ + 64 * selected_ + 4096 * (bagFilter_ + 1) + 32768 * chatChannel_ + 262144 * (socialSel_ + 1)));
-    mix((uint64_t)(talentSel_ + 1) + 64 * (vendorSel_ + 1) + 4096 * vendorPage_ + 32768 * (realmSel_ + 1) +
-        262144 * (rewardPick_ + 1) + 2097152 * questScroll_);
+    mix((uint64_t)(page_ + 4096 * (bagFilter_ + 1) + 32768 * chatChannel_));
+    mix((uint64_t)(4096 * vendorPage_ + 2097152 * questScroll_));
+    if (selection) {
+        mix((uint64_t)(selected_ + 64 * (socialSel_ + 1) + 4096 * (talentSel_ + 1) + 262144 * (vendorSel_ + 1)));
+        mix((uint64_t)((realmSel_ + 1) + 64 * (rewardPick_ + 1)));
+    }
     mix(questKey_); mix(windowNpc_); mix(infoEntry_); mix(infoSpell_);
     mix((uint64_t)confirmAct_ + 256 * (uint64_t)(confirmArg_ + 1));
     mix((uint64_t)compFilter_ + 8 * (uint64_t)compClass_ + 64 * (uint64_t)compRole_ + 512 * (uint64_t)(compSpec_ + 1));
-    mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1) + 64 * (uint64_t)(compGearSel_ + 1));
-    mix(mapPickMap_); mix(mapPickArea_); mix(skillSel_);
+    mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1));
+    if (selection) mix((uint64_t)(compGearSel_ + 1));
+    mix(mapPickMap_); mix(mapPickArea_);
+    if (selection) mix(skillSel_);
     // The rest of what decides what sits under a spot (omitted before: a press captured
     // on one of these pages fired on the next - another NPC's window, another roll,
     // a different selection/page of the same panel).
-    mix((uint64_t)(compGearScroll_ + 1) + 64 * (uint64_t)(compGiveSel_ + 1) + 4096 * (uint64_t)compGivePage_ +
-        262144 * (uint64_t)compGiveQty_ + 16777216 * (uint64_t)(compPickArg_ + 1));
+    mix((uint64_t)(compGearScroll_ + 1) + 4096 * (uint64_t)compGivePage_ +
+        (selection ? 64 * (uint64_t)(compGiveSel_ + 1) : 0) +
+        262144 * (uint64_t)compGiveQty_ + (selection ? 16777216 * (uint64_t)(compPickArg_ + 1) : 0));   // compPickArg follows the picked row: selection, not identity
     mix((compPickInBag_ ? 1 : 0) | (compPickHeirloom_ ? 2 : 0) | (compGearReturn_ ? 4 : 0) |
         (trainerAll_ ? 8 : 0) | (craftHaveMats_ ? 16 : 0) | (pinned_ ? 32 : 0) | (place_.on ? 64 : 0));
     mix(lookTarget_); mix((uint64_t)lookSlot_ + 64 * (uint64_t)lookPage_ + 4096 * (uint64_t)lookPreset_);
     mix((uint64_t)bookPage_ + 4096 * (uint64_t)bookLine_ + 262144 * (uint64_t)chatScroll_ +
         16777216 * (uint64_t)mapZoom_);
-    mix(skillFolded_); mix(craftSkill_); mix(craftSel_);
+    mix(skillFolded_); mix(craftSkill_);
+    if (selection) mix(craftSel_);
     mix((uint64_t)craftChipOff_ + 64 * (uint64_t)craftLeft_ + 4096 * (uint64_t)splitCount_ +
         262144 * (uint64_t)shownSection_ + 16777216 * (uint64_t)shownSet_ + 1073741824ull * (uint64_t)shownCompSet_);
-    mix((uint64_t)(bankSel_ + 1) + 64 * (uint64_t)(bankBagSel_ + 1) + 4096 * (uint64_t)(taxiSel_ + 1) +
-        262144 * (uint64_t)(mailSel_ + 1) + 16777216 * (uint64_t)(auctionSel_ + 1));
-    mix((uint64_t)(auctionSellItem_ + 1) + 64 * (uint64_t)auctionCat_ + 4096 * (uint64_t)auctionSub_ +
-        262144 * (uint64_t)auctionHours_ + 16777216 * (uint64_t)(tradeSel_ + 1));
-    mix((uint64_t)(petSel_ + 1) + 64 * (uint64_t)(feedSel_ + 1) + 4096 * (uint64_t)(stableSel_ + 1) +
-        262144 * (uint64_t)(trainerSel_ + 1) + 16777216 * (uint64_t)(logSel_ + 1));
-    mix(inspect_); mix(buffSel_); mix(useOnSpell_); mix((uint64_t)itemTipScroll_ + 64 * (uint64_t)deathKey_);
+    mix((uint64_t)auctionCat_ + 4096 * (uint64_t)auctionSub_ + 262144 * (uint64_t)auctionHours_);
+    if (selection) {
+        mix((uint64_t)(bankSel_ + 1) + 64 * (uint64_t)(bankBagSel_ + 1) + 4096 * (uint64_t)(taxiSel_ + 1) +
+            262144 * (uint64_t)(mailSel_ + 1) + 16777216 * (uint64_t)(auctionSel_ + 1));
+        mix((uint64_t)(auctionSellItem_ + 1) + 64 * (uint64_t)(tradeSel_ + 1));
+        mix((uint64_t)(petSel_ + 1) + 64 * (uint64_t)(feedSel_ + 1) + 4096 * (uint64_t)(stableSel_ + 1) +
+            262144 * (uint64_t)(trainerSel_ + 1) + 16777216 * (uint64_t)(logSel_ + 1));
+        mix(buffSel_);
+    }
+    mix(inspect_); mix(useOnSpell_); mix((uint64_t)itemTipScroll_ + 64 * (uint64_t)deathKey_);
     mix((uint64_t)infoReturn_ + 16 * (uint64_t)confirmReturn_ + 256 * (uint64_t)kbReturn_);
     // The session's windows themselves: the same panel at another NPC / corpse / roll /
     // invite / trade partner is another page.
@@ -653,6 +664,29 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
     mix(g.duel.arbiter); mix(g.duel.opponent);
     mix((uint64_t)g.groupInviteFrom.size()); mix((uint64_t)g.guildInviteFrom.size());
     mix(g.questDialog.npc); mix(g.questDialog.quest); mix((uint64_t)g.questDialog.kind);
+    // Identity the signature used to omit: another keyboard page / bind / picker
+    // target / map view / content list under the same panel is another page, and a
+    // press or queued press captured on the old one must not fire on it.
+    mix((uint64_t)phrasePage_ + 8 * (kb_.numbers ? 1 : 0) + 16 * (kb_.shift ? 1 : 0) +
+        32 * (kb_.caps ? 1 : 0) + 64 * (uint64_t)kb_.page);
+    for (char c : chatDest_) mix((uint64_t)(unsigned char)c);
+    mix((uint64_t)bindWhat_.type + 256 * (uint64_t)bindWhat_.id);
+    mix(useOnFrom_.guid); mix(useOnFrom_.entry); mix(infoItem_.guid); mix(infoItem_.entry);
+    mix(vendorNpc_); mix(compassQuest_); mix((uint64_t)(mailItem_ + 1));
+    mix((uint64_t)(mapCu_ * 4096) + 8192 * (uint64_t)(mapCv_ * 4096) +
+        (mapPanned_ ? 1ull << 40 : 0) + (mapUnits_ ? 1ull << 41 : 0) + (mapQuests_ ? 1ull << 42 : 0));
+    for (uint32_t v : lookDraft_) mix(v);
+    mix((compChangeBag_ ? 1 : 0) | (compResizeAvailable_ ? 2 : 0) | (bigText_ ? 4 : 0) | (windowEnlarged_ ? 8 : 0));
+    if (panel(g) == Panel::Context) mix(g.target());   // the context menu is the target's; elsewhere a target change is a selection, not a new page
+    for (const auto& r : g.lootRolls) { mix(r.looted); mix(r.itemId); mix(r.slot); }
+    mix((uint64_t)g.gossip.options.size() + 64 * (uint64_t)g.gossip.quests.size());
+    mix((uint64_t)g.vendor.items.size()); mix((uint64_t)g.trainer.spells.size());
+    mix((uint64_t)g.questDialog.list.size() + 64 * (uint64_t)g.questDialog.choices.size() +
+        4096 * (uint64_t)g.questDialog.rewards.size() + 262144 * (uint64_t)g.questDialog.required.size() +
+        (g.questDialog.completable ? 1ull << 40 : 0));
+    mix((uint64_t)g.mail.mails.size()); mix((uint64_t)g.auction.results.size() + 64 * (uint64_t)g.auction.owned.size());
+    mix((uint64_t)g.stable.pets.size()); mix(g.pet.guid); mix((uint64_t)g.pet.spells.size());
+    for (const auto& it : g.trade.myItems) mix(it.guid);
     return sig;
 }
 
@@ -662,6 +696,7 @@ bool GameUi::focusable(const Button& b) const {
     // While the item card is up, navigation stays on the card: D-pad focus on a button
     // under it let Cross close the card and tap that button in one press.
     if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;
+    if (b.act == Act::Tab && drawnPanel_ != Panel::Tabs) return false;   // a modal panel keeps navigation: Down must not escape to the tab bar
     if (b.act == Act::Pin || b.act == Act::Enlarge) return false;   // header chrome, touch only: Up from a sub-tab landed on it
     const int cx = b.cx(), cy = b.cy();
     if (cx < 0 || cy < 0 || cx >= kTouchW || cy >= kTouchH) return false;

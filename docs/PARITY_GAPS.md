@@ -60,7 +60,11 @@ Rate.Rest, Raid.MCRunes, Time.DayLength, Raid.Lockouts, Holidays, Party.Hardcore
 Social aggro, fall damage, drowning and raid allies / size are not rules: those keys are
 ignored, and the behaviour is always stock. The old realm-wide Companion.AutoGear is not a
 rule either, but it is read and written back: it only carries over into each companion's own
-AutoGear setting when an older save is first loaded.
+AutoGear setting when an older save is first loaded (the stock reset resets it too).
+Hand edits survive a save whole: unreadable lines, unknown keys, comments and lines past
+255 chars are written back as written, a UTF-16 file with or without a BOM reads and its
+notes come back as text, switch words (on/off/yes/no) count only on switch keys, and
+small values write as plain decimals, never scientific notation.
 
 
 **Parity sweep 4** (not in the list before): quests now teach / cast their reward spells (RewSpell / RewSpellCast: Defensive

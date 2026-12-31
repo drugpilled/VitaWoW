@@ -147,12 +147,26 @@ bool keyIs(const std::string& key, const char* want) {
 // The shortest decimal that reads back as the same float, so a hand-edited
 // visibility distance survives a save at the precision it was written.
 std::string fmtFloat(float v) {
-    char b[64];
+    char b[96];
     for (int prec = 1; prec <= 9; ++prec) {
         std::snprintf(b, sizeof b, "%.*g", prec, (double)v);
         if (std::strtof(b, nullptr) == v) break;
     }
-    return b;
+    std::string out(b);
+    if (out.find_first_of("eE") != std::string::npos) {
+        // A conf a player edits by hand says 0.00001, not 1e-05: expand the scientific
+        // form when a plain decimal still reads back as the same float.
+        for (int prec = 0; prec <= 15; ++prec) {
+            std::snprintf(b, sizeof b, "%.*f", prec, (double)v);
+            std::string plain(b);
+            if (plain.find('.') != std::string::npos) {
+                while (!plain.empty() && plain.back() == '0') plain.pop_back();
+                if (!plain.empty() && plain.back() == '.') plain.pop_back();
+            }
+            if (std::strtof(plain.c_str(), nullptr) == v) return plain;
+        }
+    }
+    return out;
 }
 bool& loadedFlag() { static bool loaded = false; return loaded; }
 std::string& preservedLines() { static std::string p; return p; }   // unknown keys / comments, written back verbatim
@@ -202,6 +216,7 @@ void realmOptionCycle(int i, int dir) {
 
 void realmResetDefaults() {
     loadedFlag() = true;   // stock on purpose: ensure-loaded must not reload the conf over it
+    g_legacyCompanionAutoGear = true;   // the stock reset resets it too, like every other rule it writes back
     g_socialAggro = true;
     g_realm.fallDamage = true;
     g_realm.drowning = true;
@@ -224,19 +239,18 @@ bool realmLoad(const char* path) {
     if (!path) { savepaths::migrateKnownSaveFiles(); path = def.c_str(); }   // adopt old realm rules + switch files
     realmResetDefaults();
     preservedLines().clear();
-    g_legacyCompanionAutoGear = true;
     FILE* f = std::fopen(path, "rb");
     if (!f) {   // Only the legacy durability switch still counts.
         g_durability = !fileExists(savepaths::versionFile("offline_durability_off.txt").c_str());
         return false;
     }
-    char line[256];
+    std::string line;
     int n = 0;
     Opt* t = table(n);
     savepaths::BoundedLineReader reader(f, 256 * 1024, 8192);
     auto keepLine = [&](const std::string& l) {
         std::string& p = preservedLines();
-        if (p.size() < 16384) { p += l; if (l.empty() || l.back() != '\n') p += '\n'; }
+        if (p.size() < 262144) { p += l; if (l.empty() || l.back() != '\n') p += '\n'; }
     };
     // the comments realmSave itself writes are not preserved (they would duplicate every save)
     auto generatedComment = [&](const std::string& l) {
@@ -250,9 +264,9 @@ bool realmLoad(const char* path) {
         for (int i = 0; i < n; ++i) if (t == std::string("# ") + table(n)[i].help) return true;
         return false;
     };
-    while (reader.next(line, sizeof line)) {
+    while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
-        char* s = line;
+        char* s = line.data();
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
             s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         while (*s == ' ' || *s == '\t') ++s;
@@ -274,8 +288,8 @@ bool realmLoad(const char* path) {
         if (keyIs(key, "Companion.AutoGear")) {
             bool parsed = false;
             const bool val = switchValue(switchWord(v), parsed);
-            if (parsed) g_legacyCompanionAutoGear = val;   // a word that is not a switch value keeps the default
-            keepTrailingComment();
+            if (parsed) { g_legacyCompanionAutoGear = val; keepTrailingComment(); }
+            else keepLine(rawLine);   // unreadable: kept as written, not sealed away by the next save
             continue;
         }
         // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
@@ -283,13 +297,14 @@ bool realmLoad(const char* path) {
         // grid activation distance, clamped like vMaNGOS to [45, a grid's width]).
         if (keyIs(key, "GridUnload") || keyIs(key, "GridCleanUpDelay") ||
             keyIs(key, "Visibility.Distance.Continents") || keyIs(key, "Visibility.Distance.Instances")) {
+            bool parsed = false;
             if (keyIs(key, "GridUnload")) {   // a switch like the rest: off/on/0.0 read as written
-                bool parsed = false;
                 const bool val = switchValue(switchWord(v), parsed);
                 if (parsed) g_realm.gridUnload = val;
             } else {
                 double x = 0;
-                if (parseNumber(v, x)) {
+                parsed = parseNumber(v, x);
+                if (parsed) {
                     if (keyIs(key, "GridCleanUpDelay"))   // clamped before the cast: a huge hand-edited value overflowed it
                         g_realm.gridCleanUpDelayMs = (uint32_t)std::llround(std::min(2147483647.0, std::max(60000.0, x)));
                     else if (keyIs(key, "Visibility.Distance.Continents"))
@@ -298,15 +313,15 @@ bool realmLoad(const char* path) {
                         g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
                 }
             }
-            keepTrailingComment();
+            if (parsed) keepTrailingComment();
+            else keepLine(rawLine);   // unreadable (a switch word on a number, say): kept as written
             continue;
         }
-        bool known = false;
+        bool known = false, parsed = false;
         for (int i = 0; i < n; ++i) {
             if (keyIs(key, t[i].key)) known = true;
             if (!keyIs(key, t[i].key)) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
-                bool parsed = false;
                 const bool val = switchValue(switchWord(v), parsed);
                 if (parsed) *t[i].b = val;
             }
@@ -314,7 +329,8 @@ bool realmLoad(const char* path) {
                 double xd = 0;
                 // a value that is not a number keeps the default: atof read "banana" as 0,
                 // silently zeroing a rate (no XP, instant respawns) on a hand-edited line
-                if (parseNumber(v, xd)) {
+                parsed = parseNumber(v, xd);
+                if (parsed) {
                     const float x = (float)xd;
                     // past the range clamps to the nearest end (then the per-choice clamps
                     // below), instead of dropping to the default: 1000 read as the page's
@@ -328,7 +344,7 @@ bool realmLoad(const char* path) {
                 }
             }
         }
-        if (!known) keepLine(rawLine);   // an unknown key (another build's, a hand note): written back as-is
+        if (!known || !parsed) keepLine(rawLine);   // unknown, or unreadable as written: written back as-is, not sealed away
         else keepTrailingComment();
     }
     std::fclose(f);

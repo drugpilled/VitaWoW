@@ -152,6 +152,7 @@ public:
                compGiveOpen_ || petFeedList_;
     }
     void cancelPress();   // a finger still down taps nothing (Circle closed its window from outside)
+    void cancelSynthPress();   // a made-up press / drag is gone whole (a modal notice owns the screen: no release leaks under it)
 
     enum class Act : uint8_t {
         Tab, Release, Reclaim, ResAccept, ResDecline, HealerYes, HealerNo, HealerTalk, LootItem, LootMoney, LootAll, LootClose,
@@ -409,7 +410,12 @@ private:
     uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays)
     bool focusSigInit_ = false;
     bool focusable(const Button& b) const;
-    uint64_t pageSignature(const w3n::GameSession& g) const;   // identity of the page under the buttons (focus/press staleness)
+    // Identity of the page under the buttons. With selection=false it is the page
+    // itself (panel/tab/sub-page/overlay/NPC/content), not which row is picked:
+    // picking a row must not yank the focus to the top or drop a queued press,
+    // while a finger press still cancels if the selection moves under it.
+    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true) const;
+    Panel drawnPanel_ = Panel::Tabs;   // the panel the buttons were last drawn for (tab-bar focus stays out of modal panels)
     void focusFirst();   // land on the first content button of the page as drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;

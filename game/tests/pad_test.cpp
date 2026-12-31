@@ -162,7 +162,7 @@ int main() {
         press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_DRIGHT);
         press(ps, f, 0, KEY_SELECT);
         q = press(ps, f, KEY_SELECT, KEY_START);
-        CHECK(!q.menu, "SELECT + START: no main menu");
+        CHECK(q.menu && q.tabDelta == 0, "START beats SELECT: the main menu only");
         CHECK(!press(ps, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context, "SELECT + START: no target menu either");
     }
     {   // a mode switch clears toggled sections; Square held with another button is not alone
@@ -568,6 +568,20 @@ int main() {
             PadConfig u;
             CHECK(u.load("/tmp/w3d_pad_test3.txt") && u.drawDist == 3 && !u.doodads && u.musicVol == 7,
                   "UTF-16%s pad.txt reads whole", be ? "BE" : "LE");
+        }
+        for (int be = 0; be <= 1; ++be) {   // UTF-16 without a BOM: detected, and its notes survive a save as text
+            FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "wb");
+            const char* txt = "# mine\ndist 3\ndoodads off\n";
+            for (const char* q = txt; *q; ++q) {
+                if (be) std::fputc(0, fp);
+                std::fputc(*q, fp);
+                if (!be) std::fputc(0, fp);
+            }
+            std::fclose(fp);
+            PadConfig u;
+            CHECK(u.load("/tmp/w3d_pad_test3.txt") && u.drawDist == 3 && !u.doodads,
+                  "UTF-16%s without a BOM reads whole", be ? "BE" : "LE");
+            CHECK(u.text().find("# mine") != std::string::npos, "a no-BOM UTF-16 note is preserved");
         }
         FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
         std::fputs("\"FACE\" = \"off\"\nToggle YES\nminimap=false\nuiscale 1,2\nmusic 1e999\n"
@@ -1031,6 +1045,25 @@ int main() {
               "an interrupted atomic write recovers the previous pad.txt");
         std::remove("pad_audit_test.txt");
         std::remove("pad_audit_test.txt.old");
+    }
+    {   // a switch word on a number/choice is unreadable (kept, not read as 1); a line
+        // past 255 chars is preserved whole; a tiny float writes plain, not scientific
+        FILE* mf = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("language on\ndist yes\nuiscale on\nface off\n# ", mf);
+        for (int i = 0; i < 300; ++i) std::fputc('x', mf);
+        std::fputs("\nmusic 4\n", mf);
+        std::fclose(mf);
+        PadConfig w;
+        PadConfig defw;
+        CHECK(w.load("/tmp/w3d_pad_test3.txt") && w.lang == defw.lang && w.drawDist == defw.drawDist &&
+              w.uiScale == defw.uiScale && !w.faceMovement && w.musicVol == 4,
+              "switch words only on switches; the setting below a long line still reads");
+        const std::string txt = w.text();
+        CHECK(txt.find("language on") != std::string::npos && txt.find(std::string(300, 'x')) != std::string::npos,
+              "unreadable and >255-char lines are written back whole");
+        PadConfig tiny;
+        tiny.lodPixels = 0.00001f;
+        CHECK(tiny.text().find("lodpx 0.00001") != std::string::npos, "fmtFloat writes plain decimal, not 1e-05");
     }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -38,6 +38,7 @@ Gl glyphOf(const ui::FontView& f, ui::Font which, uint32_t cp) {
         {0xDA, 'U', 'U'}, {0xD9, 'U', 'U'}, {0xDB, 'U', 'U'}, {0xDC, 'U', 'U'},
         {0xF1, 'n', 'n'}, {0xD1, 'N', 'N'}, {0xE7, 'c', 'c'}, {0xC7, 'C', 'C'}, {0xDF, 's', 's'},
         {0xE6, 'a', 'a'}, {0xC6, 'A', 'A'}, {0x153, 'o', 'o'}, {0x152, 'O', 'O'}, {0xBF, '?', '?'}, {0xA1, '!', '!'},
+        {0xBA, 'o', 'o'}, {0xAA, 'a', 'a'},   // the Spanish/Portuguese ordinal signs (4.º / 4º): a small o/a, not '?'
         // curly quotes / apostrophe and German low-high quotes when the pack's font lacks them: the ASCII sign, not '?'
         {0x2018, '\'', '\''}, {0x2019, '\'', '\''}, {0x201A, ',', ','}, {0x201C, '"', '"'}, {0x201D, '"', '"'},
         {0x201E, '"', '"'}, {0x2039, '<', '<'}, {0x203A, '>', '>'}, {0x178, 'Y', 'Y'},

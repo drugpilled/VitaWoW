@@ -1891,7 +1891,7 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
             opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
             y += rs;
-            label(btnText(tr("{ZL} / {ZR} + rear", "{ZL} / {ZR} + задняя")).c_str());   // hold-vs-toggle governs every key section, rear included
+            label(btnText(tr("{ZL} / {ZR} + rear", "{ZL} / {ZR} + задн. панель")).c_str());   // hold-vs-toggle governs every key section, rear included
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);
             opt(220, 96, tr("Toggle", "Переключать"), c.toggleModifiers, 31);
             y += rs;
@@ -2135,7 +2135,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);   // the state in force, lit either way
         btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
-        snprintf(b, sizeof b, "%s %d%%", tr("Folded", "Свёрнутая"), c.barOpacity);   // the folded window's bar: how solid it stays
+        snprintf(b, sizeof b, "%s %d%%", tr("Folded", "Свёрнуто"), c.barOpacity);   // the folded window's bar: how solid it stays
         textShrink(262, y + 4, b, 46, kText, true, true);   // the gap between its steppers, clear of + at 290
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
         y += rs;

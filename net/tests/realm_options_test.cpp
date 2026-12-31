@@ -161,6 +161,55 @@ int main() {
         std::fclose(rf);
         assert(again == all);   // preserved lines and generated comments do not duplicate
     }
+    // unreadable known lines, switch words on numbers, a >255-char note and UTF-16
+    // without a BOM all survive; the stock reset resets AutoGear; tiny rates write plain
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Durability=banana\nRate.XP.Kill=on\nGridCleanUpDelay=yes\nCompanion.AutoGear=maybe\n# ", f);
+    for (int i = 0; i < 300; ++i) std::fputc('y', f);
+    std::fputs("\nRate.Drop.Money=0.00001\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_durability && g_realm.xpKill == 1 && g_realm.gridCleanUpDelayMs == 300000 && g_legacyCompanionAutoGear);
+    assert(realmSave(path));
+    {
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[1024];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("Durability=banana") != std::string::npos);
+        assert(all.find("Rate.XP.Kill=on") != std::string::npos);
+        assert(all.find("GridCleanUpDelay=yes") != std::string::npos);
+        assert(all.find("Companion.AutoGear=maybe") != std::string::npos);
+        assert(all.find(std::string(300, 'y')) != std::string::npos);
+        assert(all.find("Rate.Drop.Money = 0.00001") != std::string::npos);
+        assert(all.find("1e-05") == std::string::npos);
+        assert(realmLoad(path)); assert(realmSave(path));
+        rf = std::fopen(path, "r"); assert(rf);
+        std::string again;
+        while (std::fgets(buf, sizeof buf, rf)) again += buf;
+        std::fclose(rf);
+        assert(again == all);   // preserved unreadable lines do not duplicate
+    }
+    for (int be = 0; be <= 1; ++be) {
+        f = std::fopen(path, "wb"); assert(f);
+        const char* txt = "# mine\nDurability=0\nCompanion.AutoGear=0\n";
+        for (const char* q = txt; *q; ++q) {
+            if (be) std::fputc(0, f);
+            std::fputc(*q, f);
+            if (!be) std::fputc(0, f);
+        }
+        std::fclose(f);
+        assert(realmLoad(path));
+        assert(!g_durability && !g_legacyCompanionAutoGear);
+        assert(realmSave(path));
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[512];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("# mine") != std::string::npos);   // preserved as text
+    }
+    realmResetDefaults();
+    assert(g_legacyCompanionAutoGear);   // the stock reset resets AutoGear too
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

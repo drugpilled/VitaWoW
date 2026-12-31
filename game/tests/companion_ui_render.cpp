@@ -705,6 +705,21 @@ int main(int argc, char** argv) {
                 snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
                 shot(nm);
                 noOverlap();
+                if (page == 2) {   // Crowds: the real "All creatures" label of this language, drawn whole
+                    const char* label = ::ui::tr("All creatures", "Все существа");
+                    const int tw = HudList::width(label, ::ui::Font::Small);
+                    bool found = false;
+                    for (const auto& b : ui.buttons())
+                        if (b.act == GameUi::Act::Setting && b.arg == 83) {
+                            found = true;
+                            // btn() draws a label whole at full size, or shrunk while the shrink
+                            // stays at/above its 0.65 floor (the sweep above counts those glyphs);
+                            // below the floor it would cut. The shared row must keep it whole.
+                            require(100 * (b.w - 6) >= 65 * tw, "All creatures drawn whole in this language");
+                            require(b.x + b.w == 316, "crowds row still spans its column");
+                        }
+                    require(found, "All creatures button on the Graphics page");
+                }
             }
         }
         // the other half of every two-state label (off/no- variants, volume at zero,
@@ -1050,6 +1065,22 @@ int main(int argc, char** argv) {
                 require(!ui.focusable(b) || b.picker, "only the assignment window's own buttons are focusable");
             }
             require(rows >= 3 && cells > 0, "spell rows and hotkey cells both registered");
+            {   // touch follows focus: the window's title/gaps tap nothing underneath (the
+                // spell rows), its own cells still tap, and the header/tab bar stay tappable
+                const auto* gap = ui.hit(10, GameUi::kTop + 10);   // the title, left of Cancel
+                require(gap && gap->act == GameUi::Act::ModalBlock && gap->picker && !ui.focusable(*gap),
+                        "assignment title taps nothing under the window");
+                const auto* corner = ui.hit(4, GameUi::kTabY - 4);   // a bottom gap of the window
+                require(corner && corner->act == GameUi::Act::ModalBlock,
+                        "assignment gap taps nothing under the window");
+                const auto* pin = ui.hit(kTouchW - 12, 10);
+                require(pin && pin->act == GameUi::Act::Pin, "header stays tappable while binding");
+                const auto* tab = ui.hit(20, GameUi::kTabY + 20);
+                require(tab && tab->act == GameUi::Act::Tab, "tab bar stays tappable while binding");
+                for (const auto& b : ui.buttons())
+                    if (b.act == GameUi::Act::BarCell || b.act == GameUi::Act::CompCell)
+                        require(ui.hit(b.cx(), b.cy()) == &b, "a hotkey cell still takes its own tap");
+            }
             ui.setFocus(true);
             const int dirs[4][2] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
             for (int step = 0; step < 40; ++step) {
@@ -1196,6 +1227,16 @@ int main(int argc, char** argv) {
             for (const auto* b : phrases) require(ui.focusable(*b), "a phrase in the window stays focusable");
             for (const auto& b : ui.buttons())
                 require(!ui.focusable(b) || b.phrases, "only the phrases window's own buttons are focusable");
+            {   // touch follows focus here too: a gap between phrase buttons taps no chat
+                // link underneath, a phrase still taps, and More below the window still taps
+                const auto* gap = ui.hit(158, GameUi::kTop + 60);   // between the two phrase columns
+                require(gap && gap->act == GameUi::Act::ModalBlock && gap->phrases && !ui.focusable(*gap),
+                        "phrases gap taps nothing under the window");
+                require(phrases.size() == 8 && ui.hit(phrases[0]->cx(), phrases[0]->cy()) == phrases[0],
+                        "a phrase still takes its own tap");
+                const auto* more = ui.hit(198, GameUi::kTabY - 13);
+                require(more && more->act == GameUi::Act::ChatPhrases, "More below the phrases window still taps");
+            }
             ui.setFocus(true);
             const int dirs[4][2] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
             for (int step = 0; step < 40; ++step) {
@@ -1207,6 +1248,22 @@ int main(int argc, char** argv) {
             ui.setFocus(false);
             ui.phrases_ = false;
             shot("21o_chat_no_phrases");
+            {   // the item card's covered area is its own (gaps close it, nothing under it
+                // taps); outside the card a tap still reaches its target, as before
+                ui.infoEntry_ = 9101;
+                ui.infoItem_ = InvItem();
+                ui.card_ = true;
+                shot("21o2_chat_card");
+                const GameUi::Button* cardBtn = nullptr;
+                for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::CardClose) cardBtn = &b;
+                require(cardBtn != nullptr, "item card registered");
+                const auto* inside = ui.hit(cardBtn->x + 2, cardBtn->y + 2);
+                require(inside && inside->act == GameUi::Act::CardClose, "card gap taps nothing under the card");
+                const auto* tab = ui.hit(20, GameUi::kTabY + 20);
+                require(tab && tab->act == GameUi::Act::Tab, "outside the card a tap still reaches the tab bar");
+                ui.card_ = false;
+                shot("21o3_chat_no_card");
+            }
             channels = btnsOf(GameUi::Act::ChatChannel);
             require(!channels.empty() && ui.focusable(*channels[0]), "channel tabs are focusable again once phrases close");
             // background churn on another tab is not a new page

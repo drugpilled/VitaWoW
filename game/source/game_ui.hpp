@@ -210,6 +210,10 @@ public:
         LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
         BindTier,   // WoWVita: the assignment window's tier tab (arg 1 L1/R1, 2 L2/R2, 3 L3/R3)
         CompCell,   // WoWVita: a rear section's cell in the assignment window (arg = companion slot 0..47)
+        ModalBlock, // WoWVita: a modal window's covered area (arg 1 assignment, 2 phrases): registered first
+                    // under the window's own buttons, so a tap in its gaps/title hits this no-op instead of
+                    // the page underneath; never focusable, and it covers only the window - the header and
+                    // tab bar stay tappable while binding, as intended
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.

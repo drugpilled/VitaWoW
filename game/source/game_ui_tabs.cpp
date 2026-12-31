@@ -715,6 +715,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
     btn(274, by, 42, 22, "▼", Act::ChatScroll, -3, chatScroll_ > 0 ? Style::Normal : Style::Disabled);
     if (phrases_) {   // quick phrases over the lines
         const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
+        region(20, kTop + 22, kTouchW - 40, 128, Act::ModalBlock, 2);   // the covered area first: gaps tap no chat link under it
         window(20, kTop + 22, kTouchW - 40, 128, true);
         // two pages: phrases, and (the animation stage) emotes (CMSG_TEXT_EMOTE) with sitting down / standing up
         btn(28, kTop + 27, 80, 18, tr("Phrases", "Фразы"), Act::EmotePick, 2000, phrasePage_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
@@ -2010,8 +2011,10 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
 #endif
         label(tr("Crowds", "Толпы"));
-        const char* cr[4] = {"10", "20", "40", tr("All creatures", "Все существа")};   // its own key: "All" alone agrees with other nouns in translation
-        for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
+        // shared width by label: fixed 47px quarters cut "All creatures" in five of six languages,
+        // while the numbers need almost none of theirs
+        optRow(120, 196, {{"10", c.crowd == 0, 80}, {"20", c.crowd == 1, 81}, {"40", c.crowd == 2, 82},
+                          {tr("All creatures", "Все существа"), c.crowd == 3, 83}});   // its own key: "All" alone agrees with other nouns in translation
         y += rs;
         label(tr("Scenery", "Объекты мира"));   // every doodad, large ones too; buildings and ground stay
         opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), true, 90);   // label states the state: always lit

@@ -343,7 +343,7 @@ void threadMain(void*) {
             Voice& m = g_voice[0];
             Voice& a = g_voice[1];
             m.wanted = inWorld && mv > 0 ? g_dir.music() : std::string();
-            if (!cine.empty()) {   // 7.04: a cinematic's narration: at once (no fade), full volume, once
+            if (!cine.empty()) {   // 7.04: a cinematic's narration: at once (no fade), once, at the louder slider (below)
                 if (cineNew) { stopVoice(m); m.playing.clear(); }
                 m.wanted = g_music.path(cine);
             }
@@ -355,7 +355,7 @@ void threadMain(void*) {
                 m.gain = mv * gs->volume;
             }
             m.loop = !inWorld && cine.empty();
-            if (!cine.empty()) m.gain = std::max(mv, std::max(sfxVol, 0.6f)) * cineVol;
+            if (!cine.empty()) m.gain = snd::narrationGain(mv, sfxVol, cineVol);   // no floor: both muted, narration silent
             a.gain = av * g_dir.ambienceVolume();
             steer(m, 1, dt);
             if (!cine.empty() && m.started && m.playing == m.wanted && m.vol < 1.0f) { m.vol = 1.0f; setMix(m.ch, m.gain); }

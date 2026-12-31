@@ -465,6 +465,11 @@ int main(int argc, char** argv) {
         CHECK(cc.step(A | B) == GlueAction::CreateBack);            // Back beats confirm
         CHECK(cc.step(DOWN | Y) == GlueAction::None);               // moves only, no name edit
         CHECK(cc.step(DOWN | START) == GlueAction::None);           // moves only, no accept
+        CHECK(cc.step(X | Y) == GlueAction::None);                  // X randomizes only: no name edit with it
+        CHECK(cc.step(Y) == GlueAction::EditName);                  // Y alone still edits
+        CHECK(cc.step(X | START) == GlueAction::None);              // X randomizes only: never accept the unseen look
+        CHECK(cc.step(START) == GlueAction::CreateAccept);          // Start alone still accepts
+        CHECK(cc.step(X) == GlueAction::None);                      // X alone still randomizes
     }
 
     // the start outfits and zones of glue.txt

@@ -25,7 +25,8 @@ void stopTag(uint64_t tag, uint32_t fadeMs = 0);        // fadeMs: ramp it out o
 const char* soundsTxt();                            // sounds.txt next to world.w3ds (for SoundWorld::load)
 const char* status();                               // one line for the debug page
 uint32_t area();                                    // the area id the player is in (0 unknown)
-// 7.04: an intro cinematic's narration (a file of sound/music/, from cinematics.txt) on the music voice, at once and once;
+// 7.04: an intro cinematic's narration (a file of sound/music/, from cinematics.txt) on the music voice, at once and once,
+// at the louder of the music / effects volumes (both muted: silent);
 // nullptr / "" stops it (the zone music comes back). cinematicSoundDone: it played out (or none is playing).
 void playCinematic(const char* musicFile, int volume100 = 100);
 bool cinematicSoundDone();

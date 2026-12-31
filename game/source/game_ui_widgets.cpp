@@ -397,6 +397,7 @@ std::string GameUi::actionName(w3n::GameSession& g, const ActionSlot& a) const {
 // off in Settings stays greyed and untappable. The Old 3DS scheme has no tiers: its four X sets only.
 void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
     const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
+    region(2, kTop + 1, kTouchW - 4, kContentH - 2, Act::ModalBlock, 1);   // the covered area first: gaps/title tap nothing under it
     const ActionLayout* bars = barsView_;
     const bool old = in.cfg && in.cfg->scheme == PadScheme::Old3DS;   // 7.21: X cycles the sets, the face buttons are fixed
     if (old || !tierEnabled(in, bindTier_)) bindTier_ = 1;
@@ -644,7 +645,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         list_.fade = 210;
         iconBox(drag_.x - 16, drag_.y - 34, 32, im, nm, kGold);
         list_.fade = 255;
-    } else if (press_.active && press_.onButton && press_.button.act != Act::Tab) {
+    } else if (press_.active && press_.onButton && press_.button.act != Act::Tab && press_.button.act != Act::ModalBlock) {
         const Button& b = press_.button;   // a thin highlight on what the finger is on
         list_.outline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, hudAlpha(kGold, 200));
     }
@@ -864,7 +865,7 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
 
 // ------------------------------------------------------------------ WoWVita: menu buttons (the D-pad between tap regions)
 bool GameUi::focusable(const Button& b) const {
-    if (b.w <= 0 || b.h <= 0) return false;
+    if (b.w <= 0 || b.h <= 0 || b.act == Act::ModalBlock) return false;   // the covered area itself is never a landing
     // While the item card is up, navigation stays on the card: D-pad focus on a button
     // under it let Cross close the card and tap that button in one press.
     if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;

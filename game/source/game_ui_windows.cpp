@@ -551,7 +551,8 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
         list_.text(x + 46, ty, r.text, r.color, true, r.f);
         ty += lh;
     }
-    region(x, y, cw, h, Act::CardClose, 0);   // last drawn: it wins over what it covers
+    region(x, y, cw, h, Act::CardClose, 0);   // last drawn: it wins over what it covers (the card's whole covered
+                                              // area, gaps included; outside it a tap still reaches its target)
     if (itemTipScroll_ > 0) btn(x + 8, y + h - 22, 30, 18, "^", Act::ItemTipScroll, -1, Style::Normal, Font::Small);
     if (more) btn(x + 42, y + h - 22, 30, 18, "v", Act::ItemTipScroll, 1, Style::Normal, Font::Small);
     if (info && !info->missing) btn(x + cw - 74, y + h - 22, 68, 18, tr("To chat", "В чат"), Act::CardLink, 0, Style::Primary, Font::Small);   // 6.94 (drawn after: it wins over the card's close)

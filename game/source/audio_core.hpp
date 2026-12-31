@@ -152,6 +152,14 @@ private:
     std::unordered_map<uint32_t, SpellSounds> visual_;
 };
 
+// An intro cinematic's narration gain: the louder of the music / effects volumes (it is
+// speech on the music voice, so either slider the player turned up carries it), scaled by
+// the file's own volume - and no floor under it: both muted means the narration is silent,
+// never a voice over a muted game.
+inline float narrationGain(float musicVol, float sfxVol, float fileVol) {
+    return (musicVol > sfxVol ? musicVol : sfxVol) * fileVol;
+}
+
 // 3D: gains for a sound at (x, y) heard at the listener (lx, ly) facing 'yaw' (radians, world X axis = 0):
 // distance falloff between minDist and cutoff, constant-power pan. false when out of range.
 bool spatialize(float x, float y, float lx, float ly, float yaw, float minDist, float cutoff, float* left, float* right);

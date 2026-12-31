@@ -429,9 +429,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
                     else if (in.down & kRight) moveFocus(1, 0);
                 }
                 if ((in.down & kA) && cur) return activate(*cur, m);
+                // X is one meaning per frame: randomize, and a Y / Start pressed with it is
+                // dropped (pressed again alone it edits / accepts) - never accept or edit
+                // a look that was randomized in the same frame, unseen
                 if (in.down & kX) randomize(m);
-                if (in.down & kY) return GlueAction::EditName;
-                if (in.down & kStart) return GlueAction::CreateAccept;
+                else if (in.down & kY) return GlueAction::EditName;
+                else if (in.down & kStart) return GlueAction::CreateAccept;
                 if (in.down & kB) return GlueAction::CreateBack;
                 break;
             }

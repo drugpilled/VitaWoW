@@ -926,7 +926,7 @@ Upgrade for party	Verbesserung für die Gruppe
 Use target	Ziel verwenden
 Weather	Wetter
 What it is	Was es ist
-Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Wer: Kommen, Bleiben, Bewegen und Pause gelten nur für diese. Angriff / Pull: dein Ziel. Anheuern beim Gastwirt.
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Wer: Kommen, Bleiben, Bewegen und Pausieren gelten nur für die Gewählten. Angriff / Pull: dein Ziel. Anheuern beim Gastwirt.
 Wide mode	Breitbildmodus
 Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King läuft bereits und wird beim nächsten Spielstart laufen.
 Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King wird beim nächsten Spielstart laufen.\nStarte neu, um zu wechseln.
@@ -2794,7 +2794,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben 
 Holidays	Feiertage
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Schlotternächte, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
 Party Management	Gruppenverwaltung
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Locker: Erbstücke für Neue. Streng: normale Ausrüstung. Nur für Neue.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Locker: mitwachsende Erbstücke für Neue. Streng: normale Ausrüstung zum Verbessern. Nur für Neue.
 Gear wears on death and in combat; repairs cost	Ausrüstung verschleißt bei Tod und im Kampf; Reparaturen kosten
 Hardcore	Streng
 Casual	Locker
@@ -2939,15 +2939,15 @@ To fight from range (ranged damage). - %s	Um aus der Ferne zu kämpfen (Fernkamp
 %s - level %s %s %s, %s: %s, %s%% health	%s - Stufe %s %s %s, %s: %s, %s%% Gesundheit
 %s - level %s %s, %s: %s, %s%% health	%s - Stufe %s %s, %s: %s, %s%% Gesundheit
 Party: %s of %s	Gruppe: %s von %s
-Party: %s of %s; next hire %s	Gruppe: %s von %s; nächste Anheuerung %s
+Party: %s of %s; next hire %s	Gruppe: %s von %s; nächster Begleiter %s
 Party: %s of %s. %s: done - return to an innkeeper.	Gruppe: %s von %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
-Party: %s of %s; next hire %s. %s: done - return to an innkeeper.	Gruppe: %s von %s; nächste Anheuerung %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
+Party: %s of %s; next hire %s. %s: done - return to an innkeeper.	Gruppe: %s von %s; nächster Begleiter %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
 Party: %s of %s. The Basics: all done.	Gruppe: %s von %s. Die Grundlagen: alle erledigt.
-Party: %s of %s; next hire %s. The Basics: all done.	Gruppe: %s von %s; nächste Anheuerung %s. Die Grundlagen: alle erledigt.
+Party: %s of %s; next hire %s. The Basics: all done.	Gruppe: %s von %s; nächster Begleiter %s. Die Grundlagen: alle erledigt.
 Party: %s of %s. Next: %s	Gruppe: %s von %s. Als Nächstes: %s
-Party: %s of %s; next hire %s. Next: %s	Gruppe: %s von %s; nächste Anheuerung %s. Als Nächstes: %s
+Party: %s of %s; next hire %s. Next: %s	Gruppe: %s von %s; nächster Begleiter %s. Als Nächstes: %s
 Party: %s of %s. %s: %s	Gruppe: %s von %s. %s: %s
-Party: %s of %s; next hire %s. %s: %s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s
+Party: %s of %s; next hire %s. %s: %s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s
 %s returns your item	%s gibt euren Gegenstand zurück
 Adventurers looking for work pass through every inn, %s. Hire one and they will follow you, fight beside you and heal you.	Abenteurer, die Arbeit suchen, kommen durch jedes Gasthaus, %s. Heuert einen an, und sie werden euch folgen, an eurer Seite kämpfen und euch heilen.
 Talk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. The first one costs next to nothing.	Sprecht mit mir und wählt eine Klasse und eine Rolle, oder benutzt Sozial > Verbündete > Anheuern, während ihr nahe einem Gastwirt steht. Der erste kostet fast nichts.
@@ -2961,9 +2961,9 @@ Enemy marked: %s/%s	Feind markiert: %s/%s
 Enemies defeated with two companions: %s/%s	Feinde mit zwei Gefährten besiegt: %s/%s
 Enemies defeated with three companions: %s/%s	Feinde mit drei Gefährten besiegt: %s/%s
 Party: %s of %s. %s: %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s
-Party: %s of %s; next hire %s. %s: %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s, %s %s/%s
-Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s, %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s %s/%s, %s %s/%s
 Dark mode: on	Dunkelmodus: an
 Dark mode: off	Dunkelmodus: aus
 That account name is not valid.	Dieser Kontoname ist ungültig.
@@ -3044,7 +3044,7 @@ Target yourself	Selbst als Ziel
 Window open	Fenster offen
 Triangle, then D-pad + Cross	Dreieck, dann Steuerkreuz + Kreuz
 Target menu or last window; + D-pad: tabs	Zielmenü oder letztes Fenster; + Steuerkreuz: Tabs
-Target yourself; empty: clear (each if enabled)	Selbst als Ziel; leer: löschen (je falls aktiv)
+Target yourself; empty: clear (each if enabled, no window)	Selbst als Ziel; leer: löschen (je falls aktiv, kein Fenster)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite
 Cancel; in a window: back / close	Abbrechen; im Fenster: zurück / schließen

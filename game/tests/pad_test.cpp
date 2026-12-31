@@ -203,6 +203,17 @@ int main() {
         press(pc, f, 0, KEY_SELECT);
         q = press(pc, f, KEY_B, KEY_B, 0, 0, 0, 0, false, 0, KEY_SELECT);
         CHECK(!q.context, "SELECT released as Cross lands: no context menu");
+        // Triangle held through a bind / the wardrobe: suppressHeld kills the armed
+        // tap/hold too, so its release cycles nothing and its hold clears nothing
+        Pad ptri;
+        press(ptri, f, 0, KEY_X);
+        ptri.suppressHeld(KEY_X);
+        q = press(ptri, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X);
+        CHECK(!q.cycle && !q.clearTarget, "Triangle suppressed held: no cycle on release");
+        press(ptri, f, 0, KEY_X);
+        ptri.suppressHeld(KEY_X);
+        for (int k = 0; k < 30; ++k) q = press(ptri, f, KEY_X, 0);
+        CHECK(!q.clearTarget, "Triangle suppressed held: no clear on hold");
         // Square chord restart: held with D-pad, then alone - the timer does not restart
         Pad psq;
         press(psq, f, 0, KEY_Y | KEY_DUP);
@@ -454,6 +465,24 @@ int main() {
         CHECK(cf3.update(0.5f, 2.0f, 1.0f / 30, false, true) == 2.0f, "teleport/zone snap puts the camera behind at once");
         PadConfig dflt;
         CHECK(!dflt.cameraFollow, "camera follow off by default");
+    }
+    {   // past the reader caps a known-key line never applied; a save keeps it as a
+        // comment, so the next load cannot let it override the settings above it
+        if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) {
+            fputs("music 7\n", fp);
+            for (int i = 0; i < 5000; ++i) fprintf(fp, "# filler %d\n", i);
+            fputs("music 1\n# tail note\n", fp);
+            fclose(fp);
+        }
+        PadConfig cap;
+        cap.load("/tmp/w3d_pad_test2.txt");
+        CHECK(cap.musicVol == 7, "cap-tail music line not read");
+        CHECK(cap.text().find("# music 1") != std::string::npos, "cap-tail known line kept as a comment");
+        CHECK(cap.text().find("# tail note") != std::string::npos, "cap-tail note kept whole");
+        cap.save("/tmp/w3d_pad_test2.txt");
+        PadConfig again;
+        again.load("/tmp/w3d_pad_test2.txt");
+        CHECK(again.musicVol == 7, "cap-tail line does not override after a save");
     }
     // config round trip
     PadConfig w = f;

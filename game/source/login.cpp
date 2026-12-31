@@ -124,36 +124,36 @@ void LoginFlow::init() {
             }
             bool known = true, applied = false;
             if (k == "server") {
-                if (v.empty()) { emptyServer = applied = true; }
+                if (v.empty()) { if (!legacy) { emptyServer = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveServer && !emptyServer && identity::validHostPort(v, 3724)) { server_ = v; haveServer = applied = true; }
             } else if (k == "account") {
-                if (v.empty()) { emptyAccount = applied = true; }
+                if (v.empty()) { if (!legacy) { emptyAccount = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveAccount && !emptyAccount && identity::validAccount(v)) { account_ = v; haveAccount = applied = true; }
             } else if (k == "protocol") {
                 long n = 0;
                 if (!seenProtocol) { protocol_ = wholeInt(v, n) && n == 8 ? 8 : 3; applied = wholeInt(v, n); }
-                seenProtocol = true;
+                if (!legacy || applied) seenProtocol = true;   // a legacy junk line does not block the next legacy file's word
             } else if (k == "client") {   // 6.58
                 if (!seenClient) { turtle_ = v == "turtle"; applied = v == "turtle" || v == "vanilla"; }
-                seenClient = true;
+                if (!legacy || applied) seenClient = true;
             } else if (k == "log") {
                 long n = 0;
                 if (!seenLog) { logOn_ = wholeInt(v, n) && n != 0; applied = wholeInt(v, n); }
-                seenLog = true;
+                if (!legacy || applied) seenLog = true;
             } else if (k == "realm") {
-                if (v.empty()) { emptyRealm = applied = true; }
+                if (v.empty()) { if (!legacy) { emptyRealm = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveRealm && !emptyRealm) {
                     std::string clean = identity::sanitizeDisplayName(v, identity::kMaxRealmNameBytes);
                     if (!clean.empty()) { lastRealm_ = clean; haveRealm = applied = true; }
                 }
             } else if (k == "realm_address") {
                 std::string canonical;
-                if (v.empty()) { emptyRealmAddr = applied = true; }
+                if (v.empty()) { if (!legacy) { emptyRealmAddr = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveRealmAddr && !emptyRealmAddr && identity::canonicalHostPort(v, 8085, canonical)) {
                     lastRealmAddress_ = canonical; haveRealmAddr = applied = true;
                 }
             } else if (k == "character") {
-                if (v.empty()) { emptyChar = applied = true; }
+                if (v.empty()) { if (!legacy) { emptyChar = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
                 else if (!haveChar && !emptyChar) {
                     std::string clean = identity::sanitizeDisplayName(v, identity::kMaxCharacterNameBytes);
                     if (!clean.empty()) { lastChar_ = clean; haveChar = applied = true; }
@@ -1153,7 +1153,7 @@ void LoginFlow::fillModel() {
     // a ptBR pick still shows as ptBR while setLanguage clamps its table load (merge point).
     if (language_ >= 0 && ui::g_lang != std::min(language_, ui::kLangCount - 1)) { language_ = -1; languageCode_.clear(); }
     model_.language = language_ >= 0 ? language_ : ui::g_lang;
-    model_.languageCode = languageCode_.empty() ? datapaths::currentLanguage() : languageCode_;
+    model_.languageCode = languageCode_.empty() ? ui::languageCode(model_.language) : languageCode_;   // the picker is the UI language; the data language may differ (UI-only pick)
     model_.languages = languageOptions_;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;

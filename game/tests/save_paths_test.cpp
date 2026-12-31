@@ -683,6 +683,32 @@ int main() {
         check(!dr.nextLine(line) && dr.byteCapped() && line == "0123", "byte cap stops parsing mid-line");
         check(line + dr.drainTail() == "0123456789abcdef", "drainTail keeps the rest whole");
         std::fclose(rf);
+        // UTF-16 at the cap: mid-unit and mid-surrogate-pair splits rejoin in the
+        // tail instead of shifting every pair / garbling the character
+        {
+            std::string u = "\xFF\xFE";
+            auto put = [&](unsigned x) { u += (char)(x & 0xFF); u += (char)(x >> 8); };
+            for (unsigned x : {(unsigned)'a', (unsigned)'b', (unsigned)'\n', (unsigned)'c', (unsigned)'d', (unsigned)'\n'}) put(x);
+            { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "UTF-16 cap fixture");
+              std::fwrite(u.data(), 1, u.size(), wf); std::fclose(wf); }
+            rf = std::fopen(rp.c_str(), "rb");
+            BoundedLineReader mid(rf, 9, 10);   // cap lands between c's two bytes
+            check(mid.nextLine(line) && line == "ab\n", "UTF-16 cap: first line whole");
+            check(!mid.nextLine(line) && mid.byteCapped(), "UTF-16 cap: mid-unit stops parsing");
+            check(line + mid.drainTail() == "cd\n", "UTF-16 cap: tail pairs do not shift");
+            std::fclose(rf);
+            u = "\xFF\xFE";
+            put('a'); put(0xD83D); put(0xDE00); put('\n'); put('b');
+            { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "UTF-16 surrogate cap fixture");
+              std::fwrite(u.data(), 1, u.size(), wf); std::fclose(wf); }
+            for (size_t cap : {(size_t)6, (size_t)7}) {   // cap after the high half / inside the low half
+                rf = std::fopen(rp.c_str(), "rb");
+                BoundedLineReader sp(rf, cap, 10);
+                check(!sp.nextLine(line) && sp.byteCapped() && line == "a", "UTF-16 surrogate cap: partial line");
+                check(line + sp.drainTail() == "a\xF0\x9F\x98\x80\nb", "UTF-16 surrogate cap: pair rejoins whole");
+                std::fclose(rf);
+            }
+        }
         remove(rp.c_str());
     }
     std::printf("save_paths: %u checks, %u failures\n", count, failed);

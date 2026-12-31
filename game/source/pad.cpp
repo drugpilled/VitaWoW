@@ -131,7 +131,7 @@ bool PadConfig::load(const char* path) {
         if (v == floorf(v)) dst = (int)clampF(v, (float)lo, (float)hi);
         else choiceInvalid = true;
     };
-    while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
+    auto processLine = [&](std::string line, bool tail) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
         char* s = line.data();
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
@@ -150,7 +150,7 @@ bool PadConfig::load(const char* path) {
             const char* q = s;
             while (*q == ' ' || *q == '\t') ++q;
             if (*q && *q != '\r' && *q != '\n') keepLine(rawLine);
-            continue;
+            return;
         }
         float v = 0;
         static const char* const kSwitchKeys[] = {
@@ -161,7 +161,7 @@ bool PadConfig::load(const char* path) {
             "pvs", "interiors", "skymodels", "daylight", "weather", "glare", "godrays", "zonefog"};
         bool switchKey = false;
         for (const char* k : kSwitchKeys) switchKey = switchKey || !strcmp(key, k);
-        if (!parseValue(s + klen, v, switchKey)) { keepLine(rawLine); continue; }   // unreadable (or a switch word on a number/choice): kept, not sealed away
+        if (!parseValue(s + klen, v, switchKey)) { keepLine(rawLine); return; }   // unreadable (or a switch word on a number/choice): kept, not sealed away
         bool known = true;
         choiceInvalid = false;
         // The test keys (dbgbldg / weathertest / skymodels / skyhour) are hand-written
@@ -247,14 +247,36 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "hlod")) { if (v == floorf(v)) hlod = v <= 0 ? 0 : (int)clampF(v, 80.0f, 600.0f); else choiceInvalid = true; }   // 6.57
         else if (!strcmp(key, "hlodon")) setI(hlodOn, v, 80, 600);
         else known = false;
-        if (!known || choiceInvalid || testKey) keepLine(rawLine);   // unknown / no-choice / test line: written back as-is
+        if (tail && known && !choiceInvalid) keepLine("# " + rawLine);   // past the cap it never applied; commented, a save cannot make it live over the settings above it
+        else if (!known || choiceInvalid || testKey) keepLine(rawLine);   // unknown / no-choice / test line: written back as-is
         else {   // a known key's trailing comment survives too, as its own line
             for (const char* q = s + klen; *q; ++q)
                 if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
         }
+    };
+    while (reader.nextLine(line)) processLine(line, false);
+    {
+        // Past the caps: notes and unknown lines ride through whole, but a valid
+        // known-key line there was never read - preserved verbatim after the
+        // generated settings, the next load would read it and it would override
+        // what the player set in game. It is kept as a comment instead (above),
+        // and the values it would have set are rolled back: the cap still bounds
+        // what is read, exactly as the realm conf has it.
+        std::string tailText = reader.byteCapped() ? line : std::string();
+        tailText += reader.drainTail();
+        if (!tailText.empty()) {
+            const PadConfig before = *this;
+            for (size_t at = 0; at < tailText.size();) {
+                const size_t e = tailText.find('\n', at);
+                const size_t n = e == std::string::npos ? tailText.size() - at : e - at + 1;
+                processLine(tailText.substr(at, n), true);
+                at += n;
+            }
+            std::string kept = preserved;
+            *this = before;
+            preserved = kept;
+        }
     }
-    if (reader.byteCapped()) preserved += line;   // the partial line at the cap, then everything past it, whole
-    preserved += reader.drainTail();
 #if defined(W3D_COMPAT)
     scheme = PadScheme::New3DS;
     l2r2 = 2;
@@ -341,7 +363,14 @@ u32 padPlaces(u32 k) {
     return (k & ~(u32)(KEY_A | KEY_B)) | (a ? KEY_B : 0) | (b ? KEY_A : 0);
 }
 
-void Pad::suppressHeld(u32 rawKeys) { deadHeld_ |= padPlaces(rawKeys); }
+void Pad::suppressHeld(u32 rawKeys) {
+    deadHeld_ |= padPlaces(rawKeys);
+    // A held Triangle/Square made dead here must not fire on the way out: xArmed_
+    // read the stripped held state as a release and cycled the target when a bind
+    // or the wardrobe ended under a held Triangle.
+    if (rawKeys & KEY_X) { xArmed_ = false; xHeldMs_ = 0; }
+    if (rawKeys & KEY_Y) { sqArmed_ = false; sqHeldMs_ = 0; }
+}
 
 PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, float camYaw, float dt) {
     PadInput in = in0;

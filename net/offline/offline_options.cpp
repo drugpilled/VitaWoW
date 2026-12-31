@@ -292,7 +292,7 @@ bool realmLoad(const char* path) {
         return false;
     };
     bool durabilitySeen = false;
-    while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
+    auto processLine = [&](std::string line, bool tail) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
         char* s = line.data();
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
@@ -300,10 +300,10 @@ bool realmLoad(const char* path) {
         while (*s == ' ' || *s == '\t') ++s;
         if (*s == '#' || *s == ';' || !*s || *s == '\n' || *s == '\r') {
             if ((*s == '#' || *s == ';') && !generatedComment(rawLine)) keepLine(rawLine);   // the player's own comments survive a save
-            continue;
+            return;
         }
         char* eq = std::strchr(s, '=');
-        if (!eq) { keepLine(rawLine); continue; }   // a torn line is kept, not sealed away
+        if (!eq) { keepLine(rawLine); return; }   // a torn line is kept, not sealed away
         std::string key(s, (size_t)(eq - s));
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t' || key.back() == '"')) key.pop_back();
         while (!key.empty() && (key.front() == ' ' || key.front() == '\t' || key.front() == '"')) key.erase(key.begin());
@@ -316,9 +316,9 @@ bool realmLoad(const char* path) {
         if (keyIs(key, "Companion.AutoGear")) {
             bool val = false;
             const bool parsed = parseSwitch(v, val);
-            if (parsed) { g_legacyCompanionAutoGear = val; keepTrailingComment(); }
+            if (parsed) { g_legacyCompanionAutoGear = val; if (tail) keepLine("# " + rawLine); else keepTrailingComment(); }
             else keepLine(rawLine);   // unreadable: kept as written, not sealed away by the next save
-            continue;
+            return;
         }
         // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
         // stock 300000, vMaNGOS clamps it to at least MIN_GRID_DELAY 60000), Visibility.Distance.* (the
@@ -342,9 +342,10 @@ bool realmLoad(const char* path) {
                         g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
                 }
             }
-            if (parsed) keepTrailingComment();
+            if (parsed && tail) keepLine("# " + rawLine);   // past the cap: never read, and a save must not make it live
+            else if (parsed) keepTrailingComment();
             else keepLine(rawLine);   // unreadable (a switch word on a number, say): kept as written
-            continue;
+            return;
         }
         bool known = false, parsed = false;
         for (int i = 0; i < n; ++i) {
@@ -375,11 +376,34 @@ bool realmLoad(const char* path) {
             }
         }
         if (parsed && keyIs(key, "Durability")) durabilitySeen = true;
-        if (!known || !parsed) keepLine(rawLine);   // unknown, or unreadable as written: written back as-is, not sealed away
+        if (tail && known && parsed) keepLine("# " + rawLine);   // past the cap it never applied; commented, it cannot override the rules above it after a save
+        else if (!known || !parsed) keepLine(rawLine);   // unknown, or unreadable as written: written back as-is, not sealed away
         else keepTrailingComment();
+        };
+    while (reader.nextLine(line)) processLine(line, false);
+    {
+        // Past the caps (pad.txt has the same rule): notes ride through whole, a
+        // valid known-key line there is kept as a comment so a save cannot make
+        // it live over the rules above it, and its values roll back - the cap
+        // still bounds what is read.
+        std::string tailText = reader.byteCapped() ? line : std::string();
+        tailText += reader.drainTail();
+        if (!tailText.empty()) {
+            const auto realmBefore = g_realm;
+            const bool durabilityBefore = g_durability, legacyGearBefore = g_legacyCompanionAutoGear;
+            const bool seenBefore = durabilitySeen;
+            for (size_t at = 0; at < tailText.size();) {
+                const size_t e = tailText.find('\n', at);
+                const size_t n = e == std::string::npos ? tailText.size() - at : e - at + 1;
+                processLine(tailText.substr(at, n), true);
+                at += n;
+            }
+            g_realm = realmBefore;
+            g_durability = durabilityBefore;
+            g_legacyCompanionAutoGear = legacyGearBefore;
+            durabilitySeen = seenBefore;
+        }
     }
-    if (reader.byteCapped()) preservedLines() += line;   // the partial line at the cap, then the rest whole
-    preservedLines() += reader.drainTail();
     // A conf from before the Durability row (or with the row deleted) never said:
     // the legacy switch file is still the player's word, not silently back on.
     if (!durabilitySeen)

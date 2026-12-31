@@ -196,8 +196,8 @@ Interface	Interface
 Scheme	Esquema
 Run from	Correr a partir de
 Face movement	Virar para o movimento
-On	Ligado
-Off	Desligado
+On	Sim
+Off	Não
 Hold	Segurar
 Toggle	Alternar
 Camera	Câmera
@@ -2763,7 +2763,7 @@ Multiplies the money creatures drop	Multiplica o dinheiro que criaturas derrubam
 Respawn time	Tempo de reaparecimento
 x0.5 = creatures come back twice as fast	x0.5 = criaturas voltam duas vezes mais rápido
 Group XP	XP de grupo
-Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de abates como um grupo; desligado: XP solo completa
+Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de abates como um grupo; se não, XP solo completa
 Companion pets	Mascotes de companheiros
 Hunters and warlocks keep a pet, shamans drop totems	Caçadores e bruxos mantêm um mascote, xamãs colocam totens
 Auction house market	Mercado da casa de leilões
@@ -2781,7 +2781,7 @@ A hurt critter runs instead of standing there	Um bichinho ferido corre em vez de
 Set bonuses	Bônus de conjunto
 Wearing enough of an item set gives its bonus	Usar o suficiente de um conjunto de itens dá seu bônus
 Loot groups	Grupos de saque
-One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por abate; desligado: cada um rola sozinho
+One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por abate; se não, cada um rola sozinho
 XP exploring	XP explorando
 Multiplies the experience for discovering places	Multiplica a experiência por descobrir lugares
 Rested XP	XP descansada
@@ -2795,9 +2795,9 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide per
 Holidays	Eventos festivos
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Noturnália, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Leve: relíquias escaláveis para novos. Estrito: equipamento comum para melhorar. Só novos.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Leve: heranças que escalam para os novos. Estrita: equipamento comum para melhorar. Só os novos.
 Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
-Hardcore	Estrito
+Hardcore	Estrita
 Casual	Leve
 warrior	guerreiro
 paladin	paladino
@@ -3045,7 +3045,7 @@ Target yourself	Alvo: você
 Window open	Janela aberta
 Triangle, then D-pad + Cross	Triângulo, depois direcional + Xis
 Target menu or last window; + D-pad: tabs	Menu do alvo ou última janela; + direcional: abas
-Target yourself; empty: clear (each if enabled)	Alvo: você; vazio: tirar o alvo (se ativados)
+Target yourself; empty: clear (each if enabled, no window)	Alvo: você; vazio: tirar o alvo (se ativados, sem janela)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + painel traseiro
 Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar

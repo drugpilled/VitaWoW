@@ -57,6 +57,16 @@ int main() {
     std::fclose(f);
     assert(realmLoad(path));
     assert(g_realm.gridUnload);   // past the 8192-line cap: not read
+    assert(realmSave(path));     // ...and a save keeps it commented, not live
+    assert(realmLoad(path));
+    assert(g_realm.gridUnload);   // still not read after the save: no override
+    {
+        FILE* rf2 = std::fopen(path, "r"); assert(rf2);
+        std::string all2; char buf2[512];
+        while (std::fgets(buf2, sizeof buf2, rf2)) all2 += buf2;
+        std::fclose(rf2);
+        assert(all2.find("# GridUnload=0") != std::string::npos);
+    }
     // a hand-edited value between choices steps to the next choice, not nearest-plus-one;
     // the hour values clamp to what the world uses, so the page shows the truth
     f = std::fopen(path, "w"); assert(f);

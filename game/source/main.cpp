@@ -2781,7 +2781,7 @@ int main() {
                         held &= ~chord;
                         upKeys &= ~chord;
                     } else {
-                        gameUi.focusSnap();
+                        const bool focusOk = gameUi.focusSnap();   // no focusable button: a press aims nowhere, not at the stale spot
                         const u32 dirs = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
                         // SELECT held: the D-pad is SELECT's (tab switching), not the focus's -
                         // eating it here left SELECT looking like a tap, so releasing it fired
@@ -2823,7 +2823,7 @@ int main() {
                         // A press made while one is still down queues with its own
                         // aim/page/identity/kind - Cross during Square's info hold and
                         // Square during Cross alike, none eaten.
-                        if ((!step || stepRepeat) && !selectTabs && !startChord && !triangleQueued && (down & (enter | KEY_Y))) {
+                        if (focusOk && (!step || stepRepeat) && !selectTabs && !startChord && !triangleQueued && (down & (enter | KEY_Y))) {
                             const int aimX = stepRepeat ? fx0 : gameUi.focusX();
                             const int aimY = stepRepeat ? fy0 : gameUi.focusY();
                             // Square is info only: on a button with no info (every Settings
@@ -2848,7 +2848,11 @@ int main() {
                                 }
                             }
                         }
-                        const u32 mine = (selectTabs ? 0 : dirs) | enter | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
+                        // SELECT held: every chord button reaches the pad, which marks the
+                        // chord and suppresses the button itself. Eating enter/Triangle/
+                        // Square/shoulders here left SELECT looking like a tap, so its
+                        // release fired the context menu after a chord in navigation.
+                        const u32 mine = selectTabs ? 0 : dirs | enter | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
                         down &= ~mine;
                         held &= ~mine;
                         upKeys &= ~mine;
@@ -2865,7 +2869,7 @@ int main() {
                         synthLong = false;   // so its page change (and focusGen bump) is still ahead - checking
                     }                        // the queue now fired a stale press on the page the tap was about to open
                 }
-                if (synth == 0 && queuedN) {   // the frame after the release: the tap ran, the page is what it is
+                if (synth == 0 && synthNow == 0 && queuedN) {   // the frame after the release (synthNow 3): promoting now would overwrite the release tap before it ran
                     // A queued press fires only on the page and button it was pressed
                     // on: stale ones drop in order, a later press on the new page
                     // still fires. A queued Triangle toggles in its turn, whatever
@@ -2931,8 +2935,20 @@ int main() {
                 if ((menuMode || navWasMode || modalInputBlocked || wardrobeNow) && rawRear) rearThroughNav = true;   // held through navigation (or its exit frame, a notice, the wardrobe): no fresh section on the other side
                 if (rearWasBinding && !bindingNow && rawRear) rearThroughNav = true;   // held through a bind's end likewise (a touch begun during the bind still binds its section)
                 if (rearWasWardrobe && !wardrobeNow) pad.suppressHeld(held | (hidKeysHeld() & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)));   // shoulders held through the wardrobe form no set on the way out
+                // Triangle already held when a bind arms or the wardrobe opens is that
+                // window's, not a cycle/clear waiting for its release or hold inside it
+                // (a fresh press still refuses / enters navigation as before).
+                if (((bindingNow && !rearWasBinding) || (wardrobeNow && !rearWasWardrobe)) &&
+                    (hidKeysHeld() & KEY_X))
+                    pad.suppressHeld(KEY_X);
                 rearWasBinding = bindingNow; rearWasWardrobe = wardrobeNow;
-                pi.rear = modalInputBlocked || wardrobeNow || rearThroughNav ? 0 : rawRear;
+                // SELECT + a rear quadrant in navigation is SELECT's chord: the pad must
+                // see the quadrant to mark it (it forms no section while SELECT is held),
+                // or SELECT's release fired the context menu. Navigation alone still
+                // zeroes the rear pad.
+                const bool selectRearChord = (menuMode || navWasMode) && !modalInputBlocked && !wardrobeNow &&
+                                             ((held | down | upKeys) & KEY_SELECT);
+                pi.rear = modalInputBlocked || wardrobeNow || (rearThroughNav && !selectRearChord) ? 0 : rawRear;
             }
 #endif
 #if defined(W3D_COMPAT)
@@ -3030,6 +3046,8 @@ int main() {
                     compatPanelOpen(menuAnchor(lastWinTab));
                     po.context = false;
                     perf::event("input: select reopened the last menu window");
+                } else if (cp == GameUi::Panel::Tabs && !haveWinTab) {
+                    po.context = false;   // no last window yet: nothing to reopen, and no context menu toggled invisibly under the folded window
                 } else if (cp == GameUi::Panel::Menu || cp == GameUi::Panel::Context || cp == GameUi::Panel::Buffs ||
                            cp == GameUi::Panel::Pet || cp == GameUi::Panel::Inspect ||
                            cp == GameUi::Panel::ItemInfo || cp == GameUi::Panel::SpellInfo) {

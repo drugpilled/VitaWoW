@@ -66,7 +66,10 @@ struct BoundedLineReader {
     int rawPend_[512] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
     int rawPendN_ = 0, rawPendPos_ = 0;
     bool capped_ = false, eof_ = false, draining_ = false;
+    int capStash_ = -1;     // a byte consumed at the cap (half a UTF-16 unit): drainTail replays it first, or every tail pair shifts and garbles
+    int capStashUnit_ = -1; // a high surrogate read at the cap: drainTail pairs it with its low half instead of two '?'s
     int raw() {
+        if (draining_ && capStash_ >= 0) { const int c = capStash_; capStash_ = -1; return c; }
         if (rawPendPos_ < rawPendN_) return rawPend_[rawPendPos_++];
         if (eof_) return EOF;
         if (!bytesLeft && !draining_) {   // exactly at the cap: EOF there is a whole file, not a truncated one
@@ -85,7 +88,12 @@ struct BoundedLineReader {
     int unit() {   // one UTF-16 code unit, or EOF
         if (pendUnit_ >= 0) { const int u = pendUnit_; pendUnit_ = -1; return u; }
         const int a = raw(), b = raw();
-        if (a == EOF || b == EOF) return EOF;
+        if (a == EOF || b == EOF) {
+            // Half a unit at the cap, either half consumed (the probe byte can
+            // land in b): the tail owes it, first, or every pair shifts.
+            if (capped_ && !draining_ && (a != EOF || b != EOF)) capStash_ = a != EOF ? a : b;
+            return EOF;
+        }
         return enc_ == 2 ? a | (b << 8) : (a << 8) | b;
     }
     int decoded() {
@@ -129,11 +137,14 @@ struct BoundedLineReader {
             if (enc_ == 1) return raw();
         }
         if (enc_ == 1) return raw();
-        int cp = unit();
+        int cp;
+        if (draining_ && capStashUnit_ >= 0) { cp = capStashUnit_; capStashUnit_ = -1; }
+        else cp = unit();
         if (cp == EOF) return EOF;
         if (cp >= 0xD800 && cp <= 0xDBFF) {
             const int lo = unit();
             if (lo >= 0xDC00 && lo <= 0xDFFF) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            else if (lo == EOF && capped_ && !draining_) { capStashUnit_ = cp; return EOF; }   // pair split by the cap: drainTail rejoins it
             else { if (lo != EOF) pendUnit_ = lo; cp = '?'; }   // lone surrogate: the next unit (a newline included) survives
         } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = '?';
         if (cp < 0x80) return cp;

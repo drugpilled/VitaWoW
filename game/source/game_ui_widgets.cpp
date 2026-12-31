@@ -590,9 +590,9 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         backSig_ = pageSignature(g, false, true);
         focusSigInit_ = true;
     }
-    if (focusOn_ && focusStale_) { focusStale_ = false; focusFirst(); }   // the page changed under the old spot
-    if (focusOn_)   // WoWVita: menu buttons - the focused button, a double gold frame
-        if (const Button* b = hit(focusX_, focusY_)) {
+    if (focusOn_ && focusStale_) focusStale_ = !focusFirst();   // the page changed: re-land, or stay stale while nothing is focusable (the old spot is not a focus)
+    if (focusOn_ && !focusStale_)   // WoWVita: menu buttons - the focused button, a double gold frame
+        if (const Button* b = hit(focusX_, focusY_); b && focusable(*b)) {
             list_.outline(b->x - 2, b->y - 2, b->w + 4, b->h + 4, kGold);
             list_.outline(b->x - 1, b->y - 1, b->w + 2, b->h + 2, hudAlpha(kGold, 160));
         }
@@ -758,11 +758,10 @@ void GameUi::setFocus(bool on) {
     focusOn_ = on;
     ++focusGen_;
     dirty_ = true;
-    focusStale_ = false;
-    if (on) focusFirst();
+    focusStale_ = on && !focusFirst();   // nothing focusable yet: stale, not the last session's spot
 }
 
-void GameUi::focusFirst() {   // the first button of the window's content (top left), else the first there is
+bool GameUi::focusFirst() {   // the first button of the window's content (top left), else the first there is
     const Button* best = nullptr;
     for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
         if (focusable(b) && b.act != Act::Tab && b.y >= kTop && (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
@@ -771,11 +770,12 @@ void GameUi::focusFirst() {   // the first button of the window's content (top l
         for (const Button& b : buttons_)
             if (focusable(b)) { best = &b; break; }
     if (best) { focusX_ = best->cx(); focusY_ = best->cy(); }
+    return best != nullptr;
 }
 
 bool GameUi::focusSnap() {
     if (!focusOn_) return false;
-    if (focusStale_) { focusStale_ = false; focusFirst(); return hit(focusX_, focusY_) != nullptr; }
+    if (focusStale_) { focusStale_ = !focusFirst(); return !focusStale_; }   // no focusable button: still stale, the old spot presses nothing
     if (const Button* b = hit(focusX_, focusY_))
         if (focusable(*b)) return true;
     const Button* best = nullptr;
@@ -794,7 +794,7 @@ bool GameUi::focusSnap() {
 }
 
 void GameUi::focusMove(int dx, int dy) {
-    if (!focusOn_) return;
+    if (!focusOn_ || !focusSnap()) return;   // stale / nothing focusable: land first, never move from the old spot
     const Button* cur = hit(focusX_, focusY_);
     const Button* best = nullptr;
     int64_t bestScore = INT64_MAX;   // (build 18: was 1L << 40 - 0 with the Vita's 32-bit long, so nothing ever won)

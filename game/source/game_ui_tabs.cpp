@@ -1941,7 +1941,7 @@ void GameUi::drawSettings(const Input& in) {
             {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели / последнее окно; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled)", "Вы сами; пусто: сброс (каждый, если вкл, без окна)")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled, no window)", "Вы сами; пусто: сброс (каждый, если вкл, без окна)")},
             {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, back, Square info", "Треугольник: крестовина + ввод, назад, Квадрат инфо")},   // enter is Circle and back is Cross on Japanese systems
         };
         y -= 2;
@@ -1964,7 +1964,7 @@ void GameUi::drawSettings(const Input& in) {
             btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            list_.textCentered(257, y + 3, vv[i] ? b : tr("off", "выкл"), kText);
+            textShrink(257, y + 3, vv[i] ? b : tr("off", "выкл"), 54, kText, true, true);   // "desactivado" touched the + button
             btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
             y += 26;
         }
@@ -2028,7 +2028,7 @@ void GameUi::drawSettings(const Input& in) {
             btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            list_.textCentered(243, y + 3, vv[i] ? b : tr("off", "выкл"), kText);
+            textShrink(243, y + 3, vv[i] ? b : tr("off", "выкл"), 28, kText, true, true);
             btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
             y += 19;
         }

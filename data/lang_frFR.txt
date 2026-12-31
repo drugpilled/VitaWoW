@@ -196,7 +196,7 @@ Scheme	Schéma
 Run from	Fuir de
 Face movement	Mouvement du visage
 On	Oui
-Off	Non
+Off	Main gauche
 Hold	Tenir
 Toggle	Basculer
 Camera	Caméra
@@ -212,8 +212,8 @@ Max	Max.
 Auto	Auto
 Crowds	Foules
 World objects	Objets du monde
-Fade in: on	Fondu : oui
-Fade in: off	Fondu : non
+Fade in: on	Fondu entrant : activé
+Fade in: off	Fondu entrant : désactivé
 Particles	Particules
 Low	Bas
 High	Haut
@@ -230,7 +230,7 @@ Dim: on	Faible : activé
 Dim: off	Faible : éteint
 Bubbles: on	Bulles : activées
 Bubbles: off	Bulles : désactivées
-Auto tabs	Onglets auto
+Auto tabs	Onglets automatiques
 Quest on top	Quête au sommet
 FPS / ping	FPS/ping
 Log / GPU / Frame	Journal/GPU/Frame
@@ -238,13 +238,13 @@ Log	Journal
 no log	pas de journal
 GPU early	GPU tôt
 GPU end	Fin du GPU
-Auto 60/30	Auto 60/30
+Auto 60/30	Automatique 60/30
 Steady 30	Stable 30
 Free	Gratuit
 Horizon	Horizon
 Debug page	Page de débogage
 Quit	Quitter
-Chat	Chat
+Chat	Discussion
 Spells	Sorts
 Buffs	Effets
 Settings	Options
@@ -811,9 +811,9 @@ Gear	Équipement
 Gear management is available in single player.	La gestion de l'équipement est disponible en solo.
 Give Items	Donner des objets
 Give...	Donner...
-Glare	Éclat
-God rays	Rayons
-Graphics	Graphique
+Glare	Éblouissement
+God rays	Rayons de lumière
+Graphics	Graphismes
 Grass	Herbe
 Grass / day	Herbe / jour
 Grass distance	Distance de l'herbe
@@ -826,10 +826,10 @@ Imported from online: 	Importé depuis le jeu en ligne :
 Instant	Instantané
 Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
-L2/R2 keys: off	L2/R2 : non
-L2/R2 keys: on	L2/R2 : oui
-L3/R3 keys: off	L3/R3 : non
-L3/R3 keys: on	L3/R3 : oui
+L2/R2 keys: off	Touches L2/R2 : non
+L2/R2 keys: on	Touches L2/R2 : oui
+L3/R3 keys: off	Touches L3/R3 : non
+L3/R3 keys: on	Touches L3/R3 : oui
 Leave it (CC)	Le laisser (CC)
 Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
 Level too low	Niveau trop bas
@@ -855,7 +855,7 @@ Next >	Suivant >
 No active companions.	Aucun compagnon actif.
 No character	Aucun personnage
 No character selected.	Aucun personnage sélectionné.
-No glare	Sans éclat
+No glare	Sans éblouissement
 No rays	Sans rayons
 No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Aucune description de sort : copiez spelldesc.bin depuis la sortie du convertisseur à côté de vos packs (ux0:data/wowvita/classic/).
 No weather	Sans météo
@@ -1657,9 +1657,9 @@ your target	votre cible
 {B} yourself  {A} assist  {X} next	{B} vous-même  {A} assister  {X} suivant
 {Y}: Release Spirit	{Y} : Libérer l'esprit
  (installed only)	 (installées uniquement)
-UI only	UI seule
-Restart needed	Redémarrer
-Other data	Autres données
+UI only: not converted	Interface seule : non convertie
+Game data: restart	Données du jeu : redémarrer
+Game data: other	Données du jeu : autre langue
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bon, les armes dehors.
 Face me!	Affronte-moi !
@@ -2972,60 +2972,3 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	La sauvegarde hors ligne principale était illisible, une ancienne copie de sauvegarde a donc été restaurée. La progression depuis cette copie peut être manquante.
 Your offline progress could not be saved (	Votre progression hors ligne n'a pas pu être enregistrée (
 ). Progress since the last successful save may be lost; check the SD card.	). La progression depuis la dernière sauvegarde réussie peut être perdue ; vérifiez la carte SD.
-Audio	Audio
-Sound effects	Effets sonores
-Start running at	Courir à partir de
-Controls overview	Aperçu des commandes
-< Controls	< Commandes
-More >	Plus >
-< Graphics	< Graphismes
-Shadows	Ombres
-Density	Densité
-Distance	Distance
-Lighting / fog	Lumière / brouillard
-Sky	Ciel
-Far buildings	Bâtiments lointains
-Hide hidden: on	Cachés : oui
-Hide hidden: off	Cachés : non
-One mesh: on	1 maillage : oui
-One mesh: off	1 maillage : non
-Performance	Performances
-Free pace	Rythme libre
-Perf log: on	Journal perf : oui
-Perf log: off	Journal perf : non
-Dark mode	Mode sombre
-Dim HUD	HUD atténué
-Quest dir.	Direction
-No quest dir.	Sans direction
-Names	Noms
-No names	Sans noms
-Icons	Icônes
-Faces	Têtes
-Left stick	Stick gauche
-Move (light push: walk)	Bouger (doux : marcher)
-Right stick	Stick droit
-Action bar slots	Emplacements de la barre
-Cross	Croix
-Jump (hold: swim up)	Sauter (tenir : nager)
-Circle	Cercle
-Square	Carré
-Interact / talk / loot / attack	Interagir / parler / butin / attaquer
-Hold Square	Tenir Carré
-Auto-run on/off	Course auto oui/non
-Triangle	Triangle
-Tap: cycle enemies, hold: clear target	Toucher : ennemis, tenir : effacer la cible
-Extra action-bar sets	Barres supplémentaires
-Rear pad top	Arrière haut
-L2 / R2 keys (if enabled)	Touches L2/R2 (si activées)
-Rear pad bottom	Arrière bas
-L3 / R3 keys (if enabled)	Touches L3/R3 (si activées)
-Target menu; SELECT + D-pad: switch tab	Menu cible ; SELECT + croix : onglets
-Main menu	Menu principal
-Tap creature	Toucher une créature
-Target it; tap again to interact	Cible ; retoucher : interagir
-Tap portrait	Toucher le portrait
-Target yourself	Cible : vous
-Window open	Fenêtre ouverte
-Triangle: button navigation	Triangle : navigation par boutons
-Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
-Target menu; + D-pad: switch tab	Menu cible ; + croix : onglets

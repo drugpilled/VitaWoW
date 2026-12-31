@@ -2810,6 +2810,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             }
             e.moving = false;
             if (escort) escortReachedEnd(e, nowMs);
+            if (b.despawnAtEnd) { b.despawnAtEnd = false; e.despawnMs = nowMs + 1; }   // npc_escortAI at the end of its path: DisappearAndDie
             return;
         }
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
@@ -2865,6 +2866,11 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     Brain& b = brain(e, nowMs);
     if (!e.used) return;
     if (e.entry == 620 && !chickenResetAt_.empty()) tickChicken(e, nowMs);
+    if (e.entry == 11625 && !e.summoned) tickCork(e, nowMs);   // Cork Gizelton leads the Gizelton Caravan (offline_escorts.cpp)
+    if (e.entry == 11016 && !e.summoned && !(e.unitFlags & 0x200u) && e.alive() && !escortActive(e.guid)) {   // JustRespawned: caged, immune to NPCs until she is freed
+        e.unitFlags |= 0x200u;
+        emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+    }
     const uint32_t diff = nowMs - b.lastTick;
     b.lastTick = nowMs;
     if (e.summonType) tickTempSummon(e, nowMs);   // N9 remainders 17: its despawn type's timer

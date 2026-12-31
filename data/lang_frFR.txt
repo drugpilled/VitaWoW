@@ -195,8 +195,8 @@ Interface	Interface
 Scheme	Schéma
 Run from	Fuir de
 Face movement	Se tourner en bougeant
-On	Oui
-Off	Non
+On	Activé
+Off	Désactivé
 Hold	Tenir
 Toggle	Basculer
 Camera	Caméra
@@ -212,8 +212,8 @@ Max	Max.
 Auto	Auto
 Crowds	Foules
 World objects	Objets du monde
-Fade in: on	Fondu : oui
-Fade in: off	Fondu : non
+Fade in: on	Fondu : activé
+Fade in: off	Fondu : désactivé
 Particles	Particules
 Low	Basse
 High	Haute
@@ -226,8 +226,8 @@ Language	Langue
 Text size	Taille du texte
 Large	Grande
 Dim HUD / bubbles	HUD atténué / bulles
-Dim: on	Atténué : oui
-Dim: off	Atténué : non
+Dim: on	Atténué : activé
+Dim: off	Atténué : désactivé
 Bubbles: on	Bulles : activées
 Bubbles: off	Bulles : désactivées
 Auto tabs	Onglets auto
@@ -744,14 +744,14 @@ Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
 < Prev	< Préc.
 AVAILABLE	DISPONIBLE
 Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
-All ranks: off	Tous les rangs : non
-All ranks: on	Tous les rangs : oui
+All ranks: off	Tous les rangs : désactivés
+All ranks: on	Tous les rangs : activés
 Allies	Alliés
 Ammo	Munitions
 Any	Tout
 Any type	Tout type
 AoE now	AoE maintenant
-AoE on/off	AoE oui/non
+AoE on/off	AoE activé/désactivé
 Apply	Appliquer
 Assigning companion keys: keep holding 	Assignation des touches de compagnons : maintenez 
 AutoGear [OFF]	Équip. auto [NON]
@@ -789,8 +789,8 @@ Compass	Boussole
 Compass follows camera; quest marker uses first pinned quest.	La boussole suit la caméra ; le marqueur utilise la première quête épinglée.
 Could not save the game version choice.	Impossible d'enregistrer le choix de version du jeu.
 Day/night	Jour/nuit
-Durability: off	Durabilité : non
-Durability: on	Durabilité : oui
+Durability: off	Durabilité : désactivée
+Durability: on	Durabilité : activée
 EQUIPMENT	ÉQUIPEMENT
 EQUIPPED	ÉQUIPÉ
 Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Touche de compagnon vide : maintenez L2 / R2 sur la page des ordres (ou Discussion > Plus > Émotes), touchez-en une, appuyez sur un bouton
@@ -802,8 +802,8 @@ Explore	Explorer
 FSR	FSR
 Focus	Focalisation
 Focus it	Le focaliser
-Fourth CPU core: off	Quatrième cœur CPU : non
-Fourth CPU core: on	Quatrième cœur CPU : oui
+Fourth CPU core: off	Quatrième cœur CPU : désactivé
+Fourth CPU core: on	Quatrième cœur CPU : activé
 Fourth core	Quatrième cœur
 GIVE AND EQUIP	DONNER ET ÉQUIPER
 GIVE ITEMS TO 	DONNER DES OBJETS À 
@@ -826,10 +826,10 @@ Imported from online: 	Importé depuis le jeu en ligne :
 Instant	Instantané
 Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
-L2/R2 keys: off	L2/R2 : non
-L2/R2 keys: on	L2/R2 : oui
-L3/R3 keys: off	L3/R3 : non
-L3/R3 keys: on	L3/R3 : oui
+L2/R2 keys: off	L2/R2 : désactivées
+L2/R2 keys: on	L2/R2 : activées
+L3/R3 keys: off	L3/R3 : désactivées
+L3/R3 keys: on	L3/R3 : activées
 Leave it (CC)	Le laisser (CC)
 Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
 Level too low	Niveau trop bas
@@ -846,8 +846,8 @@ Minimap	Minicarte
 Minimap zoom	Zoom de la minicarte
 Move	Déplacer
 Move to:	Déplacer vers :
-NPC names: off	Noms des PNJ : non
-NPC names: on	Noms des PNJ : oui
+NPC names: off	Noms des PNJ : désactivés
+NPC names: on	Noms des PNJ : activés
 Navigation	Navigation
 Navigation / more >	Navigation / plus >
 Needs the CapUnlocker plugin; optional.	Nécessite le plugin CapUnlocker ; facultatif.
@@ -917,7 +917,7 @@ That outfit has a piece you have not unlocked.	Cette tenue contient une pièce q
 That target cannot wear an outfit.	Cette cible ne peut pas porter de tenue.
 The offline character could not enter the world.	Le personnage hors ligne n'a pas pu entrer dans le monde.
 The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	La sauvegarde hors ligne était illisible ; un nouveau profil a été commencé (profile.w3d.corrupt conservé).
-Touch taps	Touches tactiles
+Touch taps	Toucher l'écran
 Transfer Item	Transférer l'objet
 Unequip	Déséquiper
 Unlock Slot	Déverrouiller l'emplacement
@@ -2999,6 +2999,17 @@ Free pace	Rythme libre
 Perf log: on	Journal perf : oui
 Perf log: off	Journal perf : non
 Dark mode	Mode sombre
+Shown	Affiché
+Hidden	Masqué
+Small scenery	Petit décor
+List text size	Texte des listes
+NPC names	Noms PNJ
+No NPC names	Sans noms PNJ
+My day length	Ma durée du jour
+Few	Peu
+Many	Beaucoup
+Triangle: D-pad + enter, Square: info	Triangle : croix + entrée, Carré : infos
+Yourself; empty: clear (if on, no window)	Vous ; vide : effacer (si activé, sans fenêtre)
 Dim HUD	HUD atténué
 Quest dir.	Dir. quête
 No quest dir.	Sans dir.

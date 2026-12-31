@@ -2999,6 +2999,17 @@ Free pace	Ritmo libre
 Perf log: on	Registro: sí
 Perf log: off	Registro: no
 Dark mode	Modo oscuro
+Shown	Visible
+Hidden	Oculto
+Small scenery	Escenario pequeño
+List text size	Texto de listas
+NPC names	Nombres PNJ
+No NPC names	Sin nombres PNJ
+My day length	Mi duración del día
+Few	Pocas
+Many	Muchas
+Triangle: D-pad + enter, Square: info	Triángulo: cruceta + entrar, Cuadrado: info
+Yourself; empty: clear (if on, no window)	Tú; vacío: quitar (si activo, sin ventana)
 Dim HUD	Atenuar HUD
 Quest dir.	Dir. misión
 No quest dir.	Sin dir.
@@ -3033,7 +3044,7 @@ Target yourself	Objetivo: ti
 Window open	Ventana abierta
 Triangle, then D-pad + Cross	Triángulo, luego cruceta + Cruz
 Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
-Target menu or last window; + D-pad: tabs	Objetivo o última ventana; + cruceta: pestañas
+Target menu or last window; + D-pad: tabs	Menú o última ventana; + cruceta: pestañas
 Target yourself; empty: clear (each if enabled)	Objetivo: ti; vacío: quitarlo (cada uno si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + trasero

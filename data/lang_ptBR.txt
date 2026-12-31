@@ -3000,6 +3000,17 @@ Free pace	Ritmo livre
 Perf log: on	Log: sim
 Perf log: off	Log: não
 Dark mode	Modo escuro
+Shown	Visível
+Hidden	Oculto
+Small scenery	Cenário pequeno
+List text size	Texto das listas
+NPC names	Nomes de NPC
+No NPC names	Sem nomes de NPC
+My day length	Minha duração do dia
+Few	Poucas
+Many	Muitas
+Triangle: D-pad + enter, Square: info	Triângulo: direcional + entrar, Quadrado: info
+Yourself; empty: clear (if on, no window)	Você; vazio: tirar (se ativo, sem janela)
 Dim HUD	HUD tênue
 Quest dir.	Dir. missão
 No quest dir.	Sem dir.

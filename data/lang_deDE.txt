@@ -243,7 +243,7 @@ Steady 30	Konstant 30
 Free	Kostenlos
 Horizon	Horizont
 Debug page	Debug-Seite
-Quit	Hör auf
+Quit	Beenden
 Chat	Chat
 Spells	Zauber
 Buffs	Effekte
@@ -879,8 +879,8 @@ Read	Lesen
 Reading	Lesen
 Real clock	Echte Uhr
 Real gear	Echte Ausrüstung
-Realm	Reich
-Realm's day	Tag des Reichs
+Realm	Realm
+Realm's day	Tag des Realms
 %g h day	%g Std./Tag
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
@@ -896,7 +896,7 @@ Shadows / sky	Schatten / Himmel
 Sharp	Scharf
 Show on screen	Auf dem Bildschirm
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	Im Einzelspieler wird dein aktuelles Ziel markiert: Fokus = sie töten es zuerst, CC = sie lassen es in Ruhe.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Nur Einzelspieler. Beleuchtet = gegenüber Standard-vMaNGOS geändert. Gespeichert in offline_realm.conf.
+Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Nur Einzelspieler. Markiert = gegenüber Standard-vMaNGOS geändert. Gespeichert in offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Einige Datendateien fehlen (Zauberdauern / Flüge / Schiffe / Schlösser). Führe updates/update-texts-r29-vita.cmd erneut aus.
 Speak to a Transmogrifier to save or apply.	Sprich mit einem Transmogrifizierer, um zu speichern oder anzuwenden.
 Split	Teilen
@@ -2676,7 +2676,7 @@ Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]	Gefährt
 Companions: target the companion to dismiss first.	Gefährten: Zielt zuerst auf den zu entlassenden Gefährten.
 Companions: none. Hire one at an innkeeper or with .z add <class> <role>.	Gefährten: keine. Heuert einen bei einem Gastwirt an oder mit .z add <class> <role>.
 Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Orders take a role or class: .z stay healer, .z come not tank. In a raid they reach the raid's allies too; .z lockouts lists your raid lockouts.	Gefährten (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Befehle nehmen eine Rolle oder Klasse: .z stay healer, .z come not tank. In einem Raid erreichen sie auch die Verbündeten des Raids; .z lockouts listet eure Raid-Sperren auf.
-Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Reich).
+Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Realm).
 No raid lockouts.	Keine Raid-Sperren.
 Companions: single player has no other players to give them to.	Gefährten: Einzelspieler hat keine anderen Spieler, denen man sie geben könnte.
 Companions: done.	Gefährten: erledigt.
@@ -2788,7 +2788,7 @@ How fast rest builds up (inns, capitals, logged out); x0 = none	Wie schnell Ruhe
 Molten Core runes	Runen des Geschmolzenen Kerns
 Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomus kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
 Day length	Tageslänge
-Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Reich)
+Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Realm)
 Raid lockouts	Raid-Sperren
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben tot, bis der Raid zurückgesetzt wird (7 / 5 / 3 Tage)
 Holidays	Feiertage
@@ -2999,6 +2999,17 @@ Free pace	Freies Tempo
 Perf log: on	Perf-Log: an
 Perf log: off	Perf-Log: aus
 Dark mode	Dunkelmodus
+Shown	Angezeigt
+Hidden	Versteckt
+Small scenery	Kleine Szenerie
+List text size	Listentext
+NPC names	NPC-Namen
+No NPC names	Keine NPC-Namen
+My day length	Meine Tageslänge
+Few	Wenig
+Many	Viel
+Triangle: D-pad + enter, Square: info	Dreieck: Steuerkreuz + Eingabe, Quadrat: Info
+Yourself; empty: clear (if on, no window)	Selbst; leer: löschen (falls an, kein Fenster)
 Dim HUD	HUD abdunkeln
 Quest dir.	Questziel
 No quest dir.	Kein Questziel

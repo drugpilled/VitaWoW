@@ -194,15 +194,15 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 | □ (Square) | Interact, talk, loot or attack |
 | Hold □ for about 1 second | Toggle auto-run; moving with the left stick cancels it |
 | △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target |
-| SELECT | Open or close the target's context menu |
-| SELECT + D-pad left/right | Previous/next menu tab |
+| SELECT | With a window open, the target's context menu; with none, reopen the last window |
+| SELECT + D-pad left/right | Previous/next menu tab (opens the window if it was closed) |
 | START | Main menu |
 | Tap a creature or NPC | Select it; tap again to interact |
-| Tap your own portrait | Target yourself (enabled by default) |
+| Tap your own portrait | Target yourself (Settings → Controls → Touch taps, on by default; no window open) |
 
 ### Action bars
 
-Hold **L**, **R**, or **L + R** to select one of three additional action-bar sets. Each set uses all four D-pad directions and all four face buttons, including Triangle. Together with the four unmodified D-pad slots, this gives **28 bindable action slots per page**. The HUD highlights the active modifiers.
+Hold **L**, **R**, or **L + R** to select one of three additional action-bar sets (or tap them, with Settings → Controls set to Toggle; the on-screen L2/R2 touch buttons latch in Hold mode and toggle once per tap in Toggle mode). Each set uses all four D-pad directions and all four face buttons, including Triangle. Together with the four unmodified D-pad slots, this gives **28 bindable action slots per page**. The HUD highlights the active modifiers.
 
 ### Key sections: L1/R1, L2/R2, L3/R3
 
@@ -220,7 +220,7 @@ quadrants (**L3/R3**). Enable each rear section separately under **Settings → 
 
 ### Menus and interface
 
-Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, Triangle to leave navigation, and Circle to go back or close the window.
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open and no action-bar set active, Triangle enters button navigation: use the D-pad to move between buttons, the enter button (Cross, or Circle on Japanese systems) to activate, Square for item/spell information (nothing on a button with no information), Triangle to leave navigation, and Circle to go back or close the window. SELECT + D-pad still turns tabs while navigating.
 
 The world fills the screen; windows open over it and fold away to a bar.
 

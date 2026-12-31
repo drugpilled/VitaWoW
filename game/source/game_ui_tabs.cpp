@@ -1933,11 +1933,11 @@ void GameUi::drawSettings(const Input& in) {
             {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
             {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},
             {tr("Rear pad bottom", "Задняя панель снизу"), tr("L3 / R3 keys (if enabled)", "Клавиши L3 / R3 (если включены)")},
-            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели или последнее окно; + крестовина: вкладки")},
+            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели / окно; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled)", "Цель — вы сами; пусто: сброс (каждое, если включено)")},
-            {tr("Window open", "Окно открыто"), tr("Triangle, then D-pad + Cross", "Треугольник, затем крестовина + Крест")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Yourself; empty: clear (if on, no window)", "Вы сами; пусто: сброс (если вкл, без окна)")},
+            {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, Square: info", "Треугольник: крестовина + ввод, Квадрат: инфо")},   // enter is Circle on Japanese systems
         };
         y -= 2;
         for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching
@@ -1982,12 +1982,12 @@ void GameUi::drawSettings(const Input& in) {
         const char* cr[4] = {"10", "20", "40", tr("All", "Все")};
         for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
         y += rs;
-        label(tr("World objects", "Объекты мира"));
-        opt(120, 96, c.doodads ? tr("On", "Вкл") : tr("Off", "Выкл"), c.doodads, 90);   // the word follows the state, like Fade in beside it
+        label(tr("Small scenery", "Мелкие объекты"));   // doodads: the small props, not the world itself
+        opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), c.doodads, 90);   // a state, lit when shown (an unlit "Off" beside a lit choice-row "Off" read backwards)
         opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), c.fadeIn, 205);   // stage 6.11
         y += rs;
         label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
-        const char* fxn[3] = {tr("Off", "Выкл"), tr("Low", "Мало"), tr("High", "Много")};
+        const char* fxn[3] = {tr("Off", "Выкл"), tr("Few", "Мало"), tr("Many", "Много")};   // a count, not a quality: Low/High agree with other nouns
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, fxn[i], c.effects == i, 170 + i);
         y += rs;
 #if defined(W3D_COMPAT)
@@ -2027,7 +2027,7 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
     } else if (subSettings_ == 5) {
         y -= 3;   // seven rows clear the Back button pinned below
-        label(tr("Day length", "Длина дня"));   // the realm's day (online: the server's) or my own, in real hours
+        label(tr("My day length", "Длина моего дня"));   // my own day, in real hours (the Realm page has the realm's)
         {
             char dl[32];
             if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День реалма"));
@@ -2104,7 +2104,7 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, tr("On", "Вкл"), c.darkMode, 292);   // WoWVita: dark steel UI chrome instead of gold
         opt(220, 96, tr("Off", "Выкл"), !c.darkMode, 293);
         y += rs;
-        label(tr("Text size", "Размер текста"));
+        label(tr("List text size", "Размер текста списков"));   // the list rows, not every text
         opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 290);
         opt(220, 96, tr("Large", "Крупный"), c.bigText, 291);
         y += rs;
@@ -2134,13 +2134,13 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
         optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62}, {tr("Minimap", "Миникарта"), c.minimap, 254},
                           {tr("Chat", "Чат"), c.screenChat, 285},   // the latest five chat lines on the left
-                          {"FPS", c.showStats, 182}});
+                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}   // it shows the ping too});
         y += rs;
-        label(tr("Navigation", "Навигация"));
+        label(tr("Marks", "Метки"));   // compass, quest marker, nameplates, companion icons/faces
         optRow(120, 196, {{tr("Compass", "Компас"), c.compass, 275},
                           {c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без цели"),
                            c.compass && c.compassQuest, 276},   // lit = actually shown: no compass, no quest marker
-                          {c.npcNames ? tr("Names", "Имена") : tr("No names", "Без имён"), c.npcNames, 279},   // WoWVita: NPC/mob nameplates
+                          {c.npcNames ? tr("NPC names", "Имена NPC") : tr("No NPC names", "Без имён NPC"), c.npcNames, 279},   // WoWVita: NPC/mob nameplates, not players
                           {c.companionClassIcons ? tr("Icons", "Классы") : tr("Faces", "Портреты"),
                            c.companionClassIcons, 274}});
 #else

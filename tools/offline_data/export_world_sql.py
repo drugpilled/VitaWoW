@@ -314,6 +314,17 @@ AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 
                  10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935, 11427}
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
+# Call of Water (2986, the Tauren shaman's breadcrumb to 1530): vMaNGOS has no creature_involvedrelation row for it at all,
+# so nothing could ever complete it and the exporter dropped it. Its siblings 1528 / 1529 / 2985 (the same breadcrumb from
+# the other trainers) all end at Islen Waterseer (5901), who gives 1530, and upstream's 2025 migration gave 2986 its giver
+# (Narm Skychaser, 3066) and Islen's OfferRewardText but still no ender row. Supply both relations (the giver for older
+# dumps) and, where a dump predates that migration, the reward text it set.
+QUEST_GIVER_FIXES = {2986: [3066]}    # quest -> creature entries
+QUEST_ENDER_FIXES = {2986: [5901]}
+QUEST_REWARD_TEXT_FIXES = {2986: "The wind approaches you quickly from the horizon; the earth is steady beneath your feet; "
+                                 "and your spirit is already warmed by fire--I would say it is time for you to learn about the "
+                                 "purity of water.$B$BYour path has led you this far, and your spirit will give you the strength "
+                                 "to carry on even further. But the first step is yours to take."}
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -2471,6 +2482,14 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
         if e in go_spawned:
             go_enders.setdefault(q, []).append(e)
+    for q, es in QUEST_GIVER_FIXES.items():   # Call of Water 2986: relations vMaNGOS lacks (see above)
+        for e in es:
+            if e in spawned and e not in givers.get(q, []):
+                givers.setdefault(q, []).append(e)
+    for q, es in QUEST_ENDER_FIXES.items():
+        for e in es:
+            if e in spawned and e not in enders.get(q, []):
+                enders.setdefault(q, []).append(e)
     loot_of = {t["entry"]: t["loot"] for t in crea}
     droppable = set()
     for lid, ents in go_loot:
@@ -2670,7 +2689,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
             races=int(num(g(q, "RequiredRaces"))), classes=int(num(g(q, "RequiredClasses"))),
             flags=(1 if special & 1 else 0) | (2 if special & 2 else 0), title=str(g(q, "Title", default="")), details=str(g(q, "Details", default="")),
             objectives=str(g(q, "Objectives", default="")), request=str(g(q, "RequestItemsText", default="")),
-            reward=str(g(q, "OfferRewardText", default="")), end=str(g(q, "EndText", default="")),
+            reward=str(g(q, "OfferRewardText", default="")) or QUEST_REWARD_TEXT_FIXES.get(qid, ""),
+            end=str(g(q, "EndText", default="")),
             prev=prev[:8], nextInChain=int(num(g(q, "NextQuestInChain"))),
             givers=sorted(set(givers.get(qid, [])))[:16], enders=sorted(set(enders.get(qid, [])))[:16],
             goGivers=sorted(set(go_givers.get(qid, [])))[:16], goEnders=sorted(set(go_enders.get(qid, [])))[:16],

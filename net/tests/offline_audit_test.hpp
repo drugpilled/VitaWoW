@@ -617,6 +617,31 @@ static int parityAuditTestsA(const WorldData& data) {
                 CHECK(durOf(*m2, 15269) == 0, "the same stun cast controlled is immune at the exhausted controlled level (%u ms)", durOf(*m2, 15269));
                 w.clearAurasForTest(*m2);
             }
+            // remainders 17: a positive aura diminishes too - upstream Spell::DoTarget has no
+            // IsPositiveSpell/IsPassiveSpell gate, the group comes from the mechanic alone. The
+            // Leper Gnome Costume (24712, polymorph mechanic, positive) counts on the wearer
+            // each time, but the friendly/self cast itself is never shortened; an application
+            // through the AddAura path (passives, area copies) carries no group and does not count
+            const uint8_t polyGroup = 8;   // DR_POLYMORPH in the engine's group order
+            CHECK(w.spellState(*p).drLevel[polyGroup] == 0, "no polymorph level on the player yet");
+            apply(*p, *p, 24712); const uint32_t costume1 = durOf(*p, 24712);
+            CHECK(costume1 > 0 && w.spellState(*p).drLevel[polyGroup] == 1,
+                  "a positive costume counts toward polymorph diminishing (%u ms, level %u)",
+                  costume1, (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 24712);
+            CHECK(durOf(*p, 24712) == costume1 && w.spellState(*p).drLevel[polyGroup] == 2,
+                  "the friendly cast is never shortened but counts again (%u of %u ms, level %u)",
+                  durOf(*p, 24712), costume1, (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
+            if (const SpellInfo* costume = data.spellInfo(24712))
+                for (int k = 0; k < 3; ++k)
+                    if (costume->effect[k] == 6)
+                        w.addEngineAura(*p, *p, *costume, k, w.effectValue(*p, *costume, k, 0), h.now, false, false);
+            CHECK(durOf(*p, 24712) == costume1 && w.spellState(*p).drLevel[polyGroup] == 2,
+                  "the AddAura path carries no diminishing group (level still %u)",
+                  (unsigned)w.spellState(*p).drLevel[polyGroup]);
+            w.clearAurasForTest(*p);
         }
     }
     {   // F10: combat state and evade (Unit::IsInCombat / ClearInCombat, CreatureAI::EnterEvadeMode)
@@ -9255,21 +9280,15 @@ static int parityAuditTestsRem20(const WorldData& data) {
         }
     }
 
-    // D3: Skeram's True Fulfillment carries its haste / heal-mod / immunity auras, the timer
+    // D3: Skeram's True Fulfillment carries its cast-speed / healing / mechanic-immunity auras, the timer
     // rearms only on a landed cast, and the next victim cancels the previous one's auras
     {
-        // the three aura spells are absent from the shipped pack's spell table (verified):
-        // lent rows here, the exporter wanted-set fix is converter-bundle material
-        WorldData& md = const_cast<WorldData&>(data);
-        CHECK(!data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526),
-              "the fulfillment auras are absent from the pack spell table (bundle material)");
-        md.durations[990320] = SpellDurationRow{20000, 0, 20000};
-        for (uint32_t id : {2313u, 26525u, 26526u}) {
-            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
-            si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
-            si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
-            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
-        }
+        // the three aura spells are in the shipped pack's spell table (added 2026-12-31,
+        // tools/offline_data/add_spells.py); before that the casts silently failed
+        CHECK(data.spellInfo(2313) && data.spellInfo(26525) && data.spellInfo(26526),
+              "the fulfillment auras are in the pack spell table");
+        CHECK(data.spellInfo(22814) && data.spellInfo(22816),
+              "and the Gordok ogre-suit learn spells are in the pack spell table");
         removeSave("/tmp/w3d_offline_spells/audit_rem20aq.w3d");
         AUDIT_HARNESS(h3);   // party on: companions for him to turn
         CharCreateInfo ci3; ci3.name = "Fulfilled"; ci3.race = 1; ci3.cls = 1;
@@ -9317,7 +9336,7 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 if (victim) {
                     CHECK(w3.engineHasAuraForTest(*victim, 2313) && w3.engineHasAuraForTest(*victim, 26525) &&
                           w3.engineHasAuraForTest(*victim, 26526),
-                          "with haste, heal-mod and immunity auras");
+                          "with cast-speed, healing and mechanic-immunity auras");
                     CHECK(a.skTF >= due + 20500 && a.skTF <= due + 26000,
                           "the timer rearmed 20.5-25 s out (%u ms)", a.skTF - due);
                     // the next fulfillment cancels this victim's auras
@@ -9334,9 +9353,6 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 }
             }
         }
-        for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
-        md.spellInfos.resize(md.spellInfos.size() - 3);
-        md.durations.erase(990320);
     }
     return fails ? 1 : 0;
 }

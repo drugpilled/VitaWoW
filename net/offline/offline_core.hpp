@@ -3550,8 +3550,11 @@ private:
     // F5: SpellCaster::MagicSpellHitChance, shared by the cast roll and persistent-area ticks
     float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat = false);
     int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
+    // diminish: this application came through a cast (vMaNGOS Spell::DoTarget, the only place a
+    // holder gets a diminishing group); the Unit::AddAura paths - passives, form/pet auras, area
+    // copies - pass false and carry no group, whatever the spell's attributes or positivity
     void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs,
-                       bool triggeredByAura = false);
+                       bool triggeredByAura = false, bool diminish = true);
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
     void engineAuraTick(Entity& e, uint32_t nowMs);
     bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)

@@ -3043,7 +3043,6 @@ Tap portrait	Porträt tippen
 Target yourself	Selbst als Ziel
 Window open	Fenster offen
 Triangle, then D-pad + Cross	Dreieck, dann Steuerkreuz + Kreuz
-Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
 Target menu or last window; + D-pad: tabs	Zielmenü oder letztes Fenster; + Steuerkreuz: Tabs
 Target yourself; empty: clear (each if enabled)	Selbst als Ziel; leer: löschen (je falls aktiv)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.

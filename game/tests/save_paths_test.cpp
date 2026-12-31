@@ -669,6 +669,20 @@ int main() {
         check(lr.nextLine(line) && line.size() == 512, "511-char line reads whole, newline included");
         check(lr.nextLine(line) && line == "protocol=8junk\n", "the line after it is its own line");
         std::fclose(rf);
+        // tab-separated plain text is not UTF-16 (the tab is not a high byte),
+        // and drainTail returns everything past the caps, probed byte included
+        check(writeFile(rp, "music\t7\nsfx\t3\nambience\t2\ndist\t3\n"), "tab-separated fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader tr(rf, 4096, 10);
+        check(tr.nextLine(line) && line == "music\t7\n", "tab-separated line reads plain");
+        check(tr.nextLine(line) && line == "sfx\t3\n", "tab-separated second line reads plain");
+        std::fclose(rf);
+        check(writeFile(rp, "0123456789abcdef"), "drain fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader dr(rf, 4, 10);
+        check(!dr.nextLine(line) && dr.byteCapped() && line == "0123", "byte cap stops parsing mid-line");
+        check(line + dr.drainTail() == "0123456789abcdef", "drainTail keeps the rest whole");
+        std::fclose(rf);
         remove(rp.c_str());
     }
     std::printf("save_paths: %u checks, %u failures\n", count, failed);

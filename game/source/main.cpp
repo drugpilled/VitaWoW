@@ -1890,6 +1890,12 @@ int main() {
         savepaths::recoverAtomicWrite(padPath);
         if (!padCfg.load(padPath)) padCfg.load("sdmc:/3ds/w3dproto/pad.txt");
     }
+    if (!padCfg.langFromFile) {   // first run (or a pad.txt with no language line): the converted
+                                  // data's language is the interface language too, not English
+                                  // sealed over it by the first settings save
+        const int seed = ui::languageIndex(datapaths::currentLanguage().c_str());
+        if (seed >= 0) padCfg.lang = seed;
+    }
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
@@ -2434,6 +2440,8 @@ int main() {
             perf::event("login spawn: map %lu at %.1f %.1f %.1f, facing %.2f", (unsigned long)g_login.mapId(),
                         p[0], p[1], p[2], g_login.orientation());
             pad.reset();
+            pad.suppressHeld(hidKeysHeld());   // buttons held through the login screens are login's:
+            modalDeadHeld |= hidKeysHeld();    // dead in the world until let go and pressed again
             ++worldGen;
             clearHud = clearHudSelect = false;
             // Per-character UI state is keyed by scoped identity, not name alone (#151: a same-named
@@ -2622,6 +2630,9 @@ int main() {
             down |= latched & ~latchedBefore;
 #endif
             u32 upKeys = modalInputBlocked ? 0 : hidKeysUp() & ~modalDeadHeld;   // a release held through a notice acts nowhere
+            if (clearHudSelect && modalInputBlocked && !(hidKeysHeld() & KEY_SELECT))
+                clearHudSelect = false;   // released under the notice: the release was the notice's, and
+                                          // waiting for another one left SELECT dead for good
             if (clearHudSelect) {
                 const bool selectReleased = (upKeys & KEY_SELECT) != 0;
                 down &= ~KEY_SELECT; held &= ~KEY_SELECT; upKeys &= ~KEY_SELECT;
@@ -2912,11 +2923,16 @@ int main() {
                 // through leaving it is not a fresh press on the other side
                 static bool rearThroughNav = false;
                 static int rearGen = -1;
-                if (rearGen != worldGen) { rearGen = worldGen; rearThroughNav = false; }
+                static bool rearWasBinding = false, rearWasWardrobe = false;
+                if (rearGen != worldGen) { rearGen = worldGen; rearThroughNav = true; rearWasBinding = rearWasWardrobe = false; }   // a touch held through login forms no section on entry
                 const int rawRear = compatRearHeld();
                 if (!rawRear) rearThroughNav = false;
-                if ((menuMode || navWasMode || modalInputBlocked) && rawRear) rearThroughNav = true;   // held through navigation (or its exit frame, or a notice): no fresh section on the other side
-                pi.rear = modalInputBlocked || gameUi.wardrobeOpen(gs) || rearThroughNav ? 0 : rawRear;
+                const bool bindingNow = gameUi.binding(), wardrobeNow = gameUi.wardrobeOpen(gs);
+                if ((menuMode || navWasMode || modalInputBlocked || wardrobeNow) && rawRear) rearThroughNav = true;   // held through navigation (or its exit frame, a notice, the wardrobe): no fresh section on the other side
+                if (rearWasBinding && !bindingNow && rawRear) rearThroughNav = true;   // held through a bind's end likewise (a touch begun during the bind still binds its section)
+                if (rearWasWardrobe && !wardrobeNow) pad.suppressHeld(held | (hidKeysHeld() & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)));   // shoulders held through the wardrobe form no set on the way out
+                rearWasBinding = bindingNow; rearWasWardrobe = wardrobeNow;
+                pi.rear = modalInputBlocked || wardrobeNow || rearThroughNav ? 0 : rawRear;
             }
 #endif
 #if defined(W3D_COMPAT)
@@ -2940,7 +2956,37 @@ int main() {
                     gameUi.panel(gs) != GameUi::Panel::Tabs || gameUi.binding() || gameUi.cancelPending();
                 if (squareWindow) { pi.held &= ~(u32)KEY_Y; pad.cancelAutoRun(); }
             }
-            po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
+            {   // SELECT's release does what its press meant: a press under a bind, the
+                // wardrobe or another panel, or with a window open/closed, keeps that
+                // meaning even if the window state changed while it was held.
+                static int selectOwner = 0;   // 0 none, 1 window open (context), 2 window closed (reopen), 3 another owner's
+                static int selectGen = -1;
+                if (selectGen != worldGen) { selectGen = worldGen; selectOwner = 0; }
+                if (down & KEY_SELECT) {
+                    const GameUi::Panel sp2 = gameUi.panel(gs);
+                    const bool menuPanel2 = sp2 == GameUi::Panel::Tabs || sp2 == GameUi::Panel::Menu ||
+                                            sp2 == GameUi::Panel::Context || sp2 == GameUi::Panel::Buffs ||
+                                            sp2 == GameUi::Panel::Pet || sp2 == GameUi::Panel::Inspect ||
+                                            sp2 == GameUi::Panel::ItemInfo || sp2 == GameUi::Panel::SpellInfo;
+                    selectOwner = (gameUi.binding() || gameUi.wardrobeOpen(gs) || gameUi.cancelPending() || !menuPanel2) ? 3
+#if defined(W3D_COMPAT)
+                                  : compatPanelIsOpen() ? 1 : 2;
+#else
+                                  : 1;
+#endif
+                }
+                po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
+                if (po.context) {
+#if defined(W3D_COMPAT)
+                    const bool openNow = compatPanelIsOpen();
+#else
+                    const bool openNow = true;
+#endif
+                    if (selectOwner == 3 || (selectOwner == 1 && !openNow) || (selectOwner == 2 && openNow))
+                        po.context = false;   // the press meant something else (or nothing): the release does not reinterpret it
+                }
+                if (upKeys & KEY_SELECT) selectOwner = 0;
+            }
 #if defined(W3D_COMPAT)
             // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
             static GameUi::Tab lastWinTab = GameUi::Tab::Map;   // the menu window last open (SELECT brings it back)
@@ -2948,8 +2994,7 @@ int main() {
             static int winGen = -1;
             if (winGen != worldGen) { winGen = worldGen; haveWinTab = false; }
             if (compatLayoutMode() >= 2 && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) { lastWinTab = gameUi.tab(); haveWinTab = true; }
-            bool backButton = false;   // a sub-page's "< ..." button: Circle goes back one level, not out
-            for (const auto& b : gameUi.buttons()) if (b.back) backButton = true;
+            const bool backButton = gameUi.backButtonUp(gs);   // a sub-page's "< ..." button, on the page as it stands (not a stale draw): Circle goes back one level, not out
             // Circle in an open window is back/close even with a hotbar set active - the
             // menu tabs and every NPC/other panel alike: the pad made it that set's Circle
             // slot, so turn it back into the cancel here (the UI then cancels a

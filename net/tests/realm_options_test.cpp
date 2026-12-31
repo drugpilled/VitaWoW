@@ -230,6 +230,37 @@ int main() {
         std::fclose(rf);
         assert(all.find("# mine") != std::string::npos);   // preserved as text
     }
+    {   // a player's own "# Switches:" note is not generated text; a conf with no
+        // Durability row still honours the legacy durability switch file
+        f = std::fopen(path, "w"); assert(f);
+        std::fputs("# Switches: mine, hands off\nRate.XP.Kill=1.5\n", f);
+        std::fclose(f);
+        assert(std::system("mkdir -p 'sdmc:/3ds/w3dproto/saves/classic' && "
+                           "touch 'sdmc:/3ds/w3dproto/saves/classic/offline_durability_off.txt'") == 0);
+        assert(realmLoad(path));
+        assert(!g_durability);   // no Durability row: the legacy switch file still counts
+        std::remove("sdmc:/3ds/w3dproto/saves/classic/offline_durability_off.txt");
+        assert(realmSave(path));
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[512];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("# Switches: mine, hands off") != std::string::npos);
+        // the tail past the reader caps rides through a save
+        f = std::fopen(path, "w"); assert(f);
+        std::fputs("Rate.XP.Kill=1.5\n", f);
+        for (int i = 0; i < 9000; ++i) std::fprintf(f, "# filler %d\n", i);
+        std::fputs("# the tail note\n", f);
+        std::fclose(f);
+        assert(realmLoad(path));
+        assert(realmSave(path));
+        rf = std::fopen(path, "r"); assert(rf);
+        all.clear();
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("# the tail note") != std::string::npos);
+        assert(!realmLoad("/tmp"));   // a folder is not an empty conf
+    }
     realmResetDefaults();
     assert(g_legacyCompanionAutoGear);   // the stock reset resets AutoGear too
     std::remove(path);

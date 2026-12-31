@@ -3043,7 +3043,6 @@ Tap portrait	Tocar retrato
 Target yourself	Objetivo: ti
 Window open	Ventana abierta
 Triangle, then D-pad + Cross	Triángulo, luego cruceta + Cruz
-Rear sections: Settings > Controls > Back touch.	Panel trasero: Ajustes > Controles > Panel táctil trasero.
 Target menu or last window; + D-pad: tabs	Menú del objetivo o última ventana; + cruceta: pestañas
 Target yourself; empty: clear (each if enabled)	Objetivo: ti; vacío: quitarlo (cada uno si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.

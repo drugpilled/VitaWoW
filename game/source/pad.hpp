@@ -138,6 +138,7 @@ struct PadConfig {
     int pace = 2;                    // 6.71: the frame pacer - 0 off (then 'vsync' as before), 1 a steady 30 FPS, 2 auto 60 / 30
     bool vsync = false;              // stage 6.4: wait for a vertical blank before every frame (frames snap to 16.7 / 33.3 ms)
     std::string preserved;   // unknown keys / comments from the loaded file, written back verbatim on save
+    bool langFromFile = false;   // a usable 'language' line was read (else main seeds it from the converted data)
     bool load(const char* path);
     bool save(const char* path) const;
     std::string text() const;        // what save() writes (stage 6.5: written by a background thread)
@@ -227,8 +228,8 @@ public:
     // a shoulder forms no set, SELECT turns no tab, Cross swims nowhere.
     void cancelTransient() { xArmed_ = false; xMenu_ = false; xHeldMs_ = 0; sqArmed_ = false; sqDone_ = false; sqHeldMs_ = 0;
                              autoRun_ = false; selectCombo_ = true; lastMode_ = PadOut::None; yDown_ = false; yLook_ = false;
-                             deadHeld_ = ~0u; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; startSuppress_ = 0; deadHeld_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
+                             deadHeld_ = ~0u; selectSeenDown_ = false; }
+    void reset() { selectSeenDown_ = false; toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; startSuppress_ = 0; deadHeld_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
@@ -253,6 +254,8 @@ private:
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set
     bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X (Triangle) went down - the next enemy on release, a 0.5 s hold clears the target
     bool selectCombo_ = false;        // SELECT was used as a chord while held (no target menu on release)
+    bool selectSeenDown_ = false;     // this SELECT press went down where the pad could see it: a release
+                                      // whose press belonged to login/a notice/a reset fires no menu
     u32 selectSuppress_ = 0;          // chord buttons held with SELECT: dead until each is let go
     u32 startSuppress_ = 0;           // buttons pressed/held with START: START's alone, dead until each is let go
     u32 deadHeld_ = 0;                // buttons held through a notice/navigation/bind: dead until pressed again

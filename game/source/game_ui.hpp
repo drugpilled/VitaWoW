@@ -140,6 +140,7 @@ public:
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars
     bool binding() const { return bindArmed_; }
+    bool backButtonUp(const w3n::GameSession& g) const;   // a "< ..." back button on the page as it stands now (not a stale draw)
     // WoWVita: the hotkey tier the assignment window shows (1 L1/R1 gold, 2 L2/R2 purple, 3 L3/R3 cyan);
     // its tabs switch it in the window, an active section switches it too
     int bindTier() const { return bindTier_; }
@@ -408,13 +409,14 @@ private:
     int focusX_ = 0, focusY_ = 0;
     uint32_t focusGen_ = 0;
     uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays)
+    uint64_t backSig_ = 0;      // the same, ignoring the active set/section (backButtonUp)
     bool focusSigInit_ = false;
     bool focusable(const Button& b) const;
     // Identity of the page under the buttons. With selection=false it is the page
     // itself (panel/tab/sub-page/overlay/NPC/content), not which row is picked:
     // picking a row must not yank the focus to the top or drop a queued press,
     // while a finger press still cancels if the selection moves under it.
-    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true) const;
+    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true, bool ignoreSet = false) const;   // ignoreSet: a shoulder/rear section joining does not stale the page (Circle+set still goes back)
     Panel drawnPanel_ = Panel::Tabs;   // the panel the buttons were last drawn for (tab-bar focus stays out of modal panels)
     void focusFirst();   // land on the first content button of the page as drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading

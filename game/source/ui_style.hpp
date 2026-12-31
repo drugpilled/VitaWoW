@@ -26,6 +26,7 @@ bool loadGlobalStrings(const char* path);   // loads one globalstrings.txt (test
 const char* globalString(const char* key);  // the raw GlobalStrings value by key, or nullptr (future lookups)
 int globalStringsCount();                   // raw entries loaded (0 = no file); diagnostics / tests
 const char* languageCode(int lang);         // "enUS", "ruRU", "esES", ...
+int languageIndex(const char* code);        // "deDE" -> its index, -1 when not a known locale
 const char* languageName(int lang);         // "English", "Русский", "Español", ...
 // Which languages have converted data installed (bit per language index, from the base
 // conversion + lang/<locale>/ folders; main.cpp supplies the real list at startup). The

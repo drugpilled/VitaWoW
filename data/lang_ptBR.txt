@@ -757,7 +757,7 @@ Apply	Aplicar
 Assigning companion keys: keep holding 	Atribuindo teclas de companheiros: continue segurando 
 AutoGear [OFF]	Equip. auto [NÃO]
 AutoGear [ON]	Equip. auto [SIM]
-Back touch	Painel de toque traseiro
+Back touch	Painel traseiro
 Bag to bags	Bolsa para as bolsas
 Window	Janela
 Blue+	Azul+
@@ -3032,9 +3032,9 @@ Auto-run on/off (1 s, alone)	Corrida auto sim/não (1 s, sozinho)
 Triangle	Triângulo
 Tap: cycle enemies, hold: clear target	Toque: alternar inimigos, segurar: tirar o alvo
 Extra action-bar sets	Barras extras
-Rear pad top	Traseiro cima
+Rear pad top	Painel traseiro cima
 L2 / R2 keys (if enabled)	Teclas L2/R2 (se ativas)
-Rear pad bottom	Traseiro baixo
+Rear pad bottom	Painel traseiro baixo
 L3 / R3 keys (if enabled)	Teclas L3/R3 (se ativas)
 Target menu; SELECT + D-pad: switch tab	Menu do alvo; SELECT + direcional: abas
 Main menu	Menu principal
@@ -3044,11 +3044,10 @@ Tap portrait	Tocar retrato
 Target yourself	Alvo: você
 Window open	Janela aberta
 Triangle, then D-pad + Cross	Triângulo, depois direcional + Xis
-Rear sections: Settings > Controls > Back touch.	Traseiro: Configurações > Controles > Painel traseiro.
 Target menu or last window; + D-pad: tabs	Menu do alvo ou última janela; + direcional: abas
 Target yourself; empty: clear (each if enabled)	Alvo: você; vazio: tirar o alvo (se ativados)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
-{ZL} / {ZR} + rear	{ZL} / {ZR} + traseiro
+{ZL} / {ZR} + rear	{ZL} / {ZR} + painel traseiro
 Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar
 Auto: on	Auto: ligado
 Auto: off	Auto: desligado

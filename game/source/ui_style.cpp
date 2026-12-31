@@ -352,6 +352,11 @@ void setLanguage(int lang) {
 }
 
 const char* languageCode(int lang) { return lang >= 0 && lang < kLangCount ? kLangCodes[lang] : kLangCodes[0]; }
+int languageIndex(const char* code) {
+    if (!code) return -1;
+    for (int i = 0; i < kLangCount; ++i) if (!strcmp(code, kLangCodes[i])) return i;
+    return -1;
+}
 namespace { unsigned g_installedLangs = (1u << kLangCount) - 1; }
 void setInstalledLanguages(unsigned mask) { g_installedLangs = mask ? mask : (1u << kLangCount) - 1; }
 bool languageDataInstalled(int lang) { return lang >= 0 && lang < kLangCount && (g_installedLangs & (1u << lang)); }

@@ -65,13 +65,15 @@ struct BoundedLineReader {
     int pendUnit_ = -1;    // a UTF-16 unit read past a lone high surrogate: it is the next character, not eaten
     int rawPend_[512] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
     int rawPendN_ = 0, rawPendPos_ = 0;
-    bool capped_ = false, eof_ = false;
+    bool capped_ = false, eof_ = false, draining_ = false;
     int raw() {
         if (rawPendPos_ < rawPendN_) return rawPend_[rawPendPos_++];
         if (eof_) return EOF;
-        if (!bytesLeft) {   // exactly at the cap: EOF there is a whole file, not a truncated one
-            if (fgetc(f) == EOF) { eof_ = true; return EOF; }
+        if (!bytesLeft && !draining_) {   // exactly at the cap: EOF there is a whole file, not a truncated one
+            const int probe = fgetc(f);
+            if (probe == EOF) { eof_ = true; return EOF; }
             capped_ = true;
+            rawPend_[0] = probe; rawPendN_ = 1; rawPendPos_ = 0;   // drainTail still owes this byte
             return EOF;
         }
         const int ch = fgetc(f);
@@ -110,8 +112,12 @@ struct BoundedLineReader {
                 for (int i = 0; i + 1 < pn; i += 2) {
                     if (ascii(peek[i]) && !peek[i + 1]) ++leAscii;
                     else if (!peek[i] && ascii(peek[i + 1])) ++beAscii;
-                    if (peek[i] >= 0x20 && peek[i + 1] >= 1 && peek[i + 1] <= 0x0F) ++leHigh;
-                    if (peek[i] >= 1 && peek[i] <= 0x0F && peek[i + 1] >= 0x20) ++beHigh;
+                    // A tab/newline beside a printable byte is plain tab-separated text,
+                    // not a UTF-16 high byte (U+09xx/U+0Axx/U+0Dxx): counting it misread
+                    // a tab-separated config as UTF-16 and every key hid behind NULs.
+                    auto high = [](int c) { return c >= 1 && c <= 0x0F && c != '\t' && c != '\n' && c != '\r'; };
+                    if (peek[i] >= 0x20 && high(peek[i + 1])) ++leHigh;
+                    if (high(peek[i]) && peek[i + 1] >= 0x20) ++beHigh;
                 }
                 enc_ = leAscii && !beAscii ? 2 : beAscii && !leAscii ? 3
                      : leHigh >= 4 && !beHigh ? 2 : beHigh >= 4 && !leHigh ? 3 : 1;
@@ -174,6 +180,18 @@ struct BoundedLineReader {
             return true;
         }
         return false;
+    }
+    bool byteCapped() const { return capped_; }
+    // Everything past the caps, decoded the same way, for the caller to preserve
+    // verbatim: the caps bound what is parsed, never what a save may keep. Without
+    // this a file past the byte/line cap lost its tail to the first save. Bounded
+    // only against a pathological file (8 MiB of decoded text).
+    std::string drainTail(size_t maxOut = 8u << 20) {
+        draining_ = true;
+        std::string out;
+        int ch;
+        while (out.size() < maxOut && (ch = decoded()) != EOF) out += (char)ch;
+        return out;
     }
 };
 

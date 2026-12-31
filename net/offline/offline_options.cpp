@@ -254,6 +254,10 @@ bool realmLoad(const char* path) {
     if (!path) { savepaths::migrateKnownSaveFiles(); path = def.c_str(); }   // adopt old realm rules + switch files
     realmResetDefaults();
     preservedLines().clear();
+    if (savepaths::pathIsDirectory(path)) {   // a folder is not an empty conf (the legacy switch still counts)
+        g_durability = !fileExists(savepaths::versionFile("offline_durability_off.txt").c_str());
+        return false;
+    }
     FILE* f = std::fopen(path, "rb");
     if (!f) {   // Only the legacy durability switch still counts.
         g_durability = !fileExists(savepaths::versionFile("offline_durability_off.txt").c_str());
@@ -263,9 +267,9 @@ bool realmLoad(const char* path) {
     int n = 0;
     Opt* t = table(n);
     savepaths::BoundedLineReader reader(f, 256 * 1024, 8192);
-    auto keepLine = [&](const std::string& l) {
+    auto keepLine = [&](const std::string& l) {   // no cap of its own: drainTail below keeps what the reader could not parse
         std::string& p = preservedLines();
-        if (p.size() < 262144) { p += l; if (l.empty() || l.back() != '\n') p += '\n'; }
+        p += l; if (l.empty() || l.back() != '\n') p += '\n';
     };
     // the comments realmSave itself writes are not preserved (they would duplicate every save)
     auto generatedComment = [&](const std::string& l) {
@@ -273,9 +277,12 @@ bool realmLoad(const char* path) {
         while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ' || t.back() == '\t')) t.pop_back();
         size_t b = t.find_first_not_of(" \t");
         if (b) t = t.substr(b == std::string::npos ? t.size() : b);
-        if (t.rfind("# WoWVita single-player realm rules", 0) == 0 || t.rfind("# Switches:", 0) == 0 ||
-            t.rfind("# Old realm-wide companion AutoGear", 0) == 0 || t.rfind("# Map grid residency", 0) == 0 ||
-            t.rfind("# Visibility.Distance", 0) == 0) return true;
+        // Exact lines only: a player's own "# Switches: mine" note is theirs, not generated.
+        if (t == "# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game." ||
+            t == "# Switches: 1 on, 0 off. Beneficial XP and drop rates: maximum 2 (1 = stock vMaNGOS)." ||
+            t == "# Old realm-wide companion AutoGear switch: now each companion's own setting; kept only to carry it over from an older save." ||
+            t == "# Map grid residency (vMaNGOS GridUnload / GridCleanUpDelay in ms, minimum 60000 /" ||
+            t == "# Visibility.Distance.Continents / .Instances, the grid activation distance in yards).") return true;
         for (int i = 0; i < n; ++i) if (t == std::string("# ") + table(n)[i].help) return true;
         // Help wording an older build generated (Party Management, shortened since):
         // stale generated text is not the player's own note, so it does not ride
@@ -284,6 +291,7 @@ bool realmLoad(const char* path) {
                  "Changes only affect newly hired companions.") return true;
         return false;
     };
+    bool durabilitySeen = false;
     while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
         char* s = line.data();
@@ -366,9 +374,16 @@ bool realmLoad(const char* path) {
                 }
             }
         }
+        if (parsed && keyIs(key, "Durability")) durabilitySeen = true;
         if (!known || !parsed) keepLine(rawLine);   // unknown, or unreadable as written: written back as-is, not sealed away
         else keepTrailingComment();
     }
+    if (reader.byteCapped()) preservedLines() += line;   // the partial line at the cap, then the rest whole
+    preservedLines() += reader.drainTail();
+    // A conf from before the Durability row (or with the row deleted) never said:
+    // the legacy switch file is still the player's word, not silently back on.
+    if (!durabilitySeen)
+        g_durability = !fileExists(savepaths::versionFile("offline_durability_off.txt").c_str());
     std::fclose(f);
     return true;
 }

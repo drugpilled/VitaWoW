@@ -105,11 +105,13 @@ std::string fmtFloat(float v) {
 }  // namespace
 bool PadConfig::load(const char* path) {
     savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the settings
+    if (savepaths::pathIsDirectory(path)) return false;   // a folder is not an empty pad.txt: legacy/defaults, and no save seals it
     FILE* f = fopen(path, "r");
     if (!f) return false;
     preserved.clear();   // unknown keys and comments ride through a save instead of being wiped by it
-    auto keepLine = [&](const std::string& l) {
-        if (preserved.size() < 65536) { preserved += l; if (l.empty() || l.back() != '\n') preserved += '\n'; }
+    langFromFile = false;
+    auto keepLine = [&](const std::string& l) {   // no size cap of its own: the reader caps what is parsed, drainTail keeps the rest
+        preserved += l; if (l.empty() || l.back() != '\n') preserved += '\n';
     };
     // One "key value" a line, a bad line skipped: the old fscanf loop stopped at the first
     // line it could not read, so one hand-edited or torn line silently dropped every setting
@@ -196,7 +198,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed")) camSpeed = clampF(v, 0.3f, 6.0f);
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
-        else if (!strcmp(key, "language")) setI(lang, v, 0, 5);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR; fractional ignored, past range clamps
+        else if (!strcmp(key, "language")) { setI(lang, v, 0, 5); if (!choiceInvalid) langFromFile = true; }   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR; fractional ignored, past range clamps
         else if (!strcmp(key, "dist")) setI(drawDist, v, 0, 3);
         else if (!strcmp(key, "horizon")) setI(horizon, v, 0, 2);
         else if (!strcmp(key, "crowd")) setI(crowd, v, 0, 3);
@@ -251,10 +253,15 @@ bool PadConfig::load(const char* path) {
                 if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
         }
     }
+    if (reader.byteCapped()) preserved += line;   // the partial line at the cap, then everything past it, whole
+    preserved += reader.drainTail();
 #if defined(W3D_COMPAT)
     scheme = PadScheme::New3DS;
     l2r2 = 2;
     layout = 3;
+    topMode = 0;   // 3DS-only display modes: a carried/hand-edited value is normalised away on the Vita,
+    fsr = 0;       // like the scheme above, instead of riding through every save as a live-looking setting
+    vsync = false;
 #endif
     fclose(f);
     return true;
@@ -310,7 +317,7 @@ constexpr u32 kSelectChord = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_
                              KEY_START | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
 void Pad::selectKeys(const PadInput& in, PadOut& o) {
     const bool start = (in.down & KEY_START) || (in.held & KEY_START);   // START beats SELECT: the menu only, no tab turn or target menu rides along
-    if (in.down & KEY_SELECT) selectCombo_ = (in.held & kSelectChord) != 0;
+    if (in.down & KEY_SELECT) { selectCombo_ = (in.held & kSelectChord) != 0; selectSeenDown_ = true; }
     if (start && ((in.held & KEY_SELECT) || (in.down & KEY_SELECT) || (in.up & KEY_SELECT))) selectCombo_ = true;
     if ((in.held & KEY_SELECT) && !start) {
         if (in.down & kSelectChord) selectCombo_ = true;
@@ -319,7 +326,8 @@ void Pad::selectKeys(const PadInput& in, PadOut& o) {
     }
     if ((in.up & KEY_SELECT) && (in.down & kSelectChord)) selectCombo_ = true;   // let go as another button lands: still a chord
     // WoWVita: a tap of SELECT (no D-pad with it) opens / closes the target's menu (Triangle's old job)
-    if ((in.up & KEY_SELECT) && !selectCombo_ && !start) o.context = true;
+    if ((in.up & KEY_SELECT) && selectSeenDown_ && !selectCombo_ && !start) o.context = true;
+    if (in.up & KEY_SELECT) selectSeenDown_ = false;
     // Stage 5.31: a tap no longer switches to the free camera (it went on by accident, the user asked for it gone).
     o.freeCamera = false;
 }
@@ -362,7 +370,12 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     const int modeSig = (cfg.toggleModifiers ? 1 : 0) | (cfg.scheme == PadScheme::Old3DS ? 2 : 0) |
                         (cfg.l2r2 << 2) | (cfg.companionKeys ? 16 : 0) | (cfg.l3r3Keys ? 32 : 0);
     if (modeSig_ >= 0 && modeSig != modeSig_) {
-        toggled_ = 0; rearToggled_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
+        toggled_ = 0; rearToggled_ = 0; selectRear_ = false; ascendSuppress_ = false; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
+        // A quadrant already touched when its section is enabled (or the mode/source
+        // changes under it) is a grip that predates the setting: dead until let go,
+        // not a fresh press that forms/toggles a section the moment it is switched on.
+        rearSuppress_ = in.rear & 15;
+        rearPrev_ = rearRawPrev_ = in.rear & 15;
         xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false;
         deadHeld_ |= in.held & ~in.down;   // a shoulder held across the switch forms no set in the new mode
         in.held &= ~deadHeld_;

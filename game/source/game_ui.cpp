@@ -68,6 +68,13 @@ const char* kPhrasesRu[] = {"Привет!", "Спасибо!", "Нужна по
 
 const char* gameUiPhrase(int i) { return ui::tr(kPhrasesEn[i & 7], kPhrasesRu[i & 7]); }
 
+bool GameUi::backButtonUp(const w3n::GameSession& g) const {
+    if (focusSigInit_ && pageSignature(g, false, true) != backSig_) return false;   // stale draw: its back button is gone
+    for (const Button& b : buttons_)
+        if (b.back && hit(b.cx(), b.cy()) == &b) return true;
+    return false;
+}
+
 void GameUi::reset() {
     rows_.clear();
     buttons_.clear();
@@ -1436,9 +1443,11 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->cancel) {
-        // WoWVita: a window with a Back button goes back (as tapping it) - only with nothing else to cancel first
+        // WoWVita: a window with a Back button goes back (as tapping it) - only with nothing else to cancel first,
+        // and only when that button belongs to the page as it stands: a back button from a stale draw
+        // (the panel changed under it) must not fire its old action on the new page.
         const Button* back = nullptr;
-        if (!drag_.active && !bindArmed_ && !place_.on && !card_ && !kb_.on)
+        if (!drag_.active && !bindArmed_ && !place_.on && !card_ && !kb_.on && backButtonUp(g))
             for (const Button& b : buttons_)
                 if (b.back && hit(b.cx(), b.cy()) == &b) { back = &b; break; }
         if (back) { const Act a = back->act; const int arg = back->arg; doAction(g, in, a, arg, out); }
@@ -1635,7 +1644,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
             if (focusOn_ && tab_ != Tab::Settings) focusStale_ = true;   // Settings lands on its sub-tab above
-            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
+            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); backSig_ = pageSignature(g, false, true); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
             break;
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);

@@ -141,6 +141,10 @@ Everything of yours lives in **`ux0:data/wowvita/saves/`** — that one folder i
   not need to move anything by hand.
 - Downgrading to a much older build after this migration means copying `saves/classic/` back into `saves/`
   by hand — keep a backup of `saves/` if you switch builds.
+- **Hand edits survive.** Your own notes, unknown keys and lines the game cannot read in `pad.txt`, the
+  per-version `login.cfg` and the offline realm rules are kept whole through a save — including anything
+  past the part the game reads at startup — instead of being wiped by the next settings change. On a first
+  run with no saved language, the interface starts in your converted data's language.
 
 ## Updating an existing installation
 
@@ -194,7 +198,7 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 | □ (Square) | Interact, talk, loot or attack |
 | Hold □ alone for about 1 second | Toggle auto-run (not inside a window — folded away counts — or the keyboard; opening one stops it); moving with the left stick cancels it |
 | △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target (with a set or rear key section active — held or toggled — it is that set's slot; with a window open and none active, it enters button navigation; while a bind is armed it is fixed, like Cross and Square) |
-| SELECT | With a menu window open, the target's context menu; with none, reopen the last menu window (under an NPC window, a confirmation, the death page or the keyboard it does nothing) |
+| SELECT | With a menu window open, the target's context menu; with none, reopen the last menu window (under an NPC window, a confirmation, the death page or the keyboard it does nothing; what the press meant is what its release does, even if a window opens or closes while it is held) |
 | SELECT + D-pad left/right | Previous/next menu tab (opens the window if it was closed; menu tabs only, not under an NPC window or while binding/dragging) |
 | START | Main menu (not under an NPC window); START with anything else — SELECT included — is the menu only, and so is anything pressed while START is held: no slot, jump, tab turn or section toggle rides along, and a button held through it stays dead until it is let go and pressed again |
 | Tap a creature or NPC | Select it; tap again to interact |
@@ -217,10 +221,13 @@ quadrants (**L3/R3**). Enable each rear section separately under **Settings → 
   press the button to assign it.
 - On the bars the shoulder section is gold, L2/R2 is purple and L3/R3 is cyan. Bindings are saved per character,
   and existing companion key binds keep working.
+- A rear quadrant already touched when its section is switched on forms no section until it is let go and
+  touched again, and a rear touch or shoulder held through binding or the wardrobe does nothing on the
+  other side until it is pressed again.
 
 ### Menus and interface
 
-Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open and no action-bar set active, Triangle enters button navigation: use the D-pad to move between buttons, the enter button (Cross, or Circle on Japanese systems) to activate, Square for item/spell information (nothing on a button with no information), Triangle to leave navigation, and the back button (Circle, or Cross on Japanese systems) to go back or close the window. SELECT + D-pad left/right still turns menu tabs while navigating; shoulders and the rear pad form no set until navigation is left (a rear touch held through leaving it forms none either), and arming a bind leaves it. Circle pressed with Triangle is Circle's (back/close), and Cross, Square or the D-pad pressed with Triangle is the toggle's alone; START leaves navigation with the menu. Rapid presses queue in order — up to eight, a ninth drops the oldest — and a queued press fires only if its page and button are still there when its turn comes; Triangle pressed while a press is still going through queues behind it and toggles in its turn. A D-pad press with Cross or Square only moves the focus, but a repeat step never eats them: they press the button the focus was on. Buttons held through navigation, a bind or a notice do nothing on the other side until they are let go and pressed again, and navigation stays inside a modal window instead of escaping to the tab bar. A data or map notice owns touch, buttons and the rear pad until it is answered: nothing pressed or held under it acts afterwards.
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open and no action-bar set active, Triangle enters button navigation: use the D-pad to move between buttons, the enter button (Cross, or Circle on Japanese systems) to activate, Square for item/spell information (nothing on a button with no information), Triangle to leave navigation, and the back button (Circle, or Cross on Japanese systems) to go back or close the window. SELECT + D-pad left/right still turns menu tabs while navigating; shoulders and the rear pad form no set until navigation is left (a rear touch held through leaving it forms none either), and arming a bind leaves it. Circle pressed with Triangle is Circle's (back/close), and Cross, Square or the D-pad pressed with Triangle is the toggle's alone; START leaves navigation with the menu. Rapid presses queue in order — up to eight, a ninth drops the oldest — and a queued press fires only if its page and button are still there when its turn comes; Triangle pressed while a press is still going through queues behind it and toggles in its turn. A D-pad press with Cross or Square only moves the focus, but a repeat step never eats them: they press the button the focus was on. Buttons held through navigation, a bind, the wardrobe, a notice or the login screens do nothing on the other side until they are let go and pressed again, navigation stays inside a modal window instead of escaping to the tab bar, and in the wardrobe the focus stays where you put it while you pick a target, slot or appearance. A queued press also drops if the rows under it changed while it waited, instead of pressing whatever row took their place. A data or map notice owns touch, buttons and the rear pad until it is answered: nothing pressed or held under it acts afterwards.
 
 The world fills the screen; windows open over it and fold away to a bar.
 

@@ -754,6 +754,64 @@ int main() {
             CHECK(u.text().find("\xD0\x96") != std::string::npos, "the non-ASCII note is preserved as UTF-8");
         }
     }
+    {   // pass 8 values: tab-separated plain text is not UTF-16, the tail past the
+        // reader caps is preserved, a folder is not an empty file, language seed flag
+        FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("music\t7\nsfx\t3\nambience\t2\ndist\t3\nlanguage\t3\n", fp);
+        std::fclose(fp);
+        PadConfig tab;
+        CHECK(tab.load("/tmp/w3d_pad_test3.txt") && tab.musicVol == 7 && tab.sfxVol == 3 && tab.drawDist == 3,
+              "tab-separated pad.txt reads as plain text, not UTF-16");
+        CHECK(tab.lang == 3 && tab.langFromFile, "a language line is the file's own (no seed over it)");
+        fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("music 7\n", fp);
+        std::fclose(fp);
+        PadConfig nolang;
+        CHECK(nolang.load("/tmp/w3d_pad_test3.txt") && !nolang.langFromFile,
+              "no language line: main seeds it from the converted data");
+        // past the 64 KiB / 4096-line parse caps: the tail rides through a save whole
+        fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("music 7\n", fp);
+        for (int i = 0; i < 5000; ++i) std::fprintf(fp, "# filler %d\n", i);
+        std::fputs("# the tail note\nfuturekey 9\n", fp);
+        std::fclose(fp);
+        PadConfig big;
+        CHECK(big.load("/tmp/w3d_pad_test3.txt") && big.musicVol == 7, "oversized pad.txt loads its head");
+        CHECK(big.text().find("# the tail note") != std::string::npos &&
+              big.text().find("futurekey 9") != std::string::npos,
+              "the tail past the caps is preserved through a save");
+        PadConfig dir;
+        CHECK(!dir.load("/tmp"), "a folder where pad.txt belongs is not an empty settings file");
+#if defined(W3D_COMPAT)
+        fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("topmode 2\nfsr 4\nvsync 1\n", fp);
+        std::fclose(fp);
+        PadConfig vita;
+        CHECK(vita.load("/tmp/w3d_pad_test3.txt") && vita.topMode == 0 && vita.fsr == 0 && !vita.vsync,
+              "3DS-only topmode/fsr/vsync normalise away on the Vita");
+#endif
+    }
+    {   // SELECT release ownership + rear section enabled while already touched
+        Pad psel;
+        press(psel, f, KEY_SELECT, 0);   // held from before (login/reset): no press seen
+        CHECK(!press(psel, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context,
+              "SELECT held through a reset fires no menu on release");
+        press(psel, f, 0, KEY_SELECT);
+        CHECK(press(psel, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context,
+              "a SELECT press the pad saw still fires on release");
+        PadConfig rc = f;
+        rc.l2r2 = 2;   // shoulders are L1/R1; the rear sections are their own toggles
+        Pad prear2;
+        auto rearIn2 = [&](const PadConfig& c, int rear) {
+            PadInput in; in.rear = rear;
+            return prear2.update(in, c, false, 0, 1.0f / 30);
+        };
+        rearIn2(rc, 1);                    // quadrant touched while the section is off
+        rc.companionKeys = true;           // enabled under the finger
+        CHECK(rearIn2(rc, 1).compSet == 0, "enabling a rear section while touched forms no section");
+        rearIn2(rc, 0);
+        CHECK(rearIn2(rc, 1).compSet == 1, "let go and touched again: the section forms");
+    }
     {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
         auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {
             PadInput in;

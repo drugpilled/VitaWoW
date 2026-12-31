@@ -113,7 +113,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
             list_.textFit(cx + 1, cy, pm.name, cw - 3, dead ? kGrey : kText, false, Font::Small);
             if (!dead && v.maxHp) list_.bar(cx + 1, cy + ch - 3, cw - 3, 2, (float)v.hp / v.maxHp, hudRgba(30, 200, 30));
             rows_.push_back(pm.guid);
-            region(cx, cy, cw - 1, ch - 1, Act::TargetUnit, (int)rows_.size() - 1);
+            region(cx, cy, cw - 1, ch - 1, Act::TargetUnit, (int)rows_.size() - 1).guid = pm.guid;
             ++k;
         }
         y += ((k + 2) / 3) * ch + 2;
@@ -137,7 +137,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
             if (v.maxPower) list_.rect(L + 3, y + 20, (int)((LW - 6) * (float)v.power / v.maxPower), 2, powerColor(v.powerType));
         }
         rows_.push_back(pm.guid);
-        region(L, y, LW, 24, Act::TargetUnit, (int)rows_.size() - 1);
+        region(L, y, LW, 24, Act::TargetUnit, (int)rows_.size() - 1).guid = pm.guid;
         y += 26;
     }
     // nearby units by distance
@@ -165,7 +165,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
         float f = o.maxHealth() ? (float)o.health() / o.maxHealth() : 0;
         list_.rect(L + 3, y + 14, (int)((LW - 6) * f), 4, o.dead() ? kGrey : hudRgba(30, 190, 30));
         rows_.push_back(o.guid);
-        region(L, y, LW, 22, Act::TargetUnit, (int)rows_.size() - 1);
+        region(L, y, LW, 22, Act::TargetUnit, (int)rows_.size() - 1).guid = o.guid;   // queued identity
         y += 24;
     }
     if (rows_.empty()) list_.text(L + 4, kTop + 20, tr("Nobody around.", "Рядом никого."), kGrey);

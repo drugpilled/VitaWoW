@@ -3043,7 +3043,6 @@ Tap portrait	Toucher le portrait
 Target yourself	Cible : vous
 Window open	Fenêtre ouverte
 Triangle, then D-pad + Cross	Triangle, puis croix directionnelle + Croix
-Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
 Target menu or last window; + D-pad: tabs	Menu cible ou dernière fenêtre ; + croix : onglets
 Target yourself; empty: clear (each if enabled)	Cible : vous ; vide : effacer (chacun si activé)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le coeur 3.

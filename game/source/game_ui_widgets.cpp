@@ -587,6 +587,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         const uint64_t sig = pageSignature(g, false);   // identity, not selection: picking a row neither yanks focus nor drops queued presses
         if (focusSigInit_ && sig != focusSig_) { if (focusOn_) focusStale_ = true; ++focusGen_; }
         focusSig_ = sig;
+        backSig_ = pageSignature(g, false, true);
         focusSigInit_ = true;
     }
     if (focusOn_ && focusStale_) { focusStale_ = false; focusFirst(); }   // the page changed under the old spot
@@ -602,14 +603,14 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
 // selections that decide what sits under a given spot. Any change means the last drawn
 // buttons (and a press captured on them) are stale: an NPC window opening by itself, a
 // confirm, a card, the keyboard, a page turn, a new selection...
-uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection) const {
+uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool ignoreSet) const {
     uint64_t sig = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
     mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
     mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));   // Settings sub-page too: a finger held over its change taps nothing (SubView re-lands focus itself)
     mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
                    32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
-    mix((uint64_t)(bindTier_ + 8 * shownSet_ + 64 * shownCompSet_));   // the picker tier/set under the focus
+    mix((uint64_t)(bindTier_ + (ignoreSet ? 0 : 8 * shownSet_ + 64 * shownCompSet_)));   // the picker tier/set under the focus
     mix((card_ ? 1 : 0) | (bindArmed_ ? 2 : 0) | (drag_.active ? 4 : 0) | (phrases_ ? 8 : 0) |
         (kb_.on ? 16 : 0) | (petFeedList_ ? 32 : 0) | (moveOpen_ ? 64 : 0) | (splitOpen_ ? 128 : 0) |
         (useOnPick_ ? 256 : 0) | (craftPick_ ? 512 : 0) | (lootPick_ >= 0 ? 1024 : 0) | (compGiveOpen_ ? 2048 : 0));
@@ -634,13 +635,19 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection) const 
         262144 * (uint64_t)compGiveQty_ + (selection ? 16777216 * (uint64_t)(compPickArg_ + 1) : 0));   // compPickArg follows the picked row: selection, not identity
     mix((compPickInBag_ ? 1 : 0) | (compPickHeirloom_ ? 2 : 0) | (compGearReturn_ ? 4 : 0) |
         (trainerAll_ ? 8 : 0) | (craftHaveMats_ ? 16 : 0) | (pinned_ ? 32 : 0) | (place_.on ? 64 : 0));
-    mix(lookTarget_); mix((uint64_t)lookSlot_ + 64 * (uint64_t)lookPage_ + 4096 * (uint64_t)lookPreset_);
+    // Wardrobe target/slot/page/preset/draft are selections the player just made:
+    // identity here yanked the pad focus to the first button after every pick.
+    // The wardrobe's content (targets/items, below) is the page identity.
+    if (selection) {
+        mix(lookTarget_); mix((uint64_t)lookSlot_ + 64 * (uint64_t)lookPage_ + 4096 * (uint64_t)lookPreset_);
+        for (uint32_t v : lookDraft_) mix(v);
+    }
     mix((uint64_t)bookPage_ + 4096 * (uint64_t)bookLine_ + 262144 * (uint64_t)chatScroll_ +
         16777216 * (uint64_t)mapZoom_);
     mix(skillFolded_); mix(craftSkill_);
     if (selection) mix(craftSel_);
     mix((uint64_t)craftChipOff_ + 64 * (uint64_t)craftLeft_ + 4096 * (uint64_t)splitCount_ +
-        262144 * (uint64_t)shownSection_ + 16777216 * (uint64_t)shownSet_ + 1073741824ull * (uint64_t)shownCompSet_);
+        (ignoreSet ? 0 : 262144 * (uint64_t)shownSection_ + 16777216 * (uint64_t)shownSet_ + 1073741824ull * (uint64_t)shownCompSet_));
     mix((uint64_t)auctionCat_ + 4096 * (uint64_t)auctionSub_ + 262144 * (uint64_t)auctionHours_);
     if (selection) {
         mix((uint64_t)(bankSel_ + 1) + 64 * (uint64_t)(bankBagSel_ + 1) + 4096 * (uint64_t)(taxiSel_ + 1) +
@@ -675,7 +682,6 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection) const 
     mix(vendorNpc_); mix(compassQuest_); mix((uint64_t)(mailItem_ + 1));
     mix((uint64_t)(mapCu_ * 4096) + 8192 * (uint64_t)(mapCv_ * 4096) +
         (mapPanned_ ? 1ull << 40 : 0) + (mapUnits_ ? 1ull << 41 : 0) + (mapQuests_ ? 1ull << 42 : 0));
-    for (uint32_t v : lookDraft_) mix(v);
     mix((compChangeBag_ ? 1 : 0) | (compResizeAvailable_ ? 2 : 0) | (bigText_ ? 4 : 0) | (windowEnlarged_ ? 8 : 0));
     if (panel(g) == Panel::Context) mix(g.target());   // the context menu is the target's; elsewhere a target change is a selection, not a new page
     for (const auto& r : g.lootRolls) { mix(r.looted); mix(r.itemId); mix(r.slot); }
@@ -687,6 +693,50 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection) const 
     mix((uint64_t)g.mail.mails.size()); mix((uint64_t)g.auction.results.size() + 64 * (uint64_t)g.auction.owned.size());
     mix((uint64_t)g.stable.pets.size()); mix(g.pet.guid); mix((uint64_t)g.pet.spells.size());
     for (const auto& it : g.trade.myItems) mix(it.guid);
+    // Dynamic rows themselves, not just their counts: a queued press captures
+    // act/arg (often a row index), so a list whose rows changed under the same
+    // size - another vendor stock, mail, auction page, gossip menu - is another
+    // page, and the queued press must drop instead of pressing the new row.
+    // Gated to their own panel: background churn (nearby units come and go,
+    // mail arrives, a roster refreshes) must not yank focus in another window.
+    // Nearby/party rows carry their guid on the button itself instead.
+    const Panel pn = panel(g);
+    if (pn == Panel::Vendor) for (const auto& it : g.vendor.items) { mix(it.slot); mix(it.entry); }
+    if (pn == Panel::Trainer) for (const auto& sp : g.trainer.spells) { mix(sp.spell); mix(sp.state); }
+    if (pn == Panel::Gossip) {
+        for (const auto& o : g.gossip.options) { mix(o.index); for (char c : o.text) mix((uint64_t)(unsigned char)c); }
+        for (const auto& q : g.gossip.quests) mix(q.id);
+    }
+    if (pn == Panel::Quest) {
+        for (const auto& q : g.questDialog.list) mix(q.id);
+        for (const auto* lines : {&g.questDialog.choices, &g.questDialog.rewards, &g.questDialog.required})
+            for (const auto& l : *lines) { mix(l.item); mix(l.count); }
+    }
+    if (pn == Panel::Loot) for (const auto& it : g.lootWindow.items) { mix(it.slot); mix(it.itemId); mix(it.count); }
+    if (pn == Panel::Mail) for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); }
+    if (pn == Panel::Auction) {
+        for (const auto& a : g.auction.results) { mix(a.id); mix(a.item); }
+        for (const auto& a : g.auction.owned) { mix(a.id); mix(a.item); }
+    }
+    if (pn == Panel::Stable) for (const auto& pet : g.stable.pets) { mix(pet.number); mix(pet.entry); mix(pet.slot); }
+    if (pn == Panel::Wardrobe) {
+        for (const auto& t : g.wardrobe.targets) mix(t.guid);
+        for (uint32_t e : g.wardrobe.items) mix(e);
+    }
+    if (pn == Panel::Menu) {   // the social lists live on a menu tab
+        for (const auto& f : g.friends) mix(f.guid);
+        for (uint64_t v : g.ignored) mix(v);
+        for (const auto& m : g.guild.members) mix(m.guid);
+        for (uint32_t v : logIds_) mix(v);
+    }
+    if (pn == Panel::Pet) {
+        for (uint32_t sp : g.pet.spells) mix(sp);
+        for (uint64_t v : petFeedShown_) mix(v);
+    }
+    if (pn == Panel::Trade) {
+        for (const auto& sl : g.trade.theirs.slots) { mix(sl.entry); mix(sl.count); }
+        for (const auto& sl : g.trade.mine.slots) { mix(sl.entry); mix(sl.count); }
+    }
     return sig;
 }
 

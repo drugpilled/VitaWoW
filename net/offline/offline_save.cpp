@@ -33,6 +33,7 @@ constexpr size_t kMaxLettersPerBox = 2000;   // newest kept (system/auction lett
 constexpr size_t kMaxAuctions = 100000;
 constexpr size_t kMaxLocksPerChar = 64;
 constexpr size_t kMaxDeadPerLock = 512;
+constexpr size_t kMaxInstPerChar = 16, kMaxInstList = 512, kMaxInstRespawn = 8192;   // version 47 caps
 constexpr size_t kMaxMailTemplates = 10000;
 constexpr size_t kMaxWardrobePerChar = 20000;
 size_t mailBegin(const std::vector<OfflineSaveData::Letter>& box) {
@@ -552,6 +553,33 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32((uint32_t)ngo);
         for (size_t i = 0; i < ngo; ++i) { payload.u32(d.goState[i].spawn); payload.u32(d.goState[i].expireUnix); payload.u8(d.goState[i].enabled); }
     }
+    // Version 48: each roster character's instance saves (parity item 9)
+    for (int c = 0; c < 4; ++c) {
+        const auto& v = d.rosterInst[(size_t)c];
+        const size_t n = std::min(v.size(), kMaxInstPerChar);
+        payload.u8((uint8_t)n);
+        for (size_t i = 0; i < n; ++i) {
+            const SavedInstance& s = v[i];
+            payload.u32(s.map);
+            payload.u32((uint32_t)(s.resetAt & 0xFFFFFFFF)); payload.u32((uint32_t)((uint64_t)s.resetAt >> 32));
+            payload.u32((uint32_t)(s.softAt & 0xFFFFFFFF)); payload.u32((uint32_t)((uint64_t)s.softAt >> 32));
+            const size_t nd = std::min(s.done.size(), kMaxInstList);
+            payload.u16((uint16_t)nd);
+            for (size_t k = 0; k < nd; ++k) payload.u32(s.done[k]);
+            const size_t ndat = std::min(s.data.size(), kMaxInstList);
+            payload.u16((uint16_t)ndat);
+            for (size_t k = 0; k < ndat; ++k) { payload.u32(s.data[k].first); payload.u32(s.data[k].second); }
+            const size_t ne = std::min(s.goEntry.size(), kMaxInstList);
+            payload.u16((uint16_t)ne);
+            for (size_t k = 0; k < ne; ++k) { payload.u32(s.goEntry[k].first); payload.u8(s.goEntry[k].second); }
+            const size_t ns = std::min(s.goSpawn.size(), kMaxInstList);
+            payload.u16((uint16_t)ns);
+            for (size_t k = 0; k < ns; ++k) { payload.u32(s.goSpawn[k].first); payload.u8(s.goSpawn[k].second); }
+            const size_t nr = std::min(s.respawn.size(), kMaxInstRespawn);
+            payload.u16((uint16_t)nr);
+            for (size_t k = 0; k < nr; ++k) { payload.u32(s.respawn[k].first); payload.u32(s.respawn[k].second); }
+        }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -790,7 +818,7 @@ void repairRoster(OfflineSaveData& d) {
         moveSlots(d.rosterBots); moveSlots(d.rosterBotGiven);
         moveSlots(d.rosterWardrobe); moveSlots(d.rosterOutfits); moveSlots(d.rosterOutfitUsed);
         moveSlots(d.rosterCinematicSeen); moveSlots(d.rosterRep); moveSlots(d.rosterRepSet);
-        moveSlots(d.rosterMail); moveSlots(d.rosterLocks); moveSlots(d.rosterFlight);
+        moveSlots(d.rosterMail); moveSlots(d.rosterLocks); moveSlots(d.rosterInst); moveSlots(d.rosterFlight);
         moveSlots(d.rosterAuras); moveSlots(d.rosterCooldowns);
         d.rosterCount = (uint8_t)used;
         d.active = (d.active < 4 && map[d.active] >= 0) ? (uint8_t)map[d.active] : 0;
@@ -1410,6 +1438,28 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
         for (uint32_t i = 0; i < ngo && !p.bad; ++i) {
             SavedGoState g; g.spawn = p.u32(); g.expireUnix = p.u32(); g.enabled = p.u8() ? 1 : 0;
             d.goState.push_back(g);
+        }
+    }
+    if (ver >= 48) {   // parity item 9: the instance saves (older saves: none, every dungeon starts fresh as before)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint8_t n = p.u8();
+            for (uint8_t i = 0; i < n && !p.bad; ++i) {
+                SavedInstance s;
+                s.map = p.u32();
+                { const uint32_t lo = p.u32(), hi = p.u32(); s.resetAt = (int64_t)(((uint64_t)hi << 32) | lo); }
+                { const uint32_t lo = p.u32(), hi = p.u32(); s.softAt = (int64_t)(((uint64_t)hi << 32) | lo); }
+                uint16_t k = p.u16();
+                for (uint16_t j = 0; j < k && !p.bad; ++j) s.done.push_back(p.u32());
+                k = p.u16();
+                for (uint16_t j = 0; j < k && !p.bad; ++j) { const uint32_t a = p.u32(), b = p.u32(); s.data.push_back({a, b}); }
+                k = p.u16();
+                for (uint16_t j = 0; j < k && !p.bad; ++j) { const uint32_t a = p.u32(); const uint8_t b = p.u8(); s.goEntry.push_back({a, b}); }
+                k = p.u16();
+                for (uint16_t j = 0; j < k && !p.bad; ++j) { const uint32_t a = p.u32(); const uint8_t b = p.u8(); s.goSpawn.push_back({a, b}); }
+                k = p.u16();
+                for (uint16_t j = 0; j < k && !p.bad; ++j) { const uint32_t a = p.u32(), b = p.u32(); s.respawn.push_back({a, b}); }
+                if (!p.bad && i < kMaxInstPerChar) d.rosterInst[(size_t)c].push_back(std::move(s));
+            }
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

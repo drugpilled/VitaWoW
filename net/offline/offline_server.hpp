@@ -371,6 +371,7 @@ public:
     std::vector<OfflineSaveData::RaidLock>& locks();
     const std::vector<OfflineSaveData::RaidLock>& locks() const;
     void applyRaidLocks(uint32_t map);
+    std::vector<SavedInstance> exportInstances();   // parity item 9: the instance saves for the roster slot (raids: their reset day)
     int64_t raidResetAt(uint32_t map, int64_t now) const;   // remainders 21: a lock's expiry, else the schedule
     void sendRaidResetWarning(uint32_t map, bool entry);    // SMSG_RAID_INSTANCE_MESSAGE
     void raidResetTick();                                   // the 3600/900/300/60 s warnings while inside

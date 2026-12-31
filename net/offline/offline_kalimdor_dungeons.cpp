@@ -410,7 +410,10 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; }
                 break;
             }
-            case 15369: instData_[inst_.map][5] = DONE; break;   // TYPE_AYAMISS (remainders 55: never set)
+            case 15369:
+                instData_[inst_.map][5] = DONE;
+                if (kd_.ayaRelocated) { e.scriptFly = false; e.z = kd_.ayaZ; kd_.ayaRelocated = false; }   // dead in the air: down on the ground
+                break;   // TYPE_AYAMISS (remainders 55: never set)
             case 15355:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
                 summonObject(181068, e.x, e.y, e.z, 0, 345600000, nowMs);
                 kd_.anu.erase(e.guid);
@@ -790,7 +793,9 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 Entity* t = cand.empty() ? entity(k->victim) : cand[rng_.below((uint32_t)cand.size())];
                 if (t && t->alive()) {
                     Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 5000, nowMs);
-                    kd_.sandTraps.push_back({g ? g->guid : 0, nowMs + 500, nowMs + 5000, t->x, t->y, t->z});
+                    // GO 180647 (trap): startDelay 4 s on whole seconds (GameObject::Update compares time(nullptr) >=
+                    // cooldown), so it arms 4-5 s after it is put down, and the script deletes it at 5 s: a one-second window
+                    kd_.sandTraps.push_back({g ? g->guid : 0, nowMs + 5000 - rng_.below(1000), nowMs + 5000, t->x, t->y, t->z});
                 }
             }
             for (auto& tr : kd_.sandTraps) {
@@ -800,8 +805,15 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 std::vector<Entity*> who;
                 if (player_ && player_->alive()) who.push_back(player_);
                 for (Entity* b : bots_) if (b && b->alive()) who.push_back(b);
+                // trap radius 15 (data2, the full value; the spell's own area does not cap it: its range is not self-only), plus
+                // the player's bounding radius (SizeFactor::BoundingRadius), in 3D; the spell (25656, an area at the trap's own
+                // place) goes off once - the trap's cooldown outlasts the 5 s it has left
+                const float tz = g ? g->z : tr.z;
                 for (Entity* w : who)
-                    if (std::hypot(w->x - tx, w->y - ty) < 3.0f) { castSpell(*k, 25656, w->guid, nullptr, nowMs, true, 0); tr.armAt = 0; break; }
+                    if (std::sqrt((w->x - tx) * (w->x - tx) + (w->y - ty) * (w->y - ty) + (w->z - tz) * (w->z - tz)) <= 15.0f + w->boundingRadius) {
+                        const float at[3] = {tx, ty, tz};
+                        castSpell(*k, 25656, w->guid, at, nowMs, true, 0); tr.armAt = 0; break;
+                    }
             }
             if (!kd_.kurEnraged && k->maxHp && (int64_t)k->hp * 10 <= (int64_t)k->maxHp * 3) {
                 if (aiTryCast(*k, k, 26527, 0x20u, 100, nowMs) == 0) {   // CF_AURA_NOT_PRESENT
@@ -1021,6 +1033,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000;
                 kd_.ayaStingAt = nowMs + 5000; kd_.ayaSprayAt = nowMs + 10000;
                 kd_.ayaLashAt = nowMs + 15000; kd_.ayaThrashAt = nowMs + 10000;
+                kd_.ayaRelocAt = nowMs + 5000;   // m_uiRelocate_Timer
             }
             if (Entity* v = entity(a->victim)) {
                 if (!kd_.ayaGround) {
@@ -1049,8 +1062,15 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             if (!kd_.ayaGround) {
                 b.combatMovement = false; b.meleeAttack = false;
                 kd_.ayaUp = true;   // (in the air: out of melee reach - inMeleeRange)
+                if (!kd_.ayaRelocated && nowMs >= kd_.ayaRelocAt) {
+                    // Relocate: SetFly(true) in Reset, then five seconds into the fight MovePoint 20 yd straight up (the
+                    // move is a jump here: the client is told the flying flag and the new height together)
+                    kd_.ayaRelocated = true; kd_.ayaZ = a->z;
+                    a->scriptFly = true; a->z += 20.0f;
+                }
                 if (a->maxHp && a->hp <= (int32_t)(a->maxHp * 7 / 10)) {
                     kd_.ayaGround = true; kd_.ayaUp = false;
+                    if (kd_.ayaRelocated) { a->scriptFly = false; a->z = kd_.ayaZ; kd_.ayaRelocated = false; }   // she comes down to chase
                     b.combatMovement = true; b.meleeAttack = true;
                     a->threatCount = 0;
                     if (Entity* v = raidVictim()) sendAt(*a, *v);
@@ -1068,7 +1088,14 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     }
             }
             if (nowMs >= kd_.ayaParalyzeAt) {
-                if (Entity* t = raidVictim()) {
+                Entity* t = nullptr;   // SelectAttackingTarget(RANDOM): anyone on her threat list
+                {
+                    std::vector<Entity*> cand;
+                    for (int i = 0; i < a->threatCount; ++i)
+                        if (Entity* c = entity(a->threat[i].who); c && c->alive()) cand.push_back(c);
+                    t = cand.empty() ? raidVictim() : cand[rng_.below((uint32_t)cand.size())];
+                }
+                if (t) {
                     castSpell(*a, 25725, t->guid, nullptr, nowMs, true, 0);   // (Paralyze: to the altar, held)
                     kd_.ayaSacGuid = t->guid; kd_.ayaSacGround = kd_.ayaGround;
                     kd_.ayaSacThreat = 0; kd_.ayaSacAt = nowMs + 10000;
@@ -1080,7 +1107,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     const float* lp = kLarva[rng_.below(2)];
                     if (Entity* l = summonCreature(15555, lp[0], lp[1], lp[2], 0, 15000, nowMs)) {
                         l->reactState = 0;
-                        kd_.larvae.push_back({l->guid, t->guid, 0});
+                        kd_.larvae.push_back({l->guid, t->guid, 0, nowMs + 2000});
                     }
                     kd_.ayaParalyzeAt = nowMs + 15000;
                 }
@@ -1094,6 +1121,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.ayaSwarmAt = 0;
                 kd_.ayaGround = kd_.ayaFrenzy = kd_.ayaUp = false;
                 kd_.ayaSacGuid = 0; kd_.ayaSacThreat = 0;
+                if (kd_.ayaRelocated) { a->scriptFly = false; a->z = kd_.ayaZ; kd_.ayaRelocated = false; }
                 for (uint64_t g : kd_.ayaSwarmers)   // Reset despawns swarmers and larvae
                     if (Entity* sw = entity(g); sw && sw->alive()) sw->despawnMs = nowMs + 1;
                 kd_.ayaSwarmers.clear();
@@ -1120,6 +1148,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         Entity* l = entity(L.guid);
         Entity* v = entity(L.victim);
         if (!l || !l->alive() || !v || !v->alive() || !hasAuraFrom(*v, 25725)) { kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue; }
+        if (nowMs < L.readyAt) { ++i; continue; }   // Active = 2000: it stands for two seconds first
         Brain& b = brain(*l, nowMs);
         if (!b.idleMoving) {
             if (L.wp < 4) { b.idleMoving = true; b.idleX = kLarvaMove[L.wp][0]; b.idleY = kLarvaMove[L.wp][1]; ++L.wp; }

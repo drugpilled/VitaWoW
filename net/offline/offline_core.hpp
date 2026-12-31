@@ -1271,6 +1271,19 @@ constexpr int kBackpackSlots = 16, kBagStride = 36, kKeyringV = 16 + 4 * kBagStr
 constexpr uint32_t kBagFamilyKeys = 9;   // vMaNGOS BAG_FAMILY_KEYS: an enum, compared with ==, not a mask
 constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
+// Parity item 9 (save 48): one bound instance as the save keeps it (vMaNGOS `instance` row + creature_respawn /
+// gameobject_respawn): what the dungeon's script and the player's doings left until the save's reset time. All times
+// are wall-clock unix seconds (the engine's own clock restarts with every session).
+struct SavedInstance {
+    uint32_t map = 0;
+    int64_t resetAt = 0;   // the whole save is gone from here on (a dungeon: 30 min after it was left; a raid: its reset day)
+    int64_t softAt = 0;    // until here its creatures' respawn times and doors stand (a raid's trash comes back 30 min after leaving)
+    std::vector<uint32_t> done;                                   // instanceDone_: scripted bosses beaten, rune / event flags
+    std::vector<std::pair<uint32_t, uint32_t>> data;              // instData_: the script's type -> value (vMaNGOS InstanceData::Save)
+    std::vector<std::pair<uint32_t, uint8_t>> goEntry, goSpawn;   // doors and objects left in a state (by entry / by spawn index)
+    std::vector<std::pair<uint32_t, uint32_t>> respawn;           // creature spawn index -> when it comes back (unix)
+};
+
 struct CharacterProfile {
     bool used = false;
     bool isBot = false;
@@ -1964,7 +1977,9 @@ public:
         uint32_t buruArmor = 0;   // remainders 55: his template armor, restored on Reset (20000 in phase 1, 0 after)
         uint32_t buruDismemberAt = 0;
         bool ayaGround = false, ayaFrenzy = false, ayaUp = false;
-        float ayaZ = 0;
+        float ayaZ = 0;   // her ground height, kept while she hovers 20 yd above it (boss_ayamiss Relocate, scriptFly)
+        bool ayaRelocated = false;
+        uint32_t ayaRelocAt = 0;
         uint32_t ayaParalyzeAt = 0, ayaSwarmAt = 0;
         // remainders 31: Ayamiss's phase-gated stingers/lash/thrash, the Paralyze threat
         // hold-and-restore, and the swarmers' out-of-combat despawn clock
@@ -1976,7 +1991,7 @@ public:
         std::vector<uint64_t> ayaSwarmers;
         uint32_t ayaOocLast = 0;
         uint64_t ayaVictim = 0;
-        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; };
+        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; uint32_t readyAt = 0; };   // readyAt: mob_zara_larvaAI Active (2 s)
         std::vector<Larva> larvae;
         bool ossOn = false, ossStrong = true;
         uint32_t ossStrengthAt = 0;
@@ -2288,6 +2303,7 @@ public:
         uint32_t arlPainAt = 0, arlBackAt = 0, arlMarkAt = 0, arlThrashAt = 0, arlGougeAt = 0;
         uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
         float arlDmgMin = 0, arlDmgMax = 0;
+        bool arlPanthered = false;   // she has been the panther once this fight: her +35 % damage and 1.7 scale stay (boss_arlokk)
         std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
         bool hakAggro = false;
         uint32_t hakSiphonAt = 0, hakCorruptAt = 0, hakInsaneAt = 0, hakBerserkAt = 0;
@@ -2448,6 +2464,9 @@ public:
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
     void tickTurned(uint32_t nowMs);
+    const std::vector<SavedInstance>* resumeInstances = nullptr; int64_t resumeUnix = 0;   // set around reset(): the saved instances to lay down first
+    std::vector<SavedInstance> exportInstances(uint32_t nowMs, int64_t unixNow) const;   // parity item 9: what a save keeps of the instances
+    void importInstances(const std::vector<SavedInstance>& saved, uint32_t nowMs, int64_t unixNow, uint32_t curMap);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
     bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);

@@ -173,6 +173,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
     cellsFor_ = nullptr;
     nextActivationMs_ = 0;
+    if (resumeInstances) importInstances(*resumeInstances, nowMs, resumeUnix, currentMap());   // parity item 9: before the first creatures spawn
     updateActivation(nowMs, true);
     commands_ = PartyCommandState();
     emitText(SimEvent::Message, 0, "Offline world ready");

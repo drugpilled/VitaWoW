@@ -36,7 +36,14 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
-9. Instances do not persist across logout or restart (doors, respawns, object state).
+9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
+   + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
+   left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
+   time counts, as the vMaNGOS server clock does). A dungeon's save lasts 30 min after it was left or logged out of (the engine's
+   existing live rule, kept; vMaNGOS' is creation + 2 h, extended by loot kills); a raid's data and bosses last to its reset day,
+   its trash and doors only to the 30 min soft time. NOT kept: a fight in progress (inst_), 64-bit guids (instData64_),
+   the 5-instances-an-hour history, summoned creatures; a character logged out in a dungeon whose save expired stays at its
+   saved spot in a fresh instance (vMaNGOS puts it at the entrance). Test: ONLY_GAPS.
 10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
     reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
     transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
@@ -56,9 +63,23 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
     tools/offline_data/add_gossip_pois.py.)
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
-    save 46, current and stabled pets; the Infernal's break-free is done - see section 3 item 18.)
-15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
-    object, Ayamiss's air phase and larva path.
+    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
+    item 18.)
+15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
+    DONE 2026-12-31 (compared line by line against boss_arlokk / boss_hakkar / boss_jindo / boss_kurinnaxx / boss_ayamiss):
+    Valthalak was already closed (PARITY_GAPS: the Brazier of Invocation summons him, test "Valthalak"); Kurinnaxx's Sand
+    Trap (GO 180647 is in the pack) arms 4-5 s after it is put down (startDelay 4 on whole seconds), is deleted at 5 s,
+    fires on a player within 15 yd (+ bounding radius, 3D; was 3 yd at 0.5 s) and casts 25656 as an area at the trap's own
+    place; Ayamiss rises 20 yd and flies (scriptFly) five seconds into the fight and lands at 70 % (it was only out of
+    reach; the climb is one jump, vMaNGOS moves 20 yd at her speed), her Paralyze picks a random threat-list member (was a
+    raid pick) and the larva stands 2 s before it walks (the four-point path was already in); Arlokk keeps the panther's
+    +35 % damage and 1.7 scale after turning back to the troll (boss_arlokk never restores them in UpdateAI), the prowlers
+    drop their victim's threat every 2 s whether or not someone is marked and cast Sneak when they appear. Hakkar and
+    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match; his Banish
+    moves the player directly instead of casting spell 24466 (not probed whether the pack carries it).
+    **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
+    other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
+    Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
     carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
     1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
@@ -217,9 +238,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
     the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
-    to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
-    behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
-    (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
+    to ScriptDev. Known open: the Edge of Madness uses best-fit
+    behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
+    ones listed there, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime

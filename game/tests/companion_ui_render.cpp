@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
         in.nowMs += 300;
         const bool dr = ui.draw(s, in, 30.0f, 85);
         fprintf(stderr, "draw=%d buttons=%zu tab=%d sub=%d\n", (int)dr, ui.buttons().size(), (int)ui.tab(), ui.subSocial_);
-        Canvas c(kTouchW, kTouchH);
+        Canvas c(kTouchW * 4, kTouchH * 4);   // (the UI draws at four times the touch screen)
         c.draw(ui.screen());
         c.png(dir + "/comp_" + name + ".png");
         printf("wrote comp_%s.png\n", name);
@@ -196,12 +196,17 @@ int main(int argc, char** argv) {
     require(cfg.toggleModifiers, "Toggle works");
     ui.doAction(s, in, GameUi::Act::Setting, 30, out);
     require(!cfg.toggleModifiers, "Hold works");
-    ui.subSettings_ = 1;
-    shot("11_graphics");
+    ui.subSettings_ = 1;   // Audio: the volumes live here now, not in Graphics
+    shot("11_audio");
+    for (int arg : {140, 141, 150, 151, 160, 161}) require(has(arg), "volume control missing from Audio");
+    for (int arg : {70, 71, 72, 73}) require(!has(arg), "graphics control lingering on Audio");
+    ui.subSettings_ = 2;   // Graphics page 1
+    shot("11b_graphics");
     for (int arg : {240, 241, 242, 243}) require(!has(arg), "unsupported layout action visible");
-    for (int arg : {70, 71, 72, 73, 140, 141}) require(has(arg), "supported graphics/audio control missing");
+    for (int arg : {70, 71, 72, 73, 75, 210, 80, 90, 205, 170, 286, 273, 269}) require(has(arg), "supported graphics control missing");
+    for (int arg : {140, 141}) require(!has(arg), "volume control lingering on Graphics");
     require(cfg.scheme == PadScheme::New3DS && cfg.l2r2 == 2 && cfg.layout == 3, "supported configuration retained");
-    ui.subSettings_ = 2;   // Interface: the NPC-names toggle must be fully visible and tappable
+    ui.subSettings_ = 3;   // Interface: the NPC-names toggle must be fully visible and tappable
     shot("12_interface");
     {
         bool found = false;
@@ -211,7 +216,7 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "NPC names button: x=%d y=%d w=%d h=%d (nav button at y=%d)\n",
                         b.x, b.y, b.w, b.h, GameUi::kTabY - 20);
                 require(b.x >= 0 && b.x + b.w <= kTouchW && b.y >= 0, "NPC names button on screen");
-                require(b.y + b.h <= GameUi::kTabY - 20, "NPC names button clears the Navigation button");
+                require(b.y + b.h <= GameUi::kTabY, "NPC names button on the page");
             }
         require(found, "NPC names toggle is on the Interface page");
         require(has(274), "companion icons option still on the Interface page");
@@ -293,6 +298,115 @@ int main(int argc, char** argv) {
         ui.doAction(s, in, GameUi::Act::Realm, -2, out);
     }
     require(seen.size() == 23, "All Realm options reachable");
+    {   // Settings tidy: every option reachable exactly once across the pages, no button
+        // overlaps another or leaves the screen, paging/back work, values change and save.
+        const std::map<int, std::vector<int>> expect = {
+            {0, {10, 11, 12, 20, 21, 30, 31, 284, 40, 50, 51, 190, 191, 255, 256, 277, 282}},
+            {1, {140, 141, 150, 151, 160, 161}},
+            {2, {70, 71, 72, 73, 75, 210, 211, 212, 80, 81, 82, 83, 90, 205, 170, 171, 172,
+                 286, 287, 288, 289, 273, 269}},
+            {5, {268, 262, 263, 265, 266, 267, 260, 261, 204, 202, 278}},
+            {3, {100, 292, 293, 290, 291, 250, 251, 252, 253, 120, 121, 130, 270, 271,
+                 62, 254, 285, 182, 275, 276, 279, 274}},
+            {6, {}},
+        };
+        std::map<int, int> seenArgs;
+        for (const auto& [page, args] : expect) {
+            ui.subSettings_ = page;
+            char nm[32];
+            snprintf(nm, sizeof nm, "30_settings_p%d", page);
+            shot(nm);
+            std::set<int> here;
+            for (const auto& b : ui.buttons()) {
+                require(b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0 &&
+                        b.x + b.w <= kTouchW && b.y + b.h <= kTouchH, "settings button outside screen");
+                if (b.act == GameUi::Act::Setting) {
+                    here.insert(b.arg);
+                    require(++seenArgs[b.arg] == 1, "setting reachable more than once");
+                }
+            }
+            require(here == std::set<int>(args.begin(), args.end()), "settings page inventory mismatch");
+            const auto& bs = ui.buttons();
+            for (size_t i = 0; i < bs.size(); ++i)
+                for (size_t j = i + 1; j < bs.size(); ++j) {
+                    const auto& a = bs[i];
+                    const auto& b = bs[j];
+                    require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+                            "settings buttons overlap");
+                }
+        }
+        // paging and back: Controls -> overview -> back, Graphics -> More -> back
+        GameUi::Output nav;
+        ui.subSettings_ = 0; shot("31_settings_controls");
+        ui.doAction(s, in, GameUi::Act::SubView, 6, nav);
+        require(ui.subSettings_ == 6, "overview opens");
+        shot("32_settings_overview");
+        ui.doAction(s, in, GameUi::Act::SubView, 0, nav);
+        require(ui.subSettings_ == 0, "overview back to Controls");
+        ui.doAction(s, in, GameUi::Act::SubView, 2, nav);
+        ui.doAction(s, in, GameUi::Act::SubView, 5, nav);
+        require(ui.subSettings_ == 5, "Graphics More opens page 2");
+        shot("33_settings_graphics2");
+        ui.doAction(s, in, GameUi::Act::SubView, 2, nav);
+        require(ui.subSettings_ == 2, "Graphics back to page 1");
+        ui.subSettings_ = 99;   // a stale page id falls back to Controls, never a blank page
+        shot("34_settings_stale_page");
+        require(ui.subSettings_ == 0, "stale settings page resets to Controls");
+        // direct picks set the value (pressing the lit choice again must not flip it)
+        GameUi::Output so;
+        ui.doAction(s, in, GameUi::Act::Setting, 292, so);
+        require(cfg.darkMode, "dark mode on");
+        ui.doAction(s, in, GameUi::Act::Setting, 292, so);
+        require(cfg.darkMode, "dark mode on again stays on");
+        ui.doAction(s, in, GameUi::Act::Setting, 293, so);
+        require(!cfg.darkMode, "dark mode off");
+        ui.doAction(s, in, GameUi::Act::Setting, 288, so);
+        require(cfg.shadows == 2, "shadows picked directly");
+        ui.doAction(s, in, GameUi::Act::Setting, 288, so);
+        require(cfg.shadows == 2, "shadows re-pick stays");
+        ui.doAction(s, in, GameUi::Act::Setting, 291, so);
+        require(cfg.bigText, "large text");
+        ui.doAction(s, in, GameUi::Act::Setting, 290, so);
+        require(!cfg.bigText, "normal text");
+        const int mv = cfg.musicVol;
+        ui.doAction(s, in, GameUi::Act::Setting, 141, so);
+        require(cfg.musicVol == std::min(10, mv + 1), "music volume up");
+        ui.doAction(s, in, GameUi::Act::Setting, 140, so);
+        require(cfg.musicVol == mv, "music volume back down");
+        // changed values save and reload under the same keys as before the tidy
+        cfg.darkMode = true; cfg.shadows = 3; cfg.musicVol = 7; cfg.compass = true;
+        const std::string saved = cfg.text();
+        PadConfig reloaded;
+        { FILE* f = fopen("/tmp/settings_tidy_pad.txt", "wb"); require(f != nullptr, "temp save"); fwrite(saved.data(), 1, saved.size(), f); fclose(f); }
+        require(reloaded.load("/tmp/settings_tidy_pad.txt"), "settings reload");
+        require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
+                "settings values survive save/reload");
+        cfg.darkMode = false;
+        // longest labels: German and French page renders (never overlap)
+        for (const auto& [lang, file, tag] : {std::tuple{3, "data/lang_deDE.txt", "de"},
+                                              std::tuple{4, "data/lang_frFR.txt", "fr"}}) {
+            cfg.lang = lang;   // draw() re-applies cfg.lang every frame
+            ::ui::setLanguage(lang);
+            ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
+            for (int page : {0, 1, 2, 5, 3, 6}) {
+                ui.subSettings_ = page;
+                char nm[32];
+                snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
+                shot(nm);
+                const auto& bs = ui.buttons();
+                for (size_t i = 0; i < bs.size(); ++i)
+                    for (size_t j = i + 1; j < bs.size(); ++j) {
+                        const auto& a = bs[i];
+                        const auto& b = bs[j];
+                        require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+                                "translated settings buttons overlap");
+                    }
+            }
+        }
+        cfg.lang = 0;
+        ::ui::setLanguage(0);
+        ui.subSettings_ = 0;
+    }
 #endif
     {   // WoWVita: L2 / R2 (rear touchpad) companion keys - assigned on the Orders page while held, then used
         CompanionKeys keys;
@@ -446,11 +560,11 @@ int main(int argc, char** argv) {
         require(follow, "the camera follow toggle is on the Controls page (#339)");
         ui.doAction(s, in, GameUi::Act::Setting, 284, o3);
         require(cfg.cameraFollow && o3.configChanged, "the camera follow toggle switches the setting");
-        ui.subSettings_ = 5;   // Navigation: neither back-touch toggle may linger here
-        shot("22b_settings_navigation");
+        ui.subSettings_ = 5;   // Graphics page 2: neither back-touch toggle may linger here
+        shot("22b_settings_graphics2");
         for (const auto& b : ui.buttons())
             require(!(b.act == GameUi::Act::Setting && (b.arg == 277 || b.arg == 280 || b.arg == 282)),
-                    "no back touch option on the Navigation page");
+                    "no back touch option on Graphics page 2");
         ui.subSettings_ = 0;
         shot("22_settings_back_touch");
         ui.doAction(s, in, GameUi::Act::Setting, 277, o3);

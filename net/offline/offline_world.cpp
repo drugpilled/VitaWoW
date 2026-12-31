@@ -93,6 +93,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear(); instData64_.clear();
     goEntryState_.clear(); goSpawnState_.clear(); lockedSpawns.clear(); scriptedDone_.clear();
     scriptedBossDied_.clear(); inst_ = InstanceRun();
+    aqg_ = AqGateScene(); aqGong_ = AqGong();   // (Silithus: a scene or the gong's opening does not follow the next character)
     std::fill(spawnRespawnAt_.begin(), spawnRespawnAt_.end(), 0);
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;

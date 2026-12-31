@@ -213,8 +213,8 @@ Max	Máx.
 Auto	Auto
 Crowds	Multidões
 World objects	Objetos do mundo
-Fade in: on	Aparecer suave: ligado
-Fade in: off	Aparecer suave: desligado
+Fade in: on	Suave: sim
+Fade in: off	Suave: não
 Particles	Partículas
 Low	Baixo
 High	Alto
@@ -231,7 +231,7 @@ Dim: on	Escuro: ligado
 Dim: off	Escuro: desligado
 Bubbles: on	Balões: ligados
 Bubbles: off	Balões: desligados
-Auto tabs	Abas automáticas
+Auto tabs	Abas auto
 Quest on top	Missão no topo
 FPS / ping	FPS / ping
 Log / GPU / Frame	Registro / GPU / Quadro
@@ -245,7 +245,7 @@ Free	Livre
 Horizon	Horizonte
 Debug page	Página de depuração
 Quit	Sair
-Chat	Bate-papo
+Chat	Chat
 Spells	Feitiços
 Buffs	Benefícios
 Settings	Opções
@@ -1658,9 +1658,9 @@ your target	seu alvo
 {B} yourself  {A} assist  {X} next	{B} você mesmo  {A} ajudar  {X} próximo
 {Y}: Release Spirit	{Y}: Liberar Espírito
  (installed only)	 (somente instalados)
-UI only: not converted	Só interface: não convertido
-Game data: restart	Dados do jogo: reinicie
-Game data: other	Dados do jogo: outro idioma
+UI only	Só UI
+Restart needed	Reinicie
+Other data	Outros dados
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Certo, armas para fora.
 Face me!	Enfrente-me!
@@ -2973,3 +2973,60 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	O salvamento offline principal estava ilegível, então uma cópia de backup mais antiga foi restaurada. O progresso desde esse backup pode estar faltando.
 Your offline progress could not be saved (	Seu progresso offline não pôde ser salvo (
 ). Progress since the last successful save may be lost; check the SD card.	). O progresso desde o último salvamento bem-sucedido pode ser perdido; verifique o cartão SD.
+Audio	Áudio
+Sound effects	Efeitos sonoros
+Start running at	Correr a partir de
+Controls overview	Visão geral dos controles
+< Controls	< Controles
+More >	Mais >
+< Graphics	< Gráficos
+Shadows	Sombras
+Density	Densidade
+Distance	Distância
+Lighting / fog	Luz / névoa
+Sky	Céu
+Far buildings	Prédios distantes
+Hide hidden: on	Ocultos: sim
+Hide hidden: off	Ocultos: não
+One mesh: on	Uma malha: sim
+One mesh: off	Uma malha: não
+Performance	Desempenho
+Free pace	Ritmo livre
+Perf log: on	Log: sim
+Perf log: off	Log: não
+Dark mode	Modo escuro
+Dim HUD	HUD escuro
+Quest dir.	Direção
+No quest dir.	Sem direção
+Names	Nomes
+No names	Sem nomes
+Icons	Ícones
+Faces	Rostos
+Left stick	Analógico esquerdo
+Move (light push: walk)	Mover (leve: andar)
+Right stick	Analógico direito
+Action bar slots	Espaços da barra
+Cross	Xis
+Jump (hold: swim up)	Pular (segurar: nadar)
+Circle	Círculo
+Square	Quadrado
+Interact / talk / loot / attack	Interagir / falar / saque / atacar
+Hold Square	Segurar Quadrado
+Auto-run on/off	Corrida auto sim/não
+Triangle	Triângulo
+Tap: cycle enemies, hold: clear target	Toque: inimigos, segurar: limpar alvo
+Extra action-bar sets	Barras extras
+Rear pad top	Traseiro cima
+L2 / R2 keys (if enabled)	Teclas L2/R2 (se ativas)
+Rear pad bottom	Traseiro baixo
+L3 / R3 keys (if enabled)	Teclas L3/R3 (se ativas)
+Target menu; SELECT + D-pad: switch tab	Menu do alvo; SELECT + direcional: abas
+Main menu	Menu principal
+Tap creature	Tocar criatura
+Target it; tap again to interact	Alvo; tocar de novo: interagir
+Tap portrait	Tocar retrato
+Target yourself	Alvo: você
+Window open	Janela aberta
+Triangle: button navigation	Triângulo: navegação por botões
+Rear sections: Settings > Controls > Back touch.	Traseiro: Configurações > Controles > Painel traseiro.
+Target menu; + D-pad: switch tab	Menu do alvo; + direcional: abas

@@ -881,6 +881,7 @@ Real clock	Horloge réelle
 Real gear	Équipement réel
 Realm	Royaume
 Realm's day	Jour du royaume
+%g h day	%g h/jour
 Requires level 	Nécessite le niveau 
 Reset all talents for 	Réinitialiser tous les talents pour 
 Reset all your dungeons?	Réinitialiser tous vos donjons ?

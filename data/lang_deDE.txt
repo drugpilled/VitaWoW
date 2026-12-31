@@ -881,6 +881,7 @@ Real clock	Echte Uhr
 Real gear	Echte Ausrüstung
 Realm	Realm
 Realm's day	Realm-Tag
+%g h day	%g Std./Tag
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
 Reset all your dungeons?	Alle deine Dungeons zurücksetzen?

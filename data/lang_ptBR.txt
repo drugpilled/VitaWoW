@@ -882,6 +882,7 @@ Real clock	Relógio real
 Real gear	Equipamento real
 Realm	Reino
 Realm's day	Dia do reino
+%g h day	%g h/dia
 Requires level 	Requer nível 
 Reset all talents for 	Redefinir todos os talentos por 
 Reset all your dungeons?	Redefinir todas as suas masmorras?

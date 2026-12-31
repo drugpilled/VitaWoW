@@ -353,6 +353,18 @@ int main(int argc, char** argv) {
         ui.subSettings_ = 99;   // a stale page id falls back to Controls, never a blank page
         shot("34_settings_stale_page");
         require(ui.subSettings_ == 0, "stale settings page resets to Controls");
+        ui.subSettings_ = -3;   // below range too (it drew the old FSR page, with its own options)
+        shot("34_settings_stale_page_low");
+        require(ui.subSettings_ == 0, "negative settings page resets to Controls");
+        ui.subSettings_ = 4; ui.realmPage_ = -1;   // and a stale Realm page, whose taps meant other things
+        shot("34_settings_realm_stale_page");
+        require(ui.realmPage_ == 0, "negative Realm page resets to the first");
+        ui.subSettings_ = 1;   // Audio: the volume + sits at the row's right edge, so the off
+        shot("34_settings_audio_plus");   // word ("desligado" / "apagado") clears it instead of hiding under it
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && (b.arg == 141 || b.arg == 151 || b.arg == 161))
+                require(b.x + b.w == 316, "volume + at the row's right edge");
+        ui.subSettings_ = 0;
         // pad navigation order: Triangle lands on the first sub-tab, and Down from there
         // enters the first row on every page (it used to skip every row for the pinned
         // bottom button, or the tab bar on Audio / Interface); Left at a row's left
@@ -367,6 +379,7 @@ int main(int argc, char** argv) {
             const auto* start = ui.hit(ui.focusX(), ui.focusY());
             require(start && start->act == GameUi::Act::SubView && start->arg == 0,
                     "Triangle lands on the first settings sub-tab");
+            require(ui.focusX() == start->cx(), "focus centred on the sub-tab as drawn");
             ui.focusMove(0, 1);
             const auto* down = ui.hit(ui.focusX(), ui.focusY());
             require(down && down->y > start->y && down->y < GameUi::kTabY - 40,
@@ -389,6 +402,7 @@ int main(int argc, char** argv) {
         const auto* landed = ui.hit(ui.focusX(), ui.focusY());
         require(ui.subSettings_ == 6 && landed && landed->act == GameUi::Act::SubView && landed->arg == 0,
                 "overview opens with focus on the Controls sub-tab, not the back button");
+        require(ui.focusX() == landed->cx(), "overview focus centred on the sub-tab as drawn");
         ui.doAction(s, in, GameUi::Act::SubView, 2, fo);
         ui.doAction(s, in, GameUi::Act::SubView, 5, fo);
         shot("34i_settings_graphics2_focus");

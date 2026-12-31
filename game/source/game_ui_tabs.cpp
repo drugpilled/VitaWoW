@@ -1788,7 +1788,7 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
     const char* names[5] = {tr("Controls", "Управление"), tr("Audio", "Звук"), tr("Graphics", "Графика"),
                             tr("Interface", "Интерфейс"), tr("Realm", "Реалм")};
-    if (subSettings_ > 6) subSettings_ = 0;
+    if (subSettings_ < 0 || subSettings_ > 6) subSettings_ = 0;
 #else
     const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
                             tr("FSR", "FSR"), tr("Realm", "Реалм")};
@@ -1823,6 +1823,8 @@ void GameUi::drawSettings(const Input& in) {
         }
         rowBtns(2, kTop + 2, 316, 18, Act::SubView, {tabs[0], tabs[1], tabs[2], tabs[3], tabs[4]});
     }
+    if (focusOn_ && focusY_ == kTop + 11)   // pad focus on a sub-tab: centre it on the tab as drawn
+        if (const Button* b = hit(focusX_, focusY_); b && b->act == Act::SubView && b->arg < 5) focusX_ = b->cx();
     if (subSettings_ == 4) { drawRealm(); return; }   // WoWVita: the single-player realm's rules
     if (!in.cfg) return;
     const PadConfig& c = *in.cfg;
@@ -1835,7 +1837,21 @@ void GameUi::drawSettings(const Input& in) {
     const int bh = 19;
     auto opt = [&](int x, int w, const char* t, bool on, int arg) { btn(x, y, w, bh, t, Act::Setting, arg, on ? Style::ToggleOn : Style::Toggle, Font::Small); };
     auto optRow = [&](int x, int total, std::initializer_list<RowBtn> bs) { rowBtns(x, y, total, bh, Act::Setting, bs); };
-    char b[16];
+    // a note/value that does not fit its space shrinks whole instead of ending in ".." or
+    // running under the neighbouring button (the language note, the fourth-core note, Bar %)
+    auto textShrink = [&](int x, int yy, const std::string& t, int maxW, uint32_t col, bool centred, bool shadow = false) {
+        const int tw = HudList::width(t, Font::Small);
+        if (tw <= maxW) {
+            if (centred) list_.textCentered(x, yy, t, col, shadow, Font::Small);
+            else list_.text(x, yy, t, col, shadow, Font::Small);
+        } else {
+            const float k = (float)maxW / (float)tw;
+            list_.textScaled(centred ? x - (int)(tw * k) / 2 : x,
+                             yy + (int)((1.0f - k) * (float)HudList::lineHeight(Font::Small) / 2.0f),
+                             t, col, k, shadow, Font::Small);
+        }
+    };
+    char b[32];
 #if defined(W3D_COMPAT)
     const int rs = 19;
 #else
@@ -1939,8 +1955,8 @@ void GameUi::drawSettings(const Input& in) {
             btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            list_.textCentered(243, y + 3, vv[i] ? b : tr("off", "выкл"), kText);
-            btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
+            list_.textCentered(257, y + 3, vv[i] ? b : tr("off", "выкл"), kText);
+            btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
             y += 26;
         }
 #endif
@@ -2015,7 +2031,7 @@ void GameUi::drawSettings(const Input& in) {
             char dl[32];
             if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День сервера"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
-            else std::snprintf(dl, sizeof dl, "%g h day", (double)c.dayOwn);
+            else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
             opt(120, 196, dl, c.dayOwn > 0.0f, 268);
         }
         y += rs;
@@ -2051,7 +2067,7 @@ void GameUi::drawSettings(const Input& in) {
                                : cs.available && c.fourthCore ? tr("CapUnlocker detected. On: starting on core 3.", "CapUnlocker найден. Вкл: запуск на ядре 3.")
                                : cs.available ? tr("CapUnlocker detected. Off: three cores.", "CapUnlocker найден. Выкл: три ядра.")
                                               : tr("Needs the CapUnlocker plugin; optional.", "Нужен плагин CapUnlocker; необязательно.");
-            list_.textFit(6, y + 4, note, 308, kGrey, false, Font::Small);
+            textShrink(6, y + 4, note, 308, kGrey, false);
         }
         btn(2, kTabY - 20, 314, 19, tr("< Graphics", "< Графика"), Act::SubView, 2, Style::Normal, Font::Small);
 #endif
@@ -2080,7 +2096,7 @@ void GameUi::drawSettings(const Input& in) {
                                    : datapaths::currentLanguage() != locale
                                          ? tr("Other data", "Другие данные")
                                          : "";
-            if (*note) list_.textFit(242, y + 4, note, 74, kGrey, false, Font::Small);
+            if (*note) textShrink(242, y + 4, note, 74, kGrey, false);
         }
         y += rs;
         label(tr("Dark mode", "Тёмная тема"));
@@ -2110,7 +2126,7 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
         btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
         snprintf(b, sizeof b, "%s %d%%", tr("Bar", "Полоса"), c.barOpacity);
-        list_.textCentered(263, y + 4, b, kText);
+        textShrink(263, y + 4, b, 50, kText, true, true);   // the gap between its steppers
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
         y += rs;
         // WoWVita: the quest tracker, minimap, on-screen chat and FPS share a row (each button toggles)
@@ -2189,7 +2205,7 @@ void GameUi::drawRealm() {
     const int n = w3n::offline::realmOptionCount();
     constexpr int kPerPage = 10;   // (two columns of five: the rest on the next page - the tabs are below)
     const int pages = (n + kPerPage - 1) / kPerPage;
-    if (realmPage_ >= pages) realmPage_ = 0;
+    if (realmPage_ < 0 || realmPage_ >= pages) realmPage_ = 0;
     const int colW = 157, bh = 19;
     for (int k = 0; k < kPerPage; ++k) {
         const int i = realmPage_ * kPerPage + k;

@@ -94,7 +94,29 @@ GameUi::Button& GameUi::region(int x, int y, int w, int h, Act act, int arg) {
     };
     const w3n::GameSession* g = gameSess_;
     switch (act) {
-        case Act::PhrasePick: b.guid = fold((uint64_t)act, (uint64_t)(phrasePage_ + 1)); break;
+        case Act::PhrasePick: {   // the destination it will speak to, captured at the draw:
+            // a queued destination change (or a new whisper target / channel in the
+            // slot) drops the phrase instead of sending it somewhere unseen
+            uint64_t h = fold((uint64_t)act, (uint64_t)(phrasePage_ + 1));
+            for (char c : chatDest_) h = fold(h, (unsigned char)c);
+            if (g && chatDest_ == "w")
+                for (char c : whisperTarget(*g)) h = fold(h, (unsigned char)c);
+            else if (g && chatDest_.size() >= 2 && chatDest_[0] == 'c') {
+                const size_t n = (size_t)atoi(chatDest_.c_str() + 1);
+                if (n >= 1 && n <= g->channelSlots().size())
+                    for (char c : g->channelSlots()[n - 1]) h = fold(h, (unsigned char)c);
+            }
+            b.guid = h;
+            break;
+        }
+        case Act::ChannelSay: case Act::ChannelList: case Act::ChannelLeave:
+            // the channel in that slot at the draw, not whoever takes the slot later
+            if (g && arg >= 1 && (size_t)arg <= g->channelSlots().size()) {
+                uint64_t h = fold((uint64_t)act, (uint64_t)arg);
+                for (char c : g->channelSlots()[(size_t)arg - 1]) h = fold(h, (unsigned char)c);
+                b.guid = h;
+            }
+            break;
         case Act::MailPick:
             if (g && arg >= 0 && arg < (int)g->mail.mails.size()) b.guid = fold((uint64_t)act, g->mail.mails[arg].id);
             break;
@@ -131,6 +153,20 @@ GameUi::Button& GameUi::region(int x, int y, int w, int h, Act act, int arg) {
             break;
         case Act::LootPickGo:
             if (g && arg >= 0 && arg < (int)g->companionGearCache.size()) b.guid = g->companionGearCache[arg].guid;
+            break;
+        case Act::Companion:   // the order, the Who filter it goes to, and the target it acts on
+            if (g) b.guid = fold(fold((uint64_t)act, (uint64_t)(arg + 1) + 64 * (uint64_t)(compFilter_ + 1)), g->target());
+            break;
+        case Act::CompMark:   // the mark, on the target it was shown for
+            if (g) b.guid = fold(fold((uint64_t)act, (uint64_t)(arg + 1)), g->target());
+            break;
+        case Act::CompHire: case Act::CompSetRole:   // the class / role / spec picked, and who a set-role acts on
+            b.guid = fold((uint64_t)act, (uint64_t)(arg + 1) + 64 * (uint64_t)(compClass_ + 1) +
+                                             4096 * (uint64_t)(compRole_ + 1) + 262144 * (uint64_t)(compSpec_ + 2) +
+                                             16777216ull * (uint64_t)(socialSel_ + 1));
+            break;
+        case Act::LookPick:   // the appearance, into the slot it was shown for (arg 0: bare)
+            b.guid = fold((uint64_t)act, (uint64_t)(arg + 1) + (1ull << 32) * (uint64_t)(lookSlot_ + 1));
             break;
         default: break;
     }
@@ -575,8 +611,8 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
             window(20, kTop + 30, kTouchW - 40, 110, true);
             list_.textCentered(kTouchW / 2, kTop + 50, tr("Do you want to make this inn", "Сделать эту таверну"), kText, true, Font::Normal);
             list_.textCentered(kTouchW / 2, kTop + 68, tr("your new home?", "вашим домом?"), kText, true, Font::Normal);
-            btn(36, kTop + 100, 116, 28, tr("Yes", "Да"), Act::BinderYes, 0, Style::Primary);
-            btn(168, kTop + 100, 116, 28, tr("No", "Нет"), Act::BinderNo, 0, Style::Normal);
+            btn(36, kTop + 100, 116, 28, tr("Yes", "Да"), Act::BinderYes, 0, Style::Primary).guid = g.binderConfirm;   // this innkeeper, not the next
+            btn(168, kTop + 100, 116, 28, tr("No", "Нет"), Act::BinderNo, 0, Style::Normal).guid = g.binderConfirm;
             break;
         case Panel::Book: drawBook(g, in); break;   // WoWVita
         case Panel::Menu: drawMenu(g); break;
@@ -772,7 +808,10 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     mix(g.wardrobe.npc); mix(g.wardrobe.revision);
     if (vw) mix(g.book.page);   // turning a book's page is view: Next repeats
     mix(g.trade.with); mix((uint64_t)g.trade.phase);
+    mix(g.binderConfirm);   // whose inn the question is about: another innkeeper is another page
     mix(g.duel.arbiter); mix(g.duel.opponent);
+    mix((g.duel.challenged ? 1 : 0) | (g.duel.asked ? 2 : 0));   // theirs to accept vs ours to cancel: not the same question
+    if (g.duel.challenged || g.duel.asked) mixStr(g.duel.opponentName);
     mixStr(g.groupInviteFrom); mixStr(g.guildInviteFrom); mixStr(g.guildInviteName);
     // A resurrection offer is who offers it (and whether it sickens), not just that one
     // is up: deathKey_'s bit alone let a queued Accept land on the next offerer, and

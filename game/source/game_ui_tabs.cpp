@@ -1352,8 +1352,9 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
     const int x0 = arrows ? 20 : 2, areaW = arrows ? kTouchW - 40 : kTouchW - 4;
     const int chipW = areaW / shown;
     if (arrows) {
-        btn(2, kTop + 22, 16, 18, "<", Act::CraftChips, craftChipOff_ - 1, craftChipOff_ > 0 ? Style::Toggle : Style::Toggle, Font::Small);
-        btn(kTouchW - 18, kTop + 22, 16, 18, ">", Act::CraftChips, craftChipOff_ + 1, Style::Toggle, Font::Small);
+        btn(2, kTop + 22, 16, 18, "<", Act::CraftChips, craftChipOff_ - 1, craftChipOff_ > 0 ? Style::Toggle : Style::Disabled, Font::Small);
+        btn(kTouchW - 18, kTop + 22, 16, 18, ">", Act::CraftChips, craftChipOff_ + 1,
+            craftChipOff_ < nLines - shown ? Style::Toggle : Style::Disabled, Font::Small);
     }
     for (int i = 0; i < nLines; ++i) {
         const bool on = lines[(size_t)i].id == craftSkill_;
@@ -1993,11 +1994,11 @@ void GameUi::drawSettings(const Input& in) {
         const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};
         for (int i = 0; i < 3; ++i) {
             label(vn[i]);
-            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
+            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, vv[i] > 0 ? Style::Normal : Style::Disabled);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
             textShrink(257, y + 3, vv[i] ? b : tr("muted", "без звука"), 54, kText, true, true);   // a zero volume is muted, not "off" (the off-hand slot's word in some tables)
-            btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
+            btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, vv[i] < 10 ? Style::Normal : Style::Disabled);
             y += 26;
         }
 #endif
@@ -2061,11 +2062,11 @@ void GameUi::drawSettings(const Input& in) {
         const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};
         for (int i = 0; i < 3; ++i) {
             label(vn[i]);
-            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
+            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, vv[i] > 0 ? Style::Normal : Style::Disabled);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
             textShrink(243, y + 3, vv[i] ? b : tr("muted", "без звука"), 28, kText, true, true);
-            btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
+            btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, vv[i] < 10 ? Style::Normal : Style::Disabled);
             y += 19;
         }
 #endif
@@ -2610,8 +2611,10 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         g.requestCompanionGear(compGearGuid_, in.nowMs);
     }
     // the switcher: < portrait  Name - Lv. N Class >
-    btn(2, rowY, 24, 16, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small);
-    btn(kTouchW - 26, rowY, 24, 16, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small);
+    btn(2, rowY, 24, 16, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small).guid =
+        g.party.members[(size_t)((current + n - 1) % n)].guid;   // the companion it switches to, not the row
+    btn(kTouchW - 26, rowY, 24, 16, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small).guid =
+        g.party.members[(size_t)((current + 1) % n)].guid;
     if (g.companionGear.guid != compGearGuid_) {
         list_.textCentered(kTouchW / 2, rowY + 3, g.party.members[(size_t)current].name, kGold, true, Font::Small);
         list_.text(8, rowY + 40, tr("Loading companion gear...", "Загрузка снаряжения..."), kGrey, true, Font::Small);
@@ -2713,6 +2716,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                 if (gear.lockedSlots & (1u << sl)) list_.text(x + 1, y + 1, "*", kGold, false, Font::Small);
                 Button& hit = region(x, y, cs, cs, Act::CompGearSlot, sl);
                 hit.infoKind = (gear.heirloomMask & (1u << sl)) ? 6 : 1; hit.infoId = entry;
+                hit.guid = stampId(gear.guid, (uint64_t)(sl + 1), entry);   // this companion's slot, wearing this
             }
         // totals
         uint32_t armor = 0; int st[8] = {0};
@@ -2734,7 +2738,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         // the bag
         list_.text(5, top + 2, tr("Pouch", "Сумка"), kText, true, Font::Small);
         list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
-        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small);
+        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small).guid = gear.guid;
         const int cols = 6, cell = 22, stepX = 24, perPage = 12;
         const int bagRowStep = roomy ? 26 : 25;
         const int pageY = top + paneH - 12;
@@ -2763,8 +2767,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             }
         }
         if (pages > 1) {
-            btn(4, pageY, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
-            btn(126, pageY, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            btn(4, pageY, 22, 11, "<", Act::CompGearScroll, -1, compGearScroll_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(126, pageY, 22, 11, ">", Act::CompGearScroll, 1, compGearScroll_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
             list_.textCentered(76, pageY + 1, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
         }
         list_.text(158, top + 2, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
@@ -2813,10 +2817,11 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             if (idx == selRow) list_.outline(156, y, 160, 19, kGold);
             Button& hit = region(156, y, 160, 19, Act::CompGearItem, idx);
             hit.infoKind = c.heirloom ? 6 : 1; hit.infoId = c.entry;
+            hit.guid = stampId(gear.guid, c.entry, (uint64_t)(c.arg + 1), (c.inBag ? 1 : 0) | (c.heirloom ? 2 : 0));
         }
         if (pages > 1) {
-            btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
-            btn(292, top + 57, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, compGearScroll_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(292, top + 57, 22, 11, ">", Act::CompGearScroll, 1, compGearScroll_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
             list_.textCentered(236, top + 58, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
         }
         if (pick) {
@@ -2852,21 +2857,29 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
     }
 
-    // the action row
+    // the action row: every button stamped with the companion and the exact
+    // slot / pick it acts on, so a queued press drops instead of equipping,
+    // taking or locking whatever a redraw put in its place
     const int by = top + paneH + 4;
+    const uint64_t pickStamp = pick ? stampId(gear.guid, pick->entry, (uint64_t)(pick->arg + 1),
+                                              (pick->inBag ? 1 : 0) | (pick->heirloom ? 2 : 0) |
+                                                  ((uint64_t)(compGearSlot_ + 1) << 8))
+                                    : stampId(gear.guid, 0);
     if (compGearView_ == 0) {
         btn(2, by, 76, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
-            gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
+            gear.autoGear ? Style::Primary : Style::Normal, Font::Small).guid = stampId(gear.guid, gear.autoGear ? 1 : 0);
         const bool canLock = compGearSlot_ >= 0 && compGearSlot_ < 19;
         const bool canUnequip = canLock && gear.equipment[(size_t)compGearSlot_];
         btn(80, by, 76, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
-            Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canUnequip ? Style::Normal : Style::Disabled, Font::Small);
-        btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+            Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small).guid =
+            stampId(gear.guid, (uint64_t)(compGearSlot_ + 1), canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? 1 : 0);
+        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canUnequip ? Style::Normal : Style::Disabled, Font::Small).guid =
+            stampId(gear.guid, (uint64_t)(compGearSlot_ + 1), canUnequip ? gear.equipment[(size_t)compGearSlot_] : 0);
+        btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small).guid = pickStamp;
     } else {
-        btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
-        btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small);
-        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+        btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small).guid = gear.guid;
+        btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small).guid = pickStamp;
+        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small).guid = pickStamp;
     }
 }
 
@@ -2906,8 +2919,8 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
             list_.outline(x, y, cell, cell, kFrameDim);
         }
     }
-    btn(4, pageY, 22, 11, "<", Act::CompGivePage, -1, Style::Normal, Font::Small);
-    btn(126, pageY, 22, 11, ">", Act::CompGivePage, 1, Style::Normal, Font::Small);
+    btn(4, pageY, 22, 11, "<", Act::CompGivePage, -1, compGivePage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    btn(126, pageY, 22, 11, ">", Act::CompGivePage, 1, compGivePage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
     list_.textCentered(76, pageY + 1, std::to_string(compGivePage_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
 
     const w3n::InvItem* sel = nullptr;
@@ -2935,15 +2948,17 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
         list_.textFit(160, top + 70, cap, 156, kGrey, true, Font::Small);
         if (!compChangeBag_) {
         list_.text(160, qtyY + 4, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
-        btn(226, qtyY, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        btn(226, qtyY, 20, 16, "-", Act::CompGiveQty, -1, compGiveQty_ > 1 ? Style::Normal : Style::Disabled, Font::Small);
         list_.textCentered(262, qtyY + 4, std::to_string(compGiveQty_), kText, true, Font::Small);
-        btn(278, qtyY, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        btn(278, qtyY, 20, 16, "+", Act::CompGiveQty, 1, compGiveQty_ < have ? Style::Normal : Style::Disabled, Font::Small);
         }
     } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
     btn(2, top + paneH + 4, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
     const auto* selectedInfo = sel ? g.itemInfo(sel->entry) : nullptr;
     const bool canTransfer = sel && (!compChangeBag_ || (selectedInfo && gear.bag.size() <= std::min<unsigned>(20, selectedInfo->containerSlots)));
-    btn(166, top + paneH + 4, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small);
+    btn(166, top + paneH + 4, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small).guid =
+        sel ? stampId(gear.guid, sel->guid, (uint64_t)compGiveQty_, compChangeBag_ ? 1 : 0) : stampId(gear.guid, 0);
+        // this companion, this stack, this many: a queued Transfer drops if any moved
 }
 
 
@@ -3047,16 +3062,26 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     // the actions
     const int by = kTabY - 26;
     const bool near = !in.offline || wv.nearNpc;
-    const std::string saveCost = w3n::moneyText(g.wardrobeCost(lookDraft_, true));
-    const std::string applyCost = w3n::moneyText(g.wardrobeCost(lookDraft_, false));
+    const uint32_t savePrice = g.wardrobeCost(lookDraft_, true);
+    const uint32_t applyPrice = g.wardrobeCost(lookDraft_, false);
+    const std::string saveCost = w3n::moneyText(savePrice);
+    const std::string applyCost = w3n::moneyText(applyPrice);
+    // the outfit these buttons act on, folded whole: a queued Save / Apply / Clear
+    // drops if the target, preset, draft or price moved under it
+    uint64_t draftStamp = stampId(lookTarget_, (uint64_t)(lookPreset_ + 1), wv.used, wv.revision);
+    for (uint32_t e : lookDraft_) draftStamp = stampId(draftStamp, e);
     char b[64];
     snprintf(b, sizeof b, "%s %d (%s)", tr("Save", "Сохр."), lookPreset_ + 1, saveCost.c_str());
-    btn(2, by, 76, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
+    btn(2, by, 76, 18, b, Act::LookSave, 0, near && savePrice <= g.money() ? Style::Primary : Style::Disabled, Font::Small).guid =
+        stampId(draftStamp, savePrice);
     snprintf(b, sizeof b, "%s %d (%s)", tr("Apply", "Надеть"), lookPreset_ + 1, applyCost.c_str());
-    btn(80, by, 76, 18, b, Act::LookApply, 0, near && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_] ? Style::Primary : Style::Disabled, Font::Small);
-    btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
+    btn(80, by, 76, 18, b, Act::LookApply, 0,
+        near && applyPrice <= g.money() && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_]
+            ? Style::Primary : Style::Disabled, Font::Small).guid = stampId(draftStamp, applyPrice, 1);
+    btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small).guid =
+        stampId(lookTarget_, wv.revision, 2);
     const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :
-                      wv.status == 1 ? tr("Not enough gold.", "Не хватает золота.") :
+                      wv.status == 1 || savePrice > g.money() || applyPrice > g.money() ? tr("Not enough gold.", "Не хватает золота.") :
                       wv.status == 3 ? tr("That outfit has a piece you have not unlocked.", "Не открытая вещь в наборе.") :
                       wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") :
                       (wv.used & (1u << lookPreset_)) && lookDraft_ != wv.outfits[(size_t)lookPreset_] ? tr("Save changes before applying.", "Сохраните изменения.") : "";

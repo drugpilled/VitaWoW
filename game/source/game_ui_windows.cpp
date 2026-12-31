@@ -998,8 +998,12 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
             iconBox(10, kTop + 122, 24, itemIcon(g, m.item), g.itemName(m.item), qualityColor(info ? info->quality : 1));
             list_.textFit(40, kTop + 128, g.itemName(m.item) + (m.itemCount > 1 ? " x" + std::to_string(m.itemCount) : std::string()), 200,
                           qualityColor(info ? info->quality : 1));
-            btn(x, by, 80, 22, tr("Take item", "Взять"), Act::MailTakeItem, 0, Style::Primary, Font::Small).guid = m.id;
-            x += 84;
+            // COD: the price on the button itself, greyed when the purse cannot pay it
+            btn(x, by, m.cod ? 108 : 80, 22,
+                m.cod ? std::string(tr("Take ", "Взять ")) + w3n::moneyText(m.cod) : std::string(tr("Take item", "Взять")),
+                Act::MailTakeItem, 0, m.cod > g.money() ? Style::Disabled : Style::Primary, Font::Small).guid =
+                stampId(m.id, m.cod, m.item);   // this letter, at this COD price
+            x += (m.cod ? 108 : 80) + 4;
         }
         if (m.cod) list_.text(10, kTop + 112, std::string(tr("Cash on delivery: ", "Наложенный платёж: ")) + w3n::moneyText(m.cod), kRed);
         btn(x, by, 64, 22, tr("Delete", "Удалить"), Act::MailDelete, 0, Style::Danger, Font::Small).guid = m.id;   // queued identity: this letter, not the row
@@ -1173,7 +1177,8 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
             row(r, a.owned[i], i == auctionSel_, Act::AuctionPick, i);
         }
         if (auctionSel_ >= 0 && auctionSel_ < (int)a.owned.size() && !a.owned[auctionSel_].bid)
-            btn(2, by, 110, 22, tr("Cancel auction", "Снять лот"), Act::AuctionCancel, auctionSel_, Style::Danger, Font::Small);
+            btn(2, by, 110, 22, tr("Cancel auction", "Снять лот"), Act::AuctionCancel, auctionSel_, Style::Danger, Font::Small).guid =
+                stampId(a.owned[auctionSel_].id, a.owned[auctionSel_].item, a.owned[auctionSel_].count);   // the lot it cancels, not the row
         pager(by, page_, pages);
         return;
     }
@@ -1204,8 +1209,23 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
         btn(6, py + 14, 98, 20, std::string(tr("Bid ", "Ставка ")) + (auctionBid_ ? w3n::moneyText(auctionBid_) : "?"), Act::AuctionPrice, 0, Style::Toggle, Font::Small);
         btn(108, py + 14, 98, 20, std::string(tr("Buyout ", "Выкуп ")) + (auctionBuyout_ ? w3n::moneyText(auctionBuyout_) : "-"), Act::AuctionPrice, 1, Style::Toggle, Font::Small);
         btn(210, py + 14, 50, 20, kHours[auctionHours_], Act::AuctionPrice, 2, Style::Toggle, Font::Small);
-        btn(2, by, 96, 22, tr("Create", "Выставить"), Act::AuctionSell, 0, auctionBid_ ? Style::Primary : Style::Disabled, Font::Small).guid =
-            stampId(items[auctionSellItem_].guid, auctionBid_, auctionBuyout_, (uint64_t)auctionHours_ + 1);   // the item, prices and duration it lists at
+        // The deposit Create will take, before it takes it: vendor price x count x
+        // (duration / 2 h) x the house's percent (5, the goblins' 25) - the server's
+        // own formula (AuctionHouseMgr::GetAuctionDeposit). Unknown vendor price: "?"
+        // and Create stays live, as the server then decides.
+        const w3n::ItemInfo* sellInfo = g.itemInfoIfKnown(items[auctionSellItem_].entry);
+        const bool depositKnown = sellInfo != nullptr;
+        const uint32_t deposit = depositKnown
+            ? (uint32_t)((uint64_t)sellInfo->sellPrice * std::max<uint32_t>(1, items[auctionSellItem_].count) *
+                         (uint64_t)(auctionHours_ == 0 ? 1 : auctionHours_ == 1 ? 4 : 12) * (a.house == 7 ? 25 : 5) / 100)
+            : 0;
+        list_.textFit(104, by + 6,
+                      ui::trFormat("Deposit %s", "Залог %s", {depositKnown ? w3n::moneyText(deposit).c_str() : "?"}),
+                      120, depositKnown && deposit > g.money() ? kRed : kGrey, false, Font::Small);
+        btn(2, by, 96, 22, tr("Create", "Выставить"), Act::AuctionSell, 0,
+            auctionBid_ && !(depositKnown && deposit > g.money()) ? Style::Primary : Style::Disabled, Font::Small).guid =
+            stampId(stampId(items[auctionSellItem_].guid, auctionBid_, auctionBuyout_, (uint64_t)auctionHours_ + 1),
+                    deposit, depositKnown ? 1 : 0);   // the item, prices, duration and deposit it lists at
     } else {
         list_.text(6, py, tr("Tap an item to sell.", "Выберите предмет для продажи."), kGrey);
     }

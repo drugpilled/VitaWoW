@@ -273,7 +273,9 @@ uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) c
             return key2(a.id, act == Act::AuctionBuyout ? a.buyout : a.nextBid());
         }
         case Act::AuctionCancel:
-            return arg >= 0 && arg < (int)g.auction.owned.size() ? key2(g.auction.owned[arg].id, g.auction.owned[arg].item) : key2(0, 0);
+            return arg >= 0 && arg < (int)g.auction.owned.size()
+                       ? confirmFold(key2(g.auction.owned[arg].id, g.auction.owned[arg].item), g.auction.owned[arg].count)
+                       : key2(0, 0);
         case Act::FriendRemove:
             return arg >= 0 && arg < (int)g.friends.size() ? key2(g.friends[arg].guid, 0) : key2(0, 0);
         case Act::MailDelete: {
@@ -1909,7 +1911,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::TrainerPick: trainerSel_ = arg; break;
         case Act::TrainerTrain: if (trainerSel_ >= 0) g.trainSpell((size_t)trainerSel_, now); break;
         case Act::TrainerClose: g.closeTrainer(); break;
-        case Act::TrainerFilter: trainerAll_ = !trainerAll_; page_ = 0; break;
+        case Act::TrainerFilter: trainerAll_ = !trainerAll_; page_ = 0; trainerSel_ = -1; break;   // the filter may hide the pick: Train must not teach it unseen
         case Act::BinderYes: g.acceptBinder(now); break;
         case Act::BinderNo: g.binderConfirm = 0; break;
         case Act::InfoBack: open_ = (infoReturn_ == Panel::ItemInfo || infoReturn_ == Panel::SpellInfo) ? Panel::Tabs : infoReturn_; break;
@@ -2085,6 +2087,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 // the action buttons must not act on a selection the page turn hid
                 if (pp == Panel::Trainer) trainerSel_ = -1;
                 else if (pp == Panel::Bank) { bankSel_ = -1; bankBagSel_ = -1; }
+                else if (pp == Panel::Taxi) taxiSel_ = -1;   // Fly must not fly to the hidden destination
+                else if (pp == Panel::Trade) tradeSel_ = -1;   // Offer must not offer the hidden item
+                else if (pp == Panel::Auction) { auctionSel_ = -1; auctionSellItem_ = -1; }   // Bid / Cancel / Create likewise
                 else if (pp == Panel::Tabs && tab_ == Tab::Social) socialSel_ = -1;
             }
             break;
@@ -2981,7 +2986,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::AuctionCancel:
             if (arg >= 0 && arg < (int)g.auction.owned.size()) {
-                if (!confirmed_) { confirm(tr("Cancel this auction? The deposit is lost.", "Снять лот? Залог не вернётся."), Act::AuctionCancel, arg, confirmTargetKey(g, Act::AuctionCancel, arg)); break; }
+                if (!confirmed_) {   // name the lot (and its count): the deposit is lost, so Yes must say whose
+                    const w3n::AuctionItem& a = g.auction.owned[arg];
+                    const std::string what = g.itemName(a.item) + (a.count > 1 ? " x" + std::to_string(a.count) : std::string());
+                    confirm(ui::trFormat("Cancel the auction of %s? The deposit is lost.", "Снять лот %s? Залог не вернётся.", {what.c_str()}),
+                            Act::AuctionCancel, arg, confirmTargetKey(g, Act::AuctionCancel, arg));
+                    break;
+                }
                 g.cancelAuction(g.auction.owned[arg].id, now);
             }
             break;

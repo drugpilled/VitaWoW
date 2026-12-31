@@ -1418,9 +1418,11 @@ int main(int argc, char** argv) {
             letter.item = 9106; letter.itemCount = 2; letter.money = 500; letter.cod = 300;
             s.mail.open = true; s.mail.box = 0xB0B; s.mail.listed = true; s.mail.mails = {letter};
             ui.mailView_ = 1; ui.mailSel_ = 0; ui.page_ = 0;
+            if (s.objects.find(selfGuid)->fields.size() < 1200) s.objects.find(selfGuid)->fields.resize(1200, 0);
+            s.objects.find(selfGuid)->fields[UF::PLAYER_FIELD_COINAGE] = 100000;   // the COD is affordable here (greyed when not: 41_mail_cod_broke)
             shot("21x_mail_letter");
-            require(stampOf(GameUi::Act::MailTakeMoney) == 77 && stampOf(GameUi::Act::MailTakeItem) == 77 &&
-                    stampOf(GameUi::Act::MailDelete) == 77, "Take / Delete carry the letter's id");
+            require(stampOf(GameUi::Act::MailTakeMoney) == 77 && stampOf(GameUi::Act::MailTakeItem) != 0 &&
+                    stampOf(GameUi::Act::MailDelete) == 77, "Take / Delete carry the letter (Take item: at its COD price)");
             const uint64_t mailSig = ui.pageSignature(s, false);
             s.mail.mails[0].money = 501;
             require(ui.pageSignature(s, false) != mailSig, "a letter's money changing is a new page");
@@ -2265,6 +2267,193 @@ int main(int argc, char** argv) {
         cfg.musicVol = cfg.sfxVol = cfg.ambVol = 5;
         ui.subSettings_ = 0;
         ui.setTab(GameUi::Tab::Bags);
+    }
+    {   // Hidden picks, shown prices, action stamps and stepper limits: a page
+        // turn or filter must not leave an action button aimed at a pick it hid;
+        // the auction deposit and a COD price show before paying (greyed when the
+        // purse cannot); wardrobe / companion actions carry their identity; a
+        // pager or stepper at its limit is not tappable.
+        GameUi::Output to;
+        auto btnOf = [&](GameUi::Act act, int arg = 0) -> const GameUi::Button* {
+            for (const auto& b : ui.buttons()) if (b.act == act && b.arg == arg) return &b;
+            return nullptr;
+        };
+        WorldObject* me = s.objects.find(selfGuid);
+        const uint32_t purse = me->fields[UF::PLAYER_FIELD_COINAGE];
+        // paging / filtering clears the hidden pick
+        s.taxi.open = true; s.taxi.npc = 0x7A21; ui.taxiSel_ = 5; ui.page_ = 0;
+        ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+        require(ui.taxiSel_ == -1, "taxi page turn clears the hidden destination");
+        s.taxi.open = false; s.taxi.npc = 0;
+        s.trade.phase = TradeState::Phase::Open; s.trade.with = 0xB01; ui.tradeSel_ = 0; ui.page_ = 0;
+        ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+        require(ui.tradeSel_ == -1, "trade page turn clears the hidden offer pick");
+        s.trade.phase = TradeState::Phase::None; s.trade.with = 0;
+        s.auction.open = true; s.auction.npc = 0xA11; s.auction.house = 1;
+        ui.auctionMode_ = 1; ui.auctionSel_ = 0; ui.auctionSellItem_ = 0; ui.page_ = 0;
+        ui.doAction(s, in, GameUi::Act::PageNext, 0, to);
+        require(ui.auctionSel_ == -1 && ui.auctionSellItem_ == -1, "auction page turn clears the hidden picks");
+        s.trainer.open = true; s.trainer.npc = 0x7A11; ui.trainerSel_ = 0;
+        ui.doAction(s, in, GameUi::Act::TrainerFilter, 0, to);
+        require(ui.trainerSel_ == -1, "trainer filter clears the pick it may hide");
+        s.trainer.open = false; s.trainer.npc = 0;
+        // my auctions: Cancel is stamped, and its question names the lot
+        AuctionItem own; own.id = 9100; own.item = 9106; own.count = 12; own.startBid = 1000;
+        s.auction.owned = {own}; ui.auctionMode_ = 1; ui.auctionSel_ = 0; ui.page_ = 0;
+        shot("41_my_auctions");
+        require(btnOf(GameUi::Act::AuctionCancel, 0) && btnOf(GameUi::Act::AuctionCancel, 0)->guid != 0,
+                "Cancel auction carries the lot it cancels");
+        ui.doAction(s, in, GameUi::Act::AuctionCancel, 0, to);
+        require(ui.confirmText_.find("Silk Cloth") != std::string::npos &&
+                ui.confirmText_.find("x12") != std::string::npos &&
+                ui.confirmText_.find("deposit") != std::string::npos,
+                "cancel question names the lot, its count and the lost deposit");
+        ui.doAction(s, in, GameUi::Act::ConfirmNo, 0, to);
+        s.auction.owned.clear();
+        // create: the deposit shows, and Create greys when the purse cannot pay it
+        // (silk x12 at a 1s vendor price, 8 h at a faction house: 100*12*4*5% = 240)
+        s.items_[9106].sellPrice = 100;
+        int sellIdx = -1;
+        const std::vector<InvItem> sell = ui.sellable(s);
+        for (int i = 0; i < (int)sell.size(); ++i) if (sell[(size_t)i].entry == 9106) sellIdx = i;
+        require(sellIdx >= 0, "silk is sellable in the fixture");
+        ui.auctionMode_ = 2; ui.auctionSellItem_ = sellIdx; ui.auctionBid_ = 1000; ui.auctionBuyout_ = 0;
+        ui.auctionHours_ = 1; ui.page_ = sellIdx / 14;
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100;   // under the 240 deposit
+        shot("41_auction_deposit_broke");
+        require(!btnOf(GameUi::Act::AuctionSell), "Create greyed when the deposit is unaffordable");
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100000;
+        shot("41_auction_deposit");
+        const GameUi::Button* create = btnOf(GameUi::Act::AuctionSell);
+        require(create && create->guid != 0, "Create live and stamped when the deposit is affordable");
+        const uint64_t createStamp = create->guid;
+        ui.auctionHours_ = 2;   // 24 h: a bigger deposit is a different Create
+        shot("41_auction_deposit_24h");
+        require(btnOf(GameUi::Act::AuctionSell) && btnOf(GameUi::Act::AuctionSell)->guid != createStamp,
+                "Create's stamp follows the deposit");
+        ui.auctionHours_ = 1; ui.auctionSellItem_ = -1; ui.auctionBid_ = 0;
+        s.auction.open = false; s.auction.npc = 0; s.items_[9106].sellPrice = 0;
+        // COD: Take item shows its price and greys when unaffordable
+        MailEntry cod; cod.id = 77; cod.item = 9102; cod.itemCount = 1; cod.cod = 5000;
+        s.mail.open = true; s.mail.box = 0xB0B; s.mail.mails = {cod};
+        ui.mailSel_ = 0; ui.mailView_ = 1;
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100;
+        shot("41_mail_cod_broke");
+        require(!btnOf(GameUi::Act::MailTakeItem), "COD Take item greyed when unaffordable");
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100000;
+        shot("41_mail_cod");
+        const GameUi::Button* take = btnOf(GameUi::Act::MailTakeItem);
+        require(take && take->guid != 0, "COD Take item live and stamped at its price");
+        const uint64_t takeStamp = take->guid;
+        s.mail.mails[0].cod = 6000;
+        shot("41_mail_cod_dearer");
+        require(btnOf(GameUi::Act::MailTakeItem) && btnOf(GameUi::Act::MailTakeItem)->guid != takeStamp,
+                "COD Take item's stamp follows the price");
+        s.mail.open = false; s.mail.box = 0; s.mail.mails.clear(); ui.mailSel_ = -1; ui.mailView_ = 0;
+        // wardrobe: Save / Apply grey when unaffordable, and carry the outfit
+        s.items_[9101].buyPrice = 10000;
+        s.wardrobe.loaded = true; s.wardrobe.npc = 0x777; s.wardrobe.nearNpc = true;
+        WardrobeView::Target wt; wt.guid = selfGuid; wt.name = "Testone"; wt.active = true;
+        s.wardrobe.targets = {wt}; s.wardrobe.items = {9101};
+        ui.lookTarget_ = selfGuid; ui.lookPreset_ = 0; ui.lookDraft_.fill(0); ui.lookDraft_[4] = 9101;
+        s.wardrobe.used = 1; s.wardrobe.outfits[0] = ui.lookDraft_;
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100;
+        shot("41_wardrobe_broke");
+        require(!btnOf(GameUi::Act::LookSave) && !btnOf(GameUi::Act::LookApply),
+                "wardrobe Save / Apply greyed when unaffordable");
+        require(btnOf(GameUi::Act::LookClear) && btnOf(GameUi::Act::LookClear)->guid != 0,
+                "wardrobe Real gear stays live and stamped");
+        me->fields[UF::PLAYER_FIELD_COINAGE] = 100000;
+        shot("41_wardrobe");
+        require(btnOf(GameUi::Act::LookSave) && btnOf(GameUi::Act::LookSave)->guid != 0 &&
+                btnOf(GameUi::Act::LookApply) && btnOf(GameUi::Act::LookApply)->guid != 0 &&
+                btnOf(GameUi::Act::LookSave)->guid != btnOf(GameUi::Act::LookApply)->guid,
+                "wardrobe Save / Apply live, stamped, and told apart");
+        const uint64_t saveStamp = btnOf(GameUi::Act::LookSave)->guid;
+        ui.lookDraft_[4] = 9102;
+        shot("41_wardrobe_draft");
+        require(btnOf(GameUi::Act::LookSave) && btnOf(GameUi::Act::LookSave)->guid != saveStamp,
+                "wardrobe Save's stamp follows the draft");
+        s.wardrobe = WardrobeView(); ui.lookDraft_.fill(0); ui.lookTarget_ = 0;
+        s.items_[9101].buyPrice = 0;
+        // companion gear actions carry the companion and slot; give stepper limits
+        ui.setTab(GameUi::Tab::Social); ui.subSocial_ = 5; ui.compPage_ = 3;
+        s.companionGear.guid = 0xB01; ui.compGearGuid_ = 0xB01;
+        ui.compGearView_ = 0; ui.compGearSlot_ = 15; ui.compGearSel_ = -1; ui.compGiveOpen_ = false;
+        shot("41_companion_actions");
+        require(btnOf(GameUi::Act::CompGearAuto) && btnOf(GameUi::Act::CompGearAuto)->guid != 0 &&
+                btnOf(GameUi::Act::CompGearLock) && btnOf(GameUi::Act::CompGearLock)->guid != 0,
+                "companion AutoGear / Lock carry their identity");
+        const uint64_t lockStamp = btnOf(GameUi::Act::CompGearLock)->guid;
+        ui.compGearSlot_ = 16;
+        shot("41_companion_lock_slot");
+        require(btnOf(GameUi::Act::CompGearLock) && btnOf(GameUi::Act::CompGearLock)->guid != lockStamp,
+                "companion Lock's stamp follows the slot");
+        int giveSel = -1;
+        for (const InvItem& it : s.inventory()) if (it.entry == 9106) giveSel = (it.bag << 8) | it.slot;
+        require(giveSel >= 0, "silk in the bags for the give window");
+        ui.compGiveOpen_ = true; ui.compGiveSel_ = giveSel; ui.compGivePage_ = 0; ui.compGiveQty_ = 1;
+        shot("41_comp_give_min");
+        require(!btnOf(GameUi::Act::CompGiveQty, -1) && btnOf(GameUi::Act::CompGiveQty, 1),
+                "give quantity: minus greyed at one, plus live");
+        require(!btnOf(GameUi::Act::CompGivePage, -1) && !btnOf(GameUi::Act::CompGivePage, 1),
+                "give pager greyed on its only page");
+        const GameUi::Button* give = btnOf(GameUi::Act::CompGiveGo);
+        require(give && give->guid != 0, "Transfer carries the companion, stack and count");
+        const uint64_t giveStamp = give->guid;
+        ui.compGiveQty_ = 12;   // the whole stack
+        shot("41_comp_give_max");
+        require(btnOf(GameUi::Act::CompGiveQty, -1) && !btnOf(GameUi::Act::CompGiveQty, 1),
+                "give quantity: plus greyed at the stack, minus live");
+        require(btnOf(GameUi::Act::CompGiveGo) && btnOf(GameUi::Act::CompGiveGo)->guid != giveStamp,
+                "Transfer's stamp follows the quantity");
+        ui.compGiveOpen_ = false; ui.compGiveSel_ = -1; ui.compGiveQty_ = 1;
+        // volume steppers grey at their limits (Audio page)
+        ui.setTab(GameUi::Tab::Settings); ui.subSettings_ = 1;
+        cfg.musicVol = 0; cfg.sfxVol = 10; cfg.ambVol = 5;
+        shot("41_volume_limits");
+        auto setting = [&](int arg) { return btnOf(GameUi::Act::Setting, arg) != nullptr; };
+        require(!setting(140) && setting(141) && setting(150) && !setting(151) && setting(160) && setting(161),
+                "volume steppers greyed at 0 and 10, live between");
+        cfg.musicVol = cfg.sfxVol = cfg.ambVol = 5;
+        // binder / duel identity in the page signature; phrase destination stamp
+        s.binderConfirm = 0x111;
+        const uint64_t binderSig = ui.pageSignature(s, false);
+        shot("41_binder");
+        require(btnOf(GameUi::Act::BinderYes) && btnOf(GameUi::Act::BinderYes)->guid == 0x111 &&
+                btnOf(GameUi::Act::BinderNo) && btnOf(GameUi::Act::BinderNo)->guid == 0x111,
+                "binder Yes / No carry the innkeeper");
+        s.binderConfirm = 0x222;
+        require(ui.pageSignature(s, false) != binderSig, "another innkeeper is another binder page");
+        s.binderConfirm = 0;
+        s.duel.arbiter = 0xD01; s.duel.opponent = 0xB01; s.duel.opponentName = "Thrall";
+        s.duel.challenged = true; s.duel.asked = false;
+        const uint64_t duelSig = ui.pageSignature(s, false);
+        s.duel.challenged = false; s.duel.asked = true;
+        require(ui.pageSignature(s, false) != duelSig, "challenged and asked duels are different pages");
+        s.duel = GameSession::DuelState();
+        ui.setTab(GameUi::Tab::Chat); ui.phrases_ = true; ui.phrasePage_ = 0; ui.chatDest_ = "s";
+        shot("41_phrases_say");
+        const GameUi::Button* phrase = btnOf(GameUi::Act::PhrasePick, 0);
+        require(phrase && phrase->guid != 0, "a phrase carries its destination");
+        const uint64_t phraseStamp = phrase->guid;
+        ui.chatDest_ = "y";
+        shot("41_phrases_yell");
+        require(btnOf(GameUi::Act::PhrasePick, 0) && btnOf(GameUi::Act::PhrasePick, 0)->guid != phraseStamp,
+                "a phrase's stamp follows its destination");
+        ui.phrasePage_ = 2; s.channels_ = {"General - City"};
+        shot("41_channels");
+        const GameUi::Button* chan = btnOf(GameUi::Act::ChannelSay, 1);
+        require(chan && chan->guid != 0, "a channel button carries its channel");
+        const uint64_t chanStamp = chan->guid;
+        s.channels_ = {"Trade - City"};
+        shot("41_channels_changed");
+        require(btnOf(GameUi::Act::ChannelSay, 1) && btnOf(GameUi::Act::ChannelSay, 1)->guid != chanStamp,
+                "a channel button's stamp follows the channel in its slot");
+        s.channels_.clear(); ui.phrasePage_ = 0;
+        ui.phrases_ = false; ui.chatDest_ = "s";
+        me->fields[UF::PLAYER_FIELD_COINAGE] = purse;
+        ui.page_ = 0;
     }
     require(!gameUiHandleLocalCommand(".not-a-command"), "unrelated dot commands remain server commands");
     require(gameUiHandleLocalCommand(".clearhud"), ".clearhud is consumed locally");

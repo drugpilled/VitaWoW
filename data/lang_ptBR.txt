@@ -56,7 +56,8 @@ Buy out	Comprar já
 Bid	Dar lance
 Starting bid, copper	Lance inicial, cobre
 Buyout, copper (0 = none)	Compra imediata, cobre (0 = nenhuma)
-Cancel this auction? The deposit is lost.	Cancelar este leilão? O depósito será perdido.
+Cancel the auction of %s? The deposit is lost.	Cancelar o leilão de %s? O depósito será perdido.
+Deposit %s	Depósito %s
 Tap one of your items first	Toque primeiro em um dos seus itens
 All six slots are used	Todos os seis espaços estão ocupados
 Copper to give	Cobre para dar

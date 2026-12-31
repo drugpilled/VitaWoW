@@ -55,7 +55,8 @@ Buy out	Comprar
 Bid	Oferta
 Starting bid, copper	Oferta inicial, cobre
 Buyout, copper (0 = none)	Compra, cobre (0 = ninguna)
-Cancel this auction? The deposit is lost.	¿Cancelar esta subasta? Se pierde el depósito.
+Cancel the auction of %s? The deposit is lost.	¿Cancelar la subasta de %s? Se pierde el depósito.
+Deposit %s	Depósito %s
 Tap one of your items first	Toca uno de tus artículos primero
 All six slots are used	Se utilizan las seis ranuras
 Copper to give	Cobre para dar

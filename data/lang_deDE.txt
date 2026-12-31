@@ -55,7 +55,8 @@ Buy out	Auskaufen
 Bid	Bieten
 Starting bid, copper	Startgebot: Kupfer
 Buyout, copper (0 = none)	Buyout, Kupfer (0 = keine)
-Cancel this auction? The deposit is lost.	Auktion abbrechen? Die Kaution ist verloren.
+Cancel the auction of %s? The deposit is lost.	Auktion von %s abbrechen? Die Kaution ist verloren.
+Deposit %s	Kaution %s
 Tap one of your items first	Tippen Sie zuerst auf einen Ihrer Artikel
 All six slots are used	Alle sechs Slots werden genutzt
 Copper to give	Kupfer zu geben

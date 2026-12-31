@@ -55,7 +55,8 @@ Buy out	Rachat
 Bid	Enchérir
 Starting bid, copper	Enchère de départ, cuivre
 Buyout, copper (0 = none)	Rachat, cuivre (0 = aucun)
-Cancel this auction? The deposit is lost.	Annuler cette enchère ? La caution est perdue.
+Cancel the auction of %s? The deposit is lost.	Annuler l'enchère de %s ? La caution est perdue.
+Deposit %s	Caution %s
 Tap one of your items first	Appuyez d'abord sur l'un de vos éléments
 All six slots are used	Les six emplacements sont utilisés
 Copper to give	Cuivre à donner

@@ -1604,7 +1604,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
     const uint32_t now = in.nowMs;
     dirty_ = true;
     switch (act) {
-        case Act::Tab:   // a tab pressed over an NPC window: the window closes and the tab opens (it only changed the tab underneath before)
+        case Act::Tab: {   // a tab pressed over an NPC window: the window closes and the tab opens (it only changed the tab underneath before)
+            // A modal panel owns the screen until it is answered or closed its own way:
+            // a tab tap under it is ignored, never a switch of the tab underneath (and
+            // never an implicit cancel - declining an invite, passing a roll or dropping
+            // a trade by tapping a tab would be its own surprise).
+            const Panel mp = panel(g);
+            if (mp == Panel::Confirm || mp == Panel::Invite || mp == Panel::Roll || mp == Panel::Trade ||
+                mp == Panel::Loot || mp == Panel::Book || mp == Panel::Keyboard || mp == Panel::Binder ||
+                mp == Panel::Death || mp == Panel::ItemInfo || mp == Panel::SpellInfo || mp == Panel::Wardrobe)
+                break;
             for (int i = 0; i < 3; ++i) {
                 const Panel pp = panel(g);
                 if (pp != Panel::Gossip && pp != Panel::Vendor && pp != Panel::Trainer && pp != Panel::Quest && pp != Panel::Bank &&
@@ -1613,6 +1622,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             setTab((Tab)arg);
             break;
+        }
         case Act::Enlarge:
             // One switch controls the large layout for every hotbar page and its submenus.
             // #184: it is a saved preference (pad.txt 'bigwindows'), not session state, so it

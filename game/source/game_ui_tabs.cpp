@@ -1982,7 +1982,7 @@ void GameUi::drawSettings(const Input& in) {
             btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            textShrink(257, y + 3, vv[i] ? b : tr("off", "выкл"), 54, kText, true, true);   // "desactivado" touched the + button
+            textShrink(257, y + 3, vv[i] ? b : tr("muted", "без звука"), 54, kText, true, true);   // a zero volume is muted, not "off" (the off-hand slot's word in some tables)
             btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
             y += 26;
         }
@@ -2046,7 +2046,7 @@ void GameUi::drawSettings(const Input& in) {
             btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            textShrink(243, y + 3, vv[i] ? b : tr("off", "выкл"), 28, kText, true, true);
+            textShrink(243, y + 3, vv[i] ? b : tr("muted", "без звука"), 28, kText, true, true);
             btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
             y += 19;
         }

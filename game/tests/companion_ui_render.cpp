@@ -421,10 +421,11 @@ int main(int argc, char** argv) {
             if (b.act == GameUi::Act::Setting && (b.arg == 141 || b.arg == 151 || b.arg == 161))
                 require(b.x + b.w == 316, "volume + at the row's right edge");
         ui.subSettings_ = 0;
-        // pad navigation order: Triangle lands on the first sub-tab, and Down from there
-        // enters the first row on every page (it used to skip every row for the pinned
-        // bottom button, or the tab bar on Audio / Interface); Left at a row's left
-        // edge stays instead of teleporting diagonally to a tab
+        // pad navigation order: Triangle lands on the sub-tab already open (not
+        // Controls on every page), and Down from there enters the first row on every
+        // page (it used to skip every row for the pinned bottom button, or the tab
+        // bar on Audio / Interface); Left at a row's left edge stays instead of
+        // teleporting diagonally to a tab
         for (int page : {0, 1, 2, 5, 3, 4}) {
             ui.subSettings_ = page;
             if (page == 4) ui.realmPage_ = 0;
@@ -433,13 +434,14 @@ int main(int argc, char** argv) {
             shot(nm);
             ui.setFocus(true);
             const auto* start = ui.hit(ui.focusX(), ui.focusY());
-            require(start && start->act == GameUi::Act::SubView && start->arg == 0,
-                    "Triangle lands on the first settings sub-tab");
+            require(start && start->act == GameUi::Act::SubView &&
+                    start->arg == (page == 5 ? 2 : page),
+                    "Triangle lands on the current settings sub-tab");
             require(ui.focusX() == start->cx(), "focus centred on the sub-tab as drawn");
             ui.focusMove(0, 1);
             const auto* down = ui.hit(ui.focusX(), ui.focusY());
             require(down && down->y > start->y && down->y < GameUi::kTabY - 40,
-                    "Down from the first sub-tab enters the first row, not the bottom button or tab bar");
+                    "Down from the current sub-tab enters the first row, not the bottom button or tab bar");
             ui.setFocus(false);
         }
         ui.subSettings_ = 0;
@@ -1191,6 +1193,199 @@ int main(int argc, char** argv) {
         ui.doAction(s, in, GameUi::Act::Setting, 277, o3);
         require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
 #endif
+    }
+    {   // Modal panels own the tab bar, and pad focus lands safe: a tab tap under a
+        // confirm / invite / roll / trade / loot / book / keyboard / binder / death /
+        // tooltip / wardrobe is ignored (never a switch underneath, never an implicit
+        // cancel), a fresh focus lands on No / Decline / Pass instead of the Yes /
+        // Accept / Need geometry draws first, and a focused button vanishing within
+        // the page re-lands safe with that frame's press eaten instead of snapping
+        // to the nearest (destructive) neighbour.
+        in.pad = nullptr;
+        in.compKeys = nullptr;
+        in.offline = true;
+        auto focused = [&] { return ui.hit(ui.focusX(), ui.focusY()); };
+        auto landSafe = [&](GameUi::Act act, int arg, const char* what) {
+            ui.setFocus(false);
+            ui.setFocus(true);
+            const auto* b = focused();
+            require(b && b->act == act && b->arg == arg, what);
+            ui.setFocus(false);
+        };
+        auto tabIgnored = [&](GameUi::Panel p, const char* what) {
+            require(ui.panel(s) == p, what);
+            const GameUi::Tab before = ui.tab();
+            GameUi::Output to;
+            ui.doAction(s, in, GameUi::Act::Tab,
+                        (int)(before == GameUi::Tab::Map ? GameUi::Tab::Bags : GameUi::Tab::Map), to);
+            require(ui.tab() == before && ui.panel(s) == p, what);
+        };
+        auto vanish = [&](GameUi::Act act, int arg) {   // focus it, then it disappears within the page
+            for (size_t i = 0; i < ui.buttons_.size(); ++i)
+                if (ui.buttons_[i].act == act && ui.buttons_[i].arg == arg) {
+                    ui.focusX_ = ui.buttons_[i].cx();
+                    ui.focusY_ = ui.buttons_[i].cy();
+                    ui.buttons_.erase(ui.buttons_.begin() + (long)i);
+                    return;
+                }
+            require(false, "button to vanish is drawn");
+        };
+        ui.setFocus(false);
+        ui.open_ = GameUi::Panel::Tabs;
+        ui.card_ = ui.phrases_ = ui.bindArmed_ = false;
+        s.groupInviteFrom.clear();
+        s.guildInviteFrom.clear();
+        s.lootRolls.clear();
+        s.trade = TradeState();
+        s.lootWindow = LootWindow();
+        s.book = GameSession::BookWindow();
+        s.binderConfirm = 0;
+        s.wardrobe.npc = 0;
+        s.wardrobe.loaded = false;
+        ui.kb_.on = false;
+        s.resurrectOffer = ResurrectOffer();
+        s.spiritHealerConfirm = 0;
+        s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 100;
+        ui.setTab(GameUi::Tab::Bags);
+        {   // positive controls: a plain tab tap switches, and an NPC window closes for it
+            GameUi::Output to;
+            ui.doAction(s, in, GameUi::Act::Tab, (int)GameUi::Tab::Map, to);
+            require(ui.tab() == GameUi::Tab::Map, "tab tap switches with nothing modal up");
+            ui.setTab(GameUi::Tab::Bags);
+            s.gossip.open = true;
+            s.gossip.npc = 0x555;
+            shot("40_modal_gossip");
+            require(ui.panel(s) == GameUi::Panel::Gossip, "gossip window up");
+            ui.doAction(s, in, GameUi::Act::Tab, (int)GameUi::Tab::Map, to);
+            require(!s.gossip.open && ui.tab() == GameUi::Tab::Map, "tab tap closes an NPC window and opens the tab");
+            ui.setTab(GameUi::Tab::Bags);
+        }
+        ui.confirm("Destroy it?", GameUi::Act::Destroy, 0);
+        shot("40_modal_confirm");
+        tabIgnored(GameUi::Panel::Confirm, "tab tap ignored under a confirm");
+        landSafe(GameUi::Act::ConfirmNo, 0, "confirm focus lands on No, not Yes");
+        ui.setFocus(true);
+        vanish(GameUi::Act::ConfirmYes, 0);
+        require(!ui.focusSnap(), "vanished Yes: that frame's press aims nowhere");
+        require(focused() && focused()->act == GameUi::Act::ConfirmNo, "vanished Yes: focus re-lands on No");
+        require(ui.focusSnap(), "re-landed focus is valid again");
+        ui.setFocus(false);
+        { GameUi::Output to; ui.doAction(s, in, GameUi::Act::ConfirmNo, 0, to); }
+        s.groupInviteFrom = "Alice";
+        shot("40_modal_invite");
+        tabIgnored(GameUi::Panel::Invite, "tab tap ignored under an invite");
+        landSafe(GameUi::Act::InviteNo, 0, "invite focus lands on Decline, not Accept");
+        s.groupInviteFrom.clear();
+        {
+            LootRoll r;
+            r.looted = 0x123;
+            r.itemId = 9101;
+            r.startMs = in.nowMs;
+            s.lootRolls = {r};
+        }
+        shot("40_modal_roll");
+        tabIgnored(GameUi::Panel::Roll, "tab tap ignored under a loot roll");
+        landSafe(GameUi::Act::RollVote, kRollPass, "roll focus lands on Pass, not Need");
+        ui.setFocus(true);
+        vanish(GameUi::Act::RollVote, kRollNeed);   // Greed is the nearest neighbour
+        require(!ui.focusSnap(), "vanished Need: that frame's press aims nowhere");
+        require(focused() && focused()->act == GameUi::Act::RollVote && focused()->arg == kRollPass,
+                "vanished Need: focus re-lands on Pass, not the nearest Greed");
+        ui.setFocus(false);
+        s.lootRolls.clear();
+        s.trade.phase = TradeState::Phase::Asked;
+        s.trade.with = 0xB01;
+        shot("40_modal_trade_asked");
+        tabIgnored(GameUi::Panel::Trade, "tab tap ignored under a trade request");
+        landSafe(GameUi::Act::TradeAnswer, 0, "trade request focus lands on Decline, not Accept");
+        s.trade.phase = TradeState::Phase::Open;
+        shot("40_modal_trade_open");
+        tabIgnored(GameUi::Panel::Trade, "tab tap ignored under an open trade");
+        s.trade = TradeState();
+        s.lootWindow.open = true;
+        s.lootWindow.guid = 0x999;
+        s.lootWindow.money = 123;
+        s.lootWindow.items = {{0, 9103, 1}};
+        shot("40_modal_loot");
+        tabIgnored(GameUi::Panel::Loot, "tab tap ignored under loot");
+        s.lootWindow = LootWindow();
+        s.book.open = true;
+        s.book.title = "A letter";
+        s.book.page = 0;
+        shot("40_modal_book");
+        tabIgnored(GameUi::Panel::Book, "tab tap ignored under a book");
+        s.book = GameSession::BookWindow();
+        ui.kb_.on = true;
+        ui.kb_.hint = "Name";
+        ui.kb_.text.clear();
+        shot("40_modal_keyboard");
+        tabIgnored(GameUi::Panel::Keyboard, "tab tap ignored under the keyboard");
+        ui.kb_.on = false;
+        s.binderConfirm = 0x123;
+        shot("40_modal_binder");
+        tabIgnored(GameUi::Panel::Binder, "tab tap ignored under the binder question");
+        landSafe(GameUi::Act::BinderNo, 0, "binder focus lands on No, not Yes");
+        s.binderConfirm = 0;
+        ui.setTab(GameUi::Tab::Combat);
+        s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 0;
+        shot("40_modal_death");
+        tabIgnored(GameUi::Panel::Death, "tab tap ignored on the death page");
+        s.resurrectOffer = ResurrectOffer{true, 0xB01, "Thrall", false};
+        shot("40_modal_death_offer");
+        landSafe(GameUi::Act::ResDecline, 0, "resurrection focus lands on Decline, not Accept");
+        s.resurrectOffer = ResurrectOffer();
+        s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 100;
+        ui.setTab(GameUi::Tab::Bags);
+        ui.open_ = GameUi::Panel::ItemInfo;
+        ui.infoEntry_ = 9101;
+        ui.infoItem_ = InvItem();
+        ui.infoReturn_ = GameUi::Panel::Tabs;
+        shot("40_modal_item_info");
+        tabIgnored(GameUi::Panel::ItemInfo, "tab tap ignored under an item tooltip");
+        ui.open_ = GameUi::Panel::SpellInfo;
+        ui.infoSpell_ = 133;
+        shot("40_modal_spell_info");
+        tabIgnored(GameUi::Panel::SpellInfo, "tab tap ignored under a spell tooltip");
+        ui.open_ = GameUi::Panel::Tabs;
+        s.wardrobe.npc = 0x777;
+        shot("40_modal_wardrobe");
+        tabIgnored(GameUi::Panel::Wardrobe, "tab tap ignored under the wardrobe");
+        s.wardrobe.npc = 0;
+        // Settings: the current sub-tab is the landing, a vanished row re-lands there
+        // (not on the neighbouring setting a Cross would flip), and a zero volume
+        // reads muted in every language.
+        ui.setTab(GameUi::Tab::Settings);
+        ui.subSettings_ = 1;   // Audio
+        cfg.musicVol = cfg.sfxVol = cfg.ambVol = 0;
+        shot("40_settings_audio_muted");
+        landSafe(GameUi::Act::SubView, 1, "Settings focus lands on the Audio sub-tab, not Controls");
+        ui.setFocus(true);
+        vanish(GameUi::Act::Setting, 141);   // music volume +
+        require(!ui.focusSnap(), "vanished setting: that frame's press aims nowhere");
+        require(focused() && focused()->act == GameUi::Act::SubView && focused()->arg == 1,
+                "vanished setting: focus re-lands on the current sub-tab, not the nearest row");
+        require(ui.focusSnap(), "re-landed settings focus is valid again");
+        ui.setFocus(false);
+        const struct { int lang; const char* file; const char* word; } kMuted[] = {
+            {0, "", "muted"}, {1, "", "без звука"}, {2, "data/lang_esES.txt", "silencio"},
+            {3, "data/lang_deDE.txt", "stumm"}, {4, "data/lang_frFR.txt", "muet"},
+            {5, "data/lang_ptBR.txt", "mudo"},
+        };
+        for (const auto& m : kMuted) {
+            cfg.lang = m.lang;   // draw() re-applies cfg.lang every frame
+            ::ui::setLanguage(m.lang);
+            ::ui::loadLanguageTable(m.file);   // after setLanguage: it clears the table first
+            require(std::string(::ui::tr("muted", "без звука")) == m.word, "zero volume reads muted in this language");
+            char nm[40];
+            snprintf(nm, sizeof nm, "40_settings_audio_muted_%d", m.lang);
+            shot(nm);
+        }
+        cfg.lang = 0;
+        ::ui::setLanguage(0);
+        ::ui::loadLanguageTable("");
+        cfg.musicVol = cfg.sfxVol = cfg.ambVol = 5;
+        ui.subSettings_ = 0;
+        ui.setTab(GameUi::Tab::Bags);
     }
     require(!gameUiHandleLocalCommand(".not-a-command"), "unrelated dot commands remain server commands");
     require(gameUiHandleLocalCommand(".clearhud"), ".clearhud is consumed locally");

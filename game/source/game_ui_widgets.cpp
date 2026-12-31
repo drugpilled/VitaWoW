@@ -793,14 +793,69 @@ void GameUi::setFocus(bool on) {
     focusStale_ = on && !focusFirst();   // nothing focusable yet: stale, not the last session's spot
 }
 
-bool GameUi::focusFirst() {   // the first button of the window's content (top left), else the first there is
-    const Button* best = nullptr;
-    for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
-        if (focusable(b) && b.act != Act::Tab && b.y >= kTop && (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
-            best = &b;
-    if (!best)
+const GameUi::Button* GameUi::safeFocusButton() const {
+    // Where a fresh landing (or a re-landing after the focused button vanished) goes:
+    // never the destructive half of a pair. Geometry alone put the focus on Yes /
+    // Accept / Need - they are drawn left of No / Decline / Pass - so one Cross
+    // pressed with the window's arrival, or after a button disappeared under the
+    // focus, answered the question the dangerous way. Settings lands on the sub-tab
+    // already open (pressing it again changes nothing), not on Controls.
+    auto find = [&](Act act, int arg) -> const Button* {
         for (const Button& b : buttons_)
-            if (focusable(b)) { best = &b; break; }
+            if (b.act == act && b.arg == arg && focusable(b)) return &b;
+        return nullptr;
+    };
+    switch (drawnPanel_) {
+        case Panel::Confirm: return find(Act::ConfirmNo, 0);
+        case Panel::Invite: return find(Act::InviteNo, 0);   // Decline, or Cancel for our own duel request
+        case Panel::Roll: return find(Act::RollVote, w3n::kRollPass);
+        case Panel::Binder: return find(Act::BinderNo, 0);
+        case Panel::Trade: return find(Act::TradeAnswer, 0);   // Decline (only the Asked page draws it)
+        case Panel::Death:
+            if (const Button* b = find(Act::ResDecline, 0)) return b;
+            return find(Act::HealerNo, 0);
+        case Panel::Tabs:
+            if (tab_ == Tab::Settings) {
+                // page ids 5/6 are Graphics page 2 / the Controls overview: their sub-tab
+                int t = subSettings_;
+#if defined(W3D_COMPAT)
+                t = t == 5 ? 2 : t == 6 ? 0 : t;
+#endif
+                if (t < 0 || t > 4) t = 0;
+                for (const Button& b : buttons_)   // the sub-tab row only: the pinned More / back
+                    if (b.act == Act::SubView && b.arg == t && b.y < kTop + 20 && focusable(b)) return &b;   // buttons share its args at the bottom
+            }
+            return nullptr;
+        default: return nullptr;
+    }
+}
+
+bool GameUi::focusFirst() {   // the safe default, else the first button of the window's content (top left), else the first there is
+    const Button* best = safeFocusButton();
+    if (!best) {
+        // The safe half is not focusable (covered, say): the destructive half is still
+        // never a landing - no default at all beats Yes / Accept / Need by geometry.
+        auto excluded = [&](const Button& b) {
+            switch (drawnPanel_) {
+                case Panel::Confirm: return b.act == Act::ConfirmYes;
+                case Panel::Invite: return b.act == Act::InviteYes;
+                case Panel::Roll: return b.act == Act::RollVote && b.arg != w3n::kRollPass;
+                case Panel::Binder: return b.act == Act::BinderYes;
+                case Panel::Trade: return b.act == Act::TradeAnswer && b.arg != 0;
+                case Panel::Death: return b.act == Act::ResAccept || b.act == Act::HealerYes;
+                case Panel::Tabs:   // Settings: another sub-tab is not the landing either (the first row is)
+                    return tab_ == Tab::Settings && b.act == Act::SubView && b.arg < 5 && b.y < kTop + 20;
+                default: return false;
+            }
+        };
+        for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
+            if (focusable(b) && !excluded(b) && b.act != Act::Tab && b.y >= kTop &&
+                (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
+                best = &b;
+        if (!best)
+            for (const Button& b : buttons_)
+                if (focusable(b) && !excluded(b)) { best = &b; break; }
+    }
     if (best) { focusX_ = best->cx(); focusY_ = best->cy(); }
     return best != nullptr;
 }
@@ -810,19 +865,15 @@ bool GameUi::focusSnap() {
     if (focusStale_) { focusStale_ = !focusFirst(); return !focusStale_; }   // no focusable button: still stale, the old spot presses nothing
     if (const Button* b = hit(focusX_, focusY_))
         if (focusable(*b)) return true;
-    const Button* best = nullptr;
-    int bestD = 1 << 30;
-    for (const Button& b : buttons_) {
-        if (!focusable(b)) continue;
-        const int dx = b.cx() - focusX_, dy = b.cy() - focusY_;
-        const int d = dx * dx + dy * dy + (b.act == Act::Tab ? (1 << 24) : 0);   // (the window's own buttons before the tabs)
-        if (d < bestD) { bestD = d; best = &b; }
-    }
-    if (!best) return false;
-    focusX_ = best->cx();
-    focusY_ = best->cy();
+    // The focused button vanished (or was covered) within the page. Snapping to the
+    // nearest button put the focus on whatever destructive neighbour was closest -
+    // Greed beside a vanished Need, the next setting beside a vanished row - and a
+    // Cross pressed that frame fired it. Re-land on the safe default / first button
+    // instead, and report false so that frame's press aims nowhere: the next press
+    // is a deliberate one on a focus the player has seen.
+    focusStale_ = !focusFirst();
     dirty_ = true;
-    return true;
+    return false;
 }
 
 void GameUi::focusMove(int dx, int dy) {

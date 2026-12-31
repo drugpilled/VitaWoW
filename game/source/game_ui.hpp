@@ -424,7 +424,8 @@ private:
     // while a finger press still cancels if the selection moves under it.
     uint64_t pageSignature(const w3n::GameSession& g, bool selection = true, bool ignoreSet = false) const;   // ignoreSet: a shoulder/rear section joining does not stale the page (Circle+set still goes back)
     Panel drawnPanel_ = Panel::Tabs;   // the panel the buttons were last drawn for (tab-bar focus stays out of modal panels)
-    bool focusFirst();   // land on the first content button of the page as drawn; false: none focusable
+    bool focusFirst();   // land on the page's safe default, else its first content button; false: none focusable
+    const Button* safeFocusButton() const;   // the harmless landing (No / Decline / Pass / the current Settings sub-tab), if drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;

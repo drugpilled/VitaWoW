@@ -190,7 +190,7 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 | Right stick | Rotate the camera |
 | D-pad | Four basic action-bar slots |
 | ✕ (Cross) | Jump; hold to swim upward |
-| ○ (Circle) | Cancel |
+| ○ (Circle) | Cancel; in a window, go back or close it |
 | □ (Square) | Interact, talk, loot or attack |
 | Hold □ for about 1 second | Toggle auto-run; moving with the left stick cancels it |
 | △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target |
@@ -220,7 +220,7 @@ quadrants (**L3/R3**). Enable each rear section separately under **Settings → 
 
 ### Menus and interface
 
-Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, and Circle or Triangle to leave navigation.
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, Triangle to leave navigation, and Circle to go back or close the window.
 
 The world fills the screen; windows open over it and fold away to a bar.
 

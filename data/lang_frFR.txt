@@ -221,7 +221,7 @@ Top screen	Écran supérieur
 Music	Musique
 Effects	Effets
 Ambience	Ambiance
-off	éteint
+off	non
 Language	Langue
 Text size	Taille du texte
 Large	Grande
@@ -2751,7 +2751,7 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Faites cela et je vous en confierai un second.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Avec deux dans votre dos, vous devez leur dire ce qui compte. Marquez un ennemi pour eux - Alliés > Marques > Concentrez-vous dessus, ou .z focusmark - et ils le tuent en premier.
 Mark one, then show me you can lead two.	Marquez-en un, puis montrez-moi que vous pouvez en mener deux.
-XP from kills	XP des tués
+XP from kills	XP par tué
 Multiplies the experience for killing creatures	Multiplie l'expérience pour tuer des créatures
 XP from quests	XP des quêtes
 Multiplies the experience quests give	Multiplie l'expérience que donnent les quêtes
@@ -2794,7 +2794,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid re
 Holidays	Fêtes
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'Hiver, Hallow's End, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
-Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual : les nouvelles recrues obtiennent des héritages de compagnon évolutifs. Hardcore : équipement de niveau ordinaire à améliorer. Les changements n'affectent que les compagnons nouvellement engagés.
+Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual : héritages de compagnon évolutifs pour les nouvelles recrues. Hardcore : équipement ordinaire à améliorer. N'affecte que les nouveaux compagnons.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
 Hardcore	Hardcore
 Casual	Casual
@@ -2997,11 +2997,11 @@ Perf log: off	Journal perf : non
 Dark mode	Mode sombre
 Dim HUD	HUD atténué
 Quest dir.	Dir. quête
-No quest dir.	Sans quête
+No quest dir.	Sans dir.
 Names	Noms
 No names	Sans noms
 Icons	Icônes
-Faces	Têtes
+Faces	Portraits
 Left stick	Stick gauche
 Move (light push: walk)	Bouger (doux : marcher)
 Right stick	Stick droit
@@ -3020,7 +3020,7 @@ Rear pad top	Arrière haut
 L2 / R2 keys (if enabled)	Touches L2/R2 (si activées)
 Rear pad bottom	Arrière bas
 L3 / R3 keys (if enabled)	Touches L3/R3 (si activées)
-Target menu; SELECT + D-pad: switch tab	Menu cible ; SELECT + croix : onglets
+Target menu; SELECT + D-pad: switch tab	Menu cible ; SELECT + croix directionnelle : onglets
 Main menu	Menu principal
 Tap creature	Toucher une créature
 Target it; tap again to interact	Cible ; retoucher : interagir
@@ -3029,7 +3029,7 @@ Target yourself	Cible : vous
 Window open	Fenêtre ouverte
 Triangle: navigate, Cross: press	Triangle : naviguer, Croix : appuyer
 Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
-Target menu; + D-pad: switch tab	Menu cible ; + croix : onglets
+Target menu; + D-pad: switch tab	Menu cible ; + croix directionnelle : onglets
 Target yourself; empty: clear (if enabled)	Cible : vous ; vide : effacer (si activé)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière

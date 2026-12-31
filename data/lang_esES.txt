@@ -194,14 +194,14 @@ Graphics/sound	Gráficos/sonido
 Interface	Interfaz
 Scheme	Esquema
 Run from	Correr desde
-Face movement	Mirar al moverse
+Face movement	Girar al moverse
 On	Sí
 Off	No
 Hold	Mantener
 Toggle	Alternar
 Camera	Cámara
 Invert Y	Invertir Y
-Ground spells	Hechizos terrestres
+Ground spells	Hechizos al suelo
 Aim	Apuntar
 At target	En el objetivo
 Draw distance	Distancia de visión
@@ -209,7 +209,7 @@ Near	Cerca
 Normal	Normal
 Far	Lejos
 Max	Máx.
-Auto	Automático
+Auto	Auto
 Crowds	Multitudes
 World objects	Objetos del mundo
 Fade in: on	Fundido: sí
@@ -221,7 +221,7 @@ Top screen	Pantalla superior
 Music	Música
 Effects	Efectos
 Ambience	Ambiente
-off	apagado
+off	no
 Language	Idioma
 Text size	Tamaño del texto
 Large	Grande
@@ -2751,7 +2751,7 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Haced eso y os confiaré un segundo.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Con dos a vuestra espalda debéis decirles qué importa. Marcad a un enemigo para ellos - Aliados > Marcas > Enfocadlo, o .z focusmark - y lo matan primero.
 Mark one, then show me you can lead two.	Marcad uno, luego mostradme que podéis liderar a dos.
-XP from kills	XP por muertes
+XP from kills	XP por bajas
 Multiplies the experience for killing creatures	Multiplica la experiencia por matar criaturas
 XP from quests	XP por misiones
 Multiplies the experience quests give	Multiplica la experiencia que dan las misiones
@@ -2762,7 +2762,7 @@ Multiplies the money creatures drop	Multiplica el dinero que sueltan las criatur
 Respawn time	Tiempo de reaparición
 x0.5 = creatures come back twice as fast	x0.5 = las criaturas vuelven el doble de rápido
 Group XP	XP de grupo
-Companions share kill XP like a group; off: full solo XP	Los compañeros comparten XP de muerte como un grupo; desactivado: XP en solitario completa
+Companions share kill XP like a group; off: full solo XP	Los compañeros comparten XP de bajas como un grupo; desactivado: XP en solitario completa
 Companion pets	Mascotas de compañeros
 Hunters and warlocks keep a pet, shamans drop totems	Cazadores y brujos mantienen una mascota, los chamanes ponen tótems
 Auction house market	Mercado de casa de subastas
@@ -2780,7 +2780,7 @@ A hurt critter runs instead of standing there	Una alimaña herida corre en lugar
 Set bonuses	Bonificaciones de conjunto
 Wearing enough of an item set gives its bonus	Llevar suficiente de un conjunto de objetos da su bonificación
 Loot groups	Grupos de botín
-One item of a loot group per kill; off: each rolls alone	Un objeto de un grupo de botín por muerte; desactivado: cada uno tira solo
+One item of a loot group per kill; off: each rolls alone	Un objeto de un grupo de botín por baja; desactivado: cada uno tira solo
 XP exploring	XP explorando
 Multiplies the experience for discovering places	Multiplica la experiencia por descubrir lugares
 Rested XP	XP descansada
@@ -2997,7 +2997,7 @@ Perf log: off	Registro: no
 Dark mode	Modo oscuro
 Dim HUD	Atenuar HUD
 Quest dir.	Dir. misión
-No quest dir.	Sin misión
+No quest dir.	Sin dir.
 Names	Nombres
 No names	Sin nombres
 Icons	Iconos

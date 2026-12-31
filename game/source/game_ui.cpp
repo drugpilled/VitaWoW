@@ -1982,10 +1982,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you
-                case 250: if (in.cfg->uiScale > 0.6f) in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
-                case 251: if (in.cfg->uiScale < 1.2f) in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
-                case 252: if (in.cfg->touchScale > 0.8f) in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons
-                case 253: if (in.cfg->touchScale < 1.3f) in.cfg->touchScale = std::min(1.3f, roundf(in.cfg->touchScale * 10 + 1) / 10); break;
+                // WoWVita: UI scale / buttons. Step to the next tenth that way: rounding
+                // skipped the end value when stepping back in from a hand-edited value
+                // just past it (0.59 + went to 0.7, never showing 0.6).
+                case 250: if (in.cfg->uiScale > 0.6f) in.cfg->uiScale = std::max(0.6f, (ceilf(in.cfg->uiScale * 10 - 0.001f) - 1) / 10); break;
+                case 251: if (in.cfg->uiScale < 1.2f) in.cfg->uiScale = std::min(1.2f, (floorf(in.cfg->uiScale * 10 + 0.001f) + 1) / 10); break;
+                case 252: if (in.cfg->touchScale > 0.8f) in.cfg->touchScale = std::max(0.8f, (ceilf(in.cfg->touchScale * 10 - 0.001f) - 1) / 10); break;
+                case 253: if (in.cfg->touchScale < 1.3f) in.cfg->touchScale = std::min(1.3f, (floorf(in.cfg->touchScale * 10 + 0.001f) + 1) / 10); break;
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;

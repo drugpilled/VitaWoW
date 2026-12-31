@@ -879,8 +879,8 @@ Read	Lesen
 Reading	Lesen
 Real clock	Echte Uhr
 Real gear	Echte Ausrüstung
-Realm	Realm
-Realm's day	Realm-Tag
+Realm	Reich
+Realm's day	Tag des Reichs
 %g h day	%g Std./Tag
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
@@ -2759,7 +2759,7 @@ Item drops	Gegenstandsdrops
 Multiplies the chance of each item dropping	Multipliziert die Chance, dass jeder Gegenstand fällt
 Money drops	Gelddrops
 Multiplies the money creatures drop	Multipliziert das Geld, das Kreaturen fallen lassen
-Respawn time	Wiederbelebungszeit
+Respawn time	Respawn-Zeit
 x0.5 = creatures come back twice as fast	x0.5 = Kreaturen kommen doppelt so schnell zurück
 Group XP	Gruppen-EP
 Companions share kill XP like a group; off: full solo XP	Gefährten teilen Tötungs-EP wie eine Gruppe; aus: volle Solo-EP
@@ -2781,11 +2781,11 @@ Set bonuses	Setboni
 Wearing enough of an item set gives its bonus	Genug von einem Gegenstandsset zu tragen gibt seinen Bonus
 Loot groups	Beutegruppen
 One item of a loot group per kill; off: each rolls alone	Ein Gegenstand einer Beutegruppe pro Tötung; aus: jeder würfelt allein
-XP exploring	EP erkunden
+XP exploring	Erkundungs-EP
 Multiplies the experience for discovering places	Multipliziert die Erfahrung für das Entdecken von Orten
 Rested XP	Ausgeruhte EP
 How fast rest builds up (inns, capitals, logged out); x0 = none	Wie schnell Ruhe sich aufbaut (Gasthäuser, Hauptstädte, ausgeloggt); x0 = keine
-Molten Core runes	Geschmolzener Kern Runen
+Molten Core runes	Runen des Geschmolzenen Kerns
 Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
 Day length	Tageslänge
 Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Reich)
@@ -3020,7 +3020,7 @@ Rear pad top	Rückseite oben
 L2 / R2 keys (if enabled)	L2/R2-Tasten (falls an)
 Rear pad bottom	Rückseite unten
 L3 / R3 keys (if enabled)	L3/R3-Tasten (falls an)
-Target menu; SELECT + D-pad: switch tab	Zielmenü; SELECT + Kreuz: Tabs
+Target menu; SELECT + D-pad: switch tab	Zielmenü; SELECT + Steuerkreuz: Tabs
 Main menu	Hauptmenü
 Tap creature	Kreatur tippen
 Target it; tap again to interact	Ziel; nochmal tippen: interagieren
@@ -3029,7 +3029,7 @@ Target yourself	Selbst als Ziel
 Window open	Fenster offen
 Triangle: navigate, Cross: press	Dreieck: navigieren, Kreuz: drücken
 Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
-Target menu; + D-pad: switch tab	Zielmenü; + Kreuz: Tabs
+Target menu; + D-pad: switch tab	Zielmenü; + Steuerkreuz: Tabs
 Target yourself; empty: clear (if enabled)	Selbst als Ziel; leer: löschen (falls aktiv)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite

@@ -385,6 +385,19 @@ int main(int argc, char** argv) {
             cfg.touchScale = 0.79f;
             ui.doAction(s, in, GameUi::Act::Setting, 252, st);
             require(cfg.touchScale == 0.79f, "buttons - past the end stays");
+            // stepping back in from just past an end lands on the end, not past it
+            cfg.uiScale = 0.59f;
+            ui.doAction(s, in, GameUi::Act::Setting, 251, st);
+            require(fabsf(cfg.uiScale - 0.6f) < 0.001f, "HUD + from 0.59 lands on 0.6");
+            cfg.uiScale = 1.21f;
+            ui.doAction(s, in, GameUi::Act::Setting, 250, st);
+            require(fabsf(cfg.uiScale - 1.2f) < 0.001f, "HUD - from 1.21 lands on 1.2");
+            cfg.touchScale = 0.79f;
+            ui.doAction(s, in, GameUi::Act::Setting, 253, st);
+            require(fabsf(cfg.touchScale - 0.8f) < 0.001f, "buttons + from 0.79 lands on 0.8");
+            cfg.touchScale = 1.31f;
+            ui.doAction(s, in, GameUi::Act::Setting, 252, st);
+            require(fabsf(cfg.touchScale - 1.3f) < 0.001f, "buttons - from 1.31 lands on 1.3");
             cfg.dayOwn = 5.0f;   // between choices: the next shorter day, not a jump to 24
             ui.doAction(s, in, GameUi::Act::Setting, 268, st);
             require(cfg.dayOwn == 4.0f, "day length steps to the next shorter choice");
@@ -434,6 +447,51 @@ int main(int argc, char** argv) {
         const int edgeX = ui.focusX(), edgeY = ui.focusY();
         ui.focusMove(-1, 0);
         require(ui.focusX() == edgeX && ui.focusY() == edgeY, "Left at a settings row's edge stays put");
+        // Left from the leftmost button of either top row stays put on every page: the
+        // rows sit far right of their labels, and Left used to teleport diagonally
+        // up to a sub-tab from there
+        for (int page : {0, 1, 2, 5, 3, 4}) {
+            ui.subSettings_ = page;
+            if (page == 4) ui.realmPage_ = 0;
+            char nm[40];
+            snprintf(nm, sizeof nm, "34g_settings_focus_left_top_p%d", page);
+            shot(nm);
+            std::set<int> rowYs;
+            for (const auto& b : ui.buttons())
+                if ((b.act == GameUi::Act::Setting || (b.act == GameUi::Act::Realm && b.arg >= 0)) && b.y > GameUi::kTop + 20)
+                    rowYs.insert(b.y);
+            int checked = 0;
+            for (int ry : rowYs) {
+                if (checked == 2) break;
+                ++checked;
+                const GameUi::Button* left = nullptr;
+                for (const auto& b : ui.buttons())
+                    if ((b.act == GameUi::Act::Setting || (b.act == GameUi::Act::Realm && b.arg >= 0)) && b.y == ry &&
+                        (!left || b.x < left->x))
+                        left = &b;
+                require(left != nullptr, "top settings row has a leftmost button");
+                ui.setFocus(true);
+                ui.focusX_ = left->cx(); ui.focusY_ = left->cy();
+                ui.focusMove(-1, 0);
+                if (ui.focusX() != left->cx() || ui.focusY() != left->cy()) {
+                    const auto* landed = ui.hit(ui.focusX(), ui.focusY());
+                    fprintf(stderr, "Left top p%d row y=%d arg=%d at %d,%d -> %d,%d landed act=%d arg=%d x=%d y=%d w=%d h=%d\n",
+                            page, ry, left->arg, left->cx(), left->cy(), ui.focusX(), ui.focusY(),
+                            landed ? (int)landed->act : -1, landed ? landed->arg : -1,
+                            landed ? landed->x : -1, landed ? landed->y : -1,
+                            landed ? landed->w : -1, landed ? landed->h : -1);
+                }
+                require(ui.focusX() == left->cx() && ui.focusY() == left->cy(),
+                        "Left from a top row's left edge stays put, no diagonal teleport");
+                ui.setFocus(false);
+            }
+            require(checked == 2, "two top rows checked for Left");
+        }
+        ui.subSettings_ = 0;
+        shot("34g_settings_focus_left_edge_back");
+        ui.setFocus(true);
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 190) { ui.focusX_ = b.cx(); ui.focusY_ = b.cy(); }
         // opening a sub-page while pad-navigating lands on its sub-tab, so a second
         // Cross cannot press the "< ..." back button now under the old focus spot
         GameUi::Output fo;
@@ -516,6 +574,7 @@ int main(int argc, char** argv) {
             for (int page : {0, 1, 2, 5, 3, 6, 4, 14, 24}) {   // 4/14/24: Realm pages 1-3
                 ui.subSettings_ = page % 10;
                 if (page >= 4 && page % 10 == 4) ui.realmPage_ = page / 10;
+                ui.realmSel_ = page == 24 ? 22 : -1;   // Party Management: the longest help, in every language
                 char nm[32];
                 snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
                 shot(nm);
@@ -530,6 +589,7 @@ int main(int argc, char** argv) {
             }
         }
         cfg.lang = 0;
+        ui.realmSel_ = -1;
         ::ui::setLanguage(0);
         cfg.weather = cfg.glare = cfg.godRays = cfg.compassQuest = cfg.npcNames = true;
         cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = false;

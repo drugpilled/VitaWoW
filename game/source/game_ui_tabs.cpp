@@ -1901,7 +1901,7 @@ void GameUi::drawSettings(const Input& in) {
         btn(296, y, 20, 19, "+", Act::Setting, 51, Style::Normal);
         y += rs;
         label(tr("Ground spells", "Спеллы на землю"));   // UI stage 10
-        opt(120, 96, tr("Aim", "Прицел"), c.groundCast == 0, 190);
+        opt(120, 96, tr("Aim", "Целиться"), c.groundCast == 0, 190);
         opt(220, 96, tr("At target", "В цель"), c.groundCast == 1, 191);
 #if defined(W3D_COMPAT)
         y += rs;
@@ -1984,7 +1984,7 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
         label(tr("World objects", "Объекты мира"));
         opt(120, 96, c.doodads ? tr("On", "Вкл") : tr("Off", "Выкл"), c.doodads, 90);   // the word follows the state, like Fade in beside it
-        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Плавно: вкл") : tr("Fade in: off", "Плавно: выкл"), c.fadeIn, 205);   // stage 6.11
+        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), c.fadeIn, 205);   // stage 6.11
         y += rs;
         label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
         const char* fxn[3] = {tr("Off", "Выкл"), tr("Low", "Мало"), tr("High", "Много")};
@@ -2029,7 +2029,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Day length", "Длина дня"));   // the realm's day (online: the server's) or my own, in real hours
         {
             char dl[32];
-            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День сервера"));
+            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День реалма"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
             else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
             opt(120, 196, dl, c.dayOwn > 0.0f, 268);
@@ -2037,7 +2037,7 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
         label(tr("Lighting / fog", "Свет / туман"));   // day and night on the world; the zone's own fog for the hour
         opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
-        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
+        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный туман"), c.zoneFog, 263);
         y += rs;
         label(tr("Sky", "Небо"));   // weather, sun glare, god rays
         optRow(120, 196, {{c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265},
@@ -2212,9 +2212,11 @@ void GameUi::drawRealm() {
         if (i >= n) break;
         const int col = k % 2, row = k / 2;
         const int x = 2 + col * (colW + 2), yy = y + row * (bh + 1);
+        std::string val = trText(w3n::offline::realmOptionValue(i));
+        if (val.size() > 2 && val.compare(val.size() - 2, 2, " h") == 0)
+            val = val.substr(0, val.size() - 1) + tr("h", "ч");   // the hour suffix in this language, not a Latin h
         char b[128];
-        snprintf(b, sizeof b, "%s: %s", trText(w3n::offline::realmOptionName(i)).c_str(),
-                 trText(w3n::offline::realmOptionValue(i)).c_str());
+        snprintf(b, sizeof b, "%s: %s", trText(w3n::offline::realmOptionName(i)).c_str(), val.c_str());
         const bool def = w3n::offline::realmOptionIsDefault(i);
         btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
     }

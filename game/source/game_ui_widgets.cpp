@@ -639,7 +639,10 @@ void GameUi::focusMove(int dx, int dy) {
     // sub-tab the first row is far sideways and a plain cone skipped every row for the
     // full-width button (or the tab bar) at the bottom. Only with no row near does the
     // cone decide, and left/right's cone is tighter: at a row's edge it stays put
-    // instead of jumping diagonally to a sub-tab or the tab bar.
+    // instead of jumping diagonally to a sub-tab or the tab bar. A left/right move to a
+    // button outside the current row is only for a near neighbour, too: the top
+    // settings rows sit far right of their labels, so the sub-tabs up-left passed the
+    // cone on distance alone and Left teleported diagonally to them.
     for (int tier = 0; tier < 2 && !best; ++tier)
     for (const Button& b : buttons_) {
         if (&b == cur || !focusable(b)) continue;
@@ -648,10 +651,12 @@ void GameUi::focusMove(int dx, int dy) {
         const int along = dx ? ox * dx : oy * dy;
         if (along <= 2) continue;
         int off = dx ? oy : ox;
+        bool sameRow = false;
         if (cur) {   // a button overlapping the current one across the move counts as straight on
-            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) off = 0;
+            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) { off = 0; sameRow = true; }
             if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off = 0;
         }
+        if (dx && cur && !sameRow && along > 48) continue;   // no far diagonal jump sideways
         if (off < 0) off = -off;
         const bool nearRow = dy && along <= 56;
         if ((tier == 0) != nearRow) continue;

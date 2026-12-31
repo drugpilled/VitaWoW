@@ -196,8 +196,8 @@ Interface	Interface
 Scheme	Esquema
 Run from	Correr a partir de
 Face movement	Virar para o movimento
-On	Ligado
-Off	Desligado
+On	Sim
+Off	Não
 Hold	Segurar
 Toggle	Alternar
 Camera	Câmera
@@ -222,7 +222,7 @@ Top screen	Tela superior
 Music	Música
 Effects	Efeitos
 Ambience	Ambiente
-off	desligado
+off	não
 Language	Idioma
 Text size	Tamanho do texto
 Large	Grande
@@ -2752,7 +2752,7 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Faça isso e confiarei um segundo a você.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Com dois nas suas costas você deve dizer a eles o que importa. Marque um inimigo para eles - Aliados > Marcas > Foque nele, ou .z focusmark - e eles o matam primeiro.
 Mark one, then show me you can lead two.	Marque um, depois mostre-me que pode liderar dois.
-XP from kills	XP de mortes
+XP from kills	XP por abates
 Multiplies the experience for killing creatures	Multiplica a experiência por matar criaturas
 XP from quests	XP de missões
 Multiplies the experience quests give	Multiplica a experiência que missões dão
@@ -2760,17 +2760,17 @@ Item drops	Saque de itens
 Multiplies the chance of each item dropping	Multiplica a chance de cada item cair
 Money drops	Saque de dinheiro
 Multiplies the money creatures drop	Multiplica o dinheiro que criaturas derrubam
-Respawn time	Tempo de renascimento
+Respawn time	Tempo de reaparecimento
 x0.5 = creatures come back twice as fast	x0.5 = criaturas voltam duas vezes mais rápido
 Group XP	XP de grupo
-Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de morte como um grupo; desligado: XP solo completa
+Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de abates como um grupo; desligado: XP solo completa
 Companion pets	Mascotes de companheiros
 Hunters and warlocks keep a pet, shamans drop totems	Caçadores e bruxos mantêm um mascote, xamãs colocam totens
 Auction house market	Mercado da casa de leilões
 Stocked auction houses that buy your fairly priced auctions	Casas de leilões abastecidas que compram seus leilões com preço justo
 Market refresh	Atualização do mercado
 Hours of play between auction house restocks (and sales)	Horas de jogo entre reabastecimentos da casa de leilões (e vendas)
-Companion crowd control	CC dos companheiros
+Companion crowd control	Controle de grupo dos companheiros
 Companions sheep, shackle, banish or trap a second enemy	Companheiros transformam em ovelha, acorrentam, banem ou prendem um segundo inimigo
 Res. sickness	Doença de ressurreição
 Spirit healer resurrection weakens you (level 11+)	Ressurreição do curandeiro espiritual enfraquece você (nível 11+)
@@ -2781,7 +2781,7 @@ A hurt critter runs instead of standing there	Um bichinho ferido corre em vez de
 Set bonuses	Bônus de conjunto
 Wearing enough of an item set gives its bonus	Usar o suficiente de um conjunto de itens dá seu bônus
 Loot groups	Grupos de saque
-One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por morte; desligado: cada um rola sozinho
+One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por abate; desligado: cada um rola sozinho
 XP exploring	XP explorando
 Multiplies the experience for discovering places	Multiplica a experiência por descobrir lugares
 Rested XP	XP descansada
@@ -2792,7 +2792,7 @@ Day length	Duração do dia
 Real hours one day and night take (24 = the real clock, like a realm)	Horas reais que um dia e uma noite levam (24 = o relógio real, como um reino)
 Raid lockouts	Bloqueios de raide
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide permanecem mortos até o raide reiniciar (7 / 5 / 3 dias)
-Holidays	Feriados
+Holidays	Eventos festivos
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Hallow's End, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
 Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: novas contratações ganham relíquias de companheiro escaláveis. Hardcore: equipamento de nível comum para melhorar. Mudanças só afetam companheiros recém-contratados.
@@ -2998,7 +2998,7 @@ Perf log: off	Log: não
 Dark mode	Modo escuro
 Dim HUD	HUD escuro
 Quest dir.	Dir. missão
-No quest dir.	Sem missão
+No quest dir.	Sem dir.
 Names	Nomes
 No names	Sem nomes
 Icons	Ícones

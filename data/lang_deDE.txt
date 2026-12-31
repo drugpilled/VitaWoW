@@ -3029,3 +3029,6 @@ Window open	Fenster offen
 Triangle: button navigation	Dreieck: Schaltflächen-Navigation
 Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
 Target menu; + D-pad: switch tab	Zielmenü; + Kreuz: Tabs
+Target yourself (if enabled)	Selbst als Ziel (falls aktiv)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite

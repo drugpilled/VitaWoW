@@ -445,9 +445,12 @@ int main(int argc, char** argv) {
         require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
                 "settings values survive save/reload");
         cfg.darkMode = false;
-        // longest labels: German and French page renders (never overlap)
-        for (const auto& [lang, file, tag] : {std::tuple{3, "data/lang_deDE.txt", "de"},
-                                              std::tuple{4, "data/lang_frFR.txt", "fr"}}) {
+        // every language: all six page renders (never overlap); en/ru are built in, the rest load their table
+        for (const auto& [lang, file, tag] : {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
+                                              std::tuple{2, "data/lang_esES.txt", "es"},
+                                              std::tuple{3, "data/lang_deDE.txt", "de"},
+                                              std::tuple{4, "data/lang_frFR.txt", "fr"},
+                                              std::tuple{5, "data/lang_ptBR.txt", "pt"}}) {
             cfg.lang = lang;   // draw() re-applies cfg.lang every frame
             ::ui::setLanguage(lang);
             ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first

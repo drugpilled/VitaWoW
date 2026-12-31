@@ -1845,7 +1845,7 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
             opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
             y += rs;
-            label(btnText("{ZL} / {ZR}").c_str());
+            label(btnText(tr("{ZL} / {ZR} + rear", "{ZL} / {ZR} + задняя")).c_str());   // hold-vs-toggle governs every key section, rear included
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);
             opt(220, 96, tr("Toggle", "Переключать"), c.toggleModifiers, 31);
             y += rs;
@@ -1884,18 +1884,18 @@ void GameUi::drawSettings(const Input& in) {
             {tr("Left stick", "Левый стик"), tr("Move (light push: walk)", "Движение (слабо: шаг)")},
             {tr("Right stick", "Правый стик"), tr("Camera", "Камера")},
             {tr("D-pad", "Крестовина"), tr("Action bar slots", "Слоты панели действий")},
-            {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},
+            {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},   // always Cross/Circle: the enter-button swap is absorbed by the pad mapping
             {tr("Circle", "Круг"), tr("Cancel", "Отмена")},
             {tr("Square", "Квадрат"), tr("Interact / talk / loot / attack", "Действие / говорить / добыча / атака")},
             {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off", "Автобег вкл/выкл")},
             {tr("Triangle", "Треугольник"), tr("Tap: cycle enemies, hold: clear target", "Тап: враги по кругу, держать: сброс цели")},
-            {"L / R / L+R", tr("Extra action-bar sets", "Дополнительные наборы панели")},
+            {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
             {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},
             {tr("Rear pad bottom", "Задняя панель снизу"), tr("L3 / R3 keys (if enabled)", "Клавиши L3 / R3 (если включены)")},
             {"SELECT", tr("Target menu; + D-pad: switch tab", "Меню цели; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself", "Цель — вы сами")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself (if enabled)", "Цель — вы сами (если включено)")},
             {tr("Window open", "Окно открыто"), tr("Triangle: button navigation", "Треугольник: навигация по кнопкам")},
         };
         y -= 2;
@@ -1942,7 +1942,7 @@ void GameUi::drawSettings(const Input& in) {
         for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
         y += rs;
         label(tr("World objects", "Объекты мира"));
-        opt(120, 96, tr("On", "Вкл"), c.doodads, 90);
+        opt(120, 96, c.doodads ? tr("On", "Вкл") : tr("Off", "Выкл"), c.doodads, 90);   // the word follows the state, like Fade in beside it
         opt(220, 96, c.fadeIn ? tr("Fade in: on", "Плавно: вкл") : tr("Fade in: off", "Плавно: выкл"), c.fadeIn, 205);   // stage 6.11
         y += rs;
         label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
@@ -2023,6 +2023,7 @@ void GameUi::drawSettings(const Input& in) {
             const char* note = cs.utilized ? tr("Active: background work also runs on core 3.", "Активно: фоновая работа также на ядре 3.")
                                : c.fourthCore && cs.probed && !cs.available
                                    ? tr("CapUnlocker not detected: using three cores.", "CapUnlocker не найден: работают три ядра.")
+                               : cs.available && c.fourthCore ? tr("CapUnlocker detected. On: starting on core 3.", "CapUnlocker найден. Вкл: запуск на ядре 3.")
                                : cs.available ? tr("CapUnlocker detected. Off: three cores.", "CapUnlocker найден. Выкл: три ядра.")
                                               : tr("Needs the CapUnlocker plugin; optional.", "Нужен плагин CapUnlocker; необязательно.");
             list_.textFit(6, y + 4, note, 308, kGrey, false, Font::Small);
@@ -2096,7 +2097,7 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
         label(tr("Navigation", "Навигация"));
         opt(120, 56, tr("Compass", "Компас"), c.compass, 275);
-        opt(178, 56, c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без цели"), c.compassQuest, 276);
+        opt(178, 56, c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без цели"), c.compass && c.compassQuest, 276);   // lit = actually shown: no compass, no quest marker
         opt(236, 40, c.npcNames ? tr("Names", "Имена") : tr("No names", "Без имён"), c.npcNames, 279);   // WoWVita: NPC/mob nameplates
         opt(278, 38, c.companionClassIcons ? tr("Icons", "Классы") : tr("Faces", "Портреты"), c.companionClassIcons, 274);
 #else

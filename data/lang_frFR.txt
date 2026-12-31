@@ -3029,3 +3029,6 @@ Window open	Fenêtre ouverte
 Triangle: button navigation	Triangle : navigation par boutons
 Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
 Target menu; + D-pad: switch tab	Menu cible ; + croix : onglets
+Target yourself (if enabled)	Cible : vous (si activé)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + arrière

@@ -222,7 +222,7 @@ quadrants (**L3/R3**). Enable each rear section separately under **Settings → 
 
 Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, and Circle or Triangle to leave navigation.
 
-**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default, world fills the screen), **Panel**, **Split** and **Corner**.
+The world fills the screen; windows open over it and fold away to a bar.
 
 ## Optional: fourth CPU core (CapUnlocker)
 

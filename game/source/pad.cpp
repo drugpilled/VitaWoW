@@ -273,8 +273,10 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     o.keySection = compSet ? keySection : (o.set ? 1 : 0);
     o.compSet = compSet;
     o.compSlot = compSlot;
-    // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
-    if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
+    // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it.
+    // Alone means no key section either: the shoulders arrive as ZL / ZR, and a toggled-on section
+    // holds nothing down, so both have to be named or holding a bound Square slot also starts auto-run.
+    if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT)) && !toggled_) {
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);
         if (!sqDone_ && sqHeldMs_ > 1000) { sqDone_ = true; autoRun_ = !autoRun_; }
     } else { sqHeldMs_ = 0; sqDone_ = false; }

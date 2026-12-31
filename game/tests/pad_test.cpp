@@ -66,6 +66,21 @@ int main() {
     CHECK(press(pt, t, 0, KEY_A).slot == 16 + 5, "toggled ZR: A is slot 21");
     press(pt, t, 0, KEY_ZR);
     CHECK(press(pt, t, 0, KEY_A).cancel, "toggled off again");
+    {   // holding Square alone toggles auto-run; holding a bound Square slot (shoulder held, or a
+        // toggled-on section) must not - the shoulders arrive as ZL / ZR on the Vita
+        Pad pa;
+        PadOut o;
+        for (int k = 0; k < 40; ++k) o = press(pa, f, KEY_ZL | KEY_Y, 0);
+        CHECK(o.dir == 0, "ZL+Square held: no auto-run");
+        Pad pb;
+        for (int k = 0; k < 40; ++k) o = press(pb, f, KEY_Y, 0);
+        CHECK(o.dir == MoveFlag::Forward, "Square alone held: auto-run");
+        Pad pc;
+        press(pc, t, 0, KEY_ZL);   // toggle the L1 section on, then hold Square with nothing else down
+        press(pc, t, 0, 0);
+        for (int k = 0; k < 40; ++k) o = press(pc, t, KEY_Y, 0);
+        CHECK(o.dir == 0, "toggled section + Square held: no auto-run");
+    }
     // Targeting modes use L/R on 3DS. Vita deliberately reserves those shoulders for hotbar sets.
 #if !defined(W3D_COMPAT)
     PadOut o = press(p, f, KEY_R, KEY_B);

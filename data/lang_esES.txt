@@ -3029,3 +3029,6 @@ Window open	Ventana abierta
 Triangle: button navigation	Triángulo: navegación por botones
 Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
 Target menu; + D-pad: switch tab	Menú de objetivo; + cruceta: pestañas
+Target yourself (if enabled)	Objetivo: tú (si está activado)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + trasero

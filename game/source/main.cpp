@@ -276,75 +276,113 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
 // Players are included (stage 5.5): drawn from their race model + appearance when they are in
 // their own shape (display == native display), else from the creature display (forms, ghosts).
 // The own character only when the camera is free (in walking mode the camera is its eyes).
+static void seenLook(const w3n::WorldObject& o, CreatureSeen& c) {
+    c.displayId = o.displayId();
+    c.look = 0;
+    c.lookParts = W3dLook{};
+    if (o.type == w3n::ObjType::Player && o.fields.size() > w3n::UF::PLAYER_BYTES_2 &&
+        c.displayId == o.field(w3n::UF::UNIT_NATIVEDISPLAYID)) {
+        c.lookParts = w3d_look_from_fields(o.field(w3n::UF::UNIT_BYTES_0), o.field(w3n::UF::PLAYER_BYTES),
+                                           o.field(w3n::UF::PLAYER_BYTES_2));
+        if (c.lookParts.race) c.look = w3d_look_key(&c.lookParts);
+    }
+}
+// Everything about a unit that only a drawn one needs. False: not to be drawn (its ground is not loaded yet).
+static bool fillSeenUnit(w3n::GameSession& g, const w3n::WorldObject& o, uint32_t nowMs, float d2, bool serverMove, CreatureSeen& c) {
+    c.farFade = farFadeAt(d2);
+    c.vanishAtOnce = o.self;
+    float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
+    c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
+    c.speed = o.self && !serverMove
+                  ? ((g.mover.info().flags & w3n::MoveFlag::MaskMoving) ? g.mover.speeds.forFlags(g.mover.info().flags) : 0.0f)
+                  : o.groundSpeedAt(nowMs);
+    fillUnitState(g, o, nowMs, c);   // the animation stage: everything the unit is doing
+    // Online /transmog is a render-only override: the server's real equipment fields remain untouched.
+    if (o.self) {
+        for (const auto& t : g.wardrobe.targets) if (t.guid == o.guid && t.active) {
+            for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
+                const uint32_t entry = t.look[(size_t)slot];
+                if (!entry) { c.equip[slot] = 0; c.equipInv[slot] = 0; continue; }
+                if (const w3n::ItemInfo* item = g.itemInfo(entry)) {
+                    c.equip[slot] = item->displayId;
+                    c.equipInv[slot] = (uint8_t)item->inventoryType;
+                }
+            }
+            break;
+        }
+    }
+    c.serverZ = c.pos[2];   // grounding diagnostics for the IDLE LARGE log (creature_view.cpp)
+    c.pathActive = o.pathActive;
+    c.still = !o.pathActive;
+    if (!o.self && o.type == w3n::ObjType::Unit && !snapToGround(o, c, nowMs)) return false;   // 6.83
+    c.snapDelta = c.pos[2] - c.serverZ;
+    // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
+    if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;
+    else c.ghost = (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && !o.dead();
+    // stealth (creep 0x02, #326) / invisibility (untrackable 0x04): translucent; a feigning
+    // unit is opaque however its tracking byte reads (#327)
+    c.veiled = ((o.field(w3n::UF::UNIT_BYTES_1) >> 24) & 0x06) != 0 && !o.dead() &&
+               !(o.field(w3n::UF::UNIT_FLAGS) & 0x20000000u);
+    return true;
+}
+
 static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float camPos[3], bool withSelf,
                              std::vector<CreatureSeen>& out) {
     out.clear();
-    struct Cand { float d2; CreatureSeen c; };
+    // A candidate is only a place and a distance; what a drawn unit needs beyond that (its animation state, its ground) is worked
+    // out after the choice, for the seventy or so that are drawn and not for everyone within 200 yards.
+    struct Cand {
+        float d2 = 0, pos[3] = {0, 0, 0}, yaw = 0;
+        const w3n::WorldObject* o = nullptr;   // a unit still to be filled in; null: the finished one in done[at]
+        int at = -1;
+        bool serverMove = false, out = false;
+        uint64_t guid = 0;
+    };
     static std::vector<Cand> cand;
     cand.clear();
+    static std::vector<CreatureSeen> done;
+    done.clear();
+    static std::vector<const w3n::WorldObject*> things, corpses;   // one pass over the objects sorts them by kind
+    things.clear();
+    corpses.clear();
+    const bool alive = g.life() == w3n::Life::Alive;
+    const auto finished = [&](float d2, const CreatureSeen& c) {
+        Cand k;
+        k.d2 = d2; k.guid = c.guid; k.at = (int)done.size();
+        done.push_back(c);
+        cand.push_back(k);
+    };
     for (auto& [guid, o] : g.objects.all()) {
+        if (o.type == w3n::ObjType::GameObject) { if (o.hasPos) things.push_back(&o); continue; }
+        if (o.type == w3n::ObjType::Corpse) { if (o.hasPos) corpses.push_back(&o); continue; }
         if (!o.hasPos || (o.self && !withSelf)) continue;
         if (o.type != w3n::ObjType::Unit && o.type != w3n::ObjType::Player) continue;
-        CreatureSeen c;
-        c.guid = guid;
-        c.displayId = o.displayId();
-        c.look = 0;
-        c.lookParts = W3dLook{};
-        if (o.type == w3n::ObjType::Player && o.fields.size() > w3n::UF::PLAYER_BYTES_2 &&
-            c.displayId == o.field(w3n::UF::UNIT_NATIVEDISPLAYID)) {
-            c.lookParts = w3d_look_from_fields(o.field(w3n::UF::UNIT_BYTES_0), o.field(w3n::UF::PLAYER_BYTES),
-                                               o.field(w3n::UF::PLAYER_BYTES_2));
-            if (c.lookParts.race) c.look = w3d_look_key(&c.lookParts);
-        }
-        if (!c.displayId && !c.look) continue;
+        // WoWVita: spirit healers and guides are only there for a ghost - not drawn while we are alive
+        if (o.type == w3n::ObjType::Unit && (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && alive) continue;
+        Cand k;
+        k.o = &o;
+        k.guid = guid;
         // On a taxi / Charge the server's spline is the truth, for us too; otherwise our own position is the one we send.
         const bool serverMove = o.self && o.pathActive;
         if (o.self && !serverMove) {
             const w3n::MovementInfo& me = g.mover.info();
-            c.pos[0] = me.x; c.pos[1] = me.y; c.pos[2] = me.z;
-            c.yaw = me.o;
+            k.pos[0] = me.x; k.pos[1] = me.y; k.pos[2] = me.z;
+            k.yaw = me.o;
         } else {
-            o.positionAt(nowMs, c.pos, &c.yaw);
+            o.positionAt(nowMs, k.pos, &k.yaw);
         }
-        float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
+        float dx = k.pos[0] - camPos[0], dy = k.pos[1] - camPos[1], dz = k.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > g_farRange * g_farRange) continue;
-        c.farFade = farFadeAt(d2);
-        float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
-        c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
-        c.speed = o.self && !serverMove
-                      ? ((g.mover.info().flags & w3n::MoveFlag::MaskMoving) ? g.mover.speeds.forFlags(g.mover.info().flags) : 0.0f)
-                      : o.groundSpeedAt(nowMs);
-        fillUnitState(g, o, nowMs, c);   // the animation stage: everything the unit is doing
-        // Online /transmog is a render-only override: the server's real equipment fields remain untouched.
-        if (o.self) {
-            for (const auto& t : g.wardrobe.targets) if (t.guid == o.guid && t.active) {
-                for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
-                    const uint32_t entry = t.look[(size_t)slot];
-                    if (!entry) { c.equip[slot] = 0; c.equipInv[slot] = 0; continue; }
-                    if (const w3n::ItemInfo* item = g.itemInfo(entry)) {
-                        c.equip[slot] = item->displayId;
-                        c.equipInv[slot] = (uint8_t)item->inventoryType;
-                    }
-                }
-                break;
-            }
+        k.d2 = d2;
+        k.serverMove = serverMove;
+        if (!o.displayId()) {   // (no display: only a player with a look of their own)
+            CreatureSeen c;
+            c.guid = guid;
+            seenLook(o, c);
+            if (!c.look) continue;
         }
-        c.serverZ = c.pos[2];   // grounding diagnostics for the IDLE LARGE log (creature_view.cpp)
-        c.pathActive = o.pathActive;
-        c.still = !o.pathActive;
-        if (!o.self && o.type == w3n::ObjType::Unit && !snapToGround(o, c, nowMs)) continue;   // 6.83
-        c.snapDelta = c.pos[2] - c.serverZ;
-        // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
-        if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;
-        else c.ghost = (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && !o.dead();
-        // stealth (creep 0x02, #326) / invisibility (untrackable 0x04): translucent; a feigning
-        // unit is opaque however its tracking byte reads (#327)
-        c.veiled = ((o.field(w3n::UF::UNIT_BYTES_1) >> 24) & 0x06) != 0 && !o.dead() &&
-                   !(o.field(w3n::UF::UNIT_FLAGS) & 0x20000000u);
-        // WoWVita: spirit healers and guides are only there for a ghost - not drawn while we are alive
-        if (o.type == w3n::ObjType::Unit && (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && g.life() == w3n::Life::Alive) continue;
-        cand.push_back({d2, c});
+        cand.push_back(k);
     }
     // Ships and zeppelins (stage 5.21): GAMEOBJECT_TYPE_MO_TRANSPORT objects whose pose ObjectTable::tickTransports computed
     // from the path; their models are CDSP entries under 0x80000000 | GameObjectDisplayInfo id.
@@ -363,13 +401,15 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         c.farFade = farFadeAtRange(d2, 2.0f * kCreatureRange);   // no hard cut at the transport range
         float scale = o->fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
-        cand.push_back({d2, c});
+        finished(d2, c);
     }
     // 7.26: a transport whose progress has no usable pose this frame (a stop between path segments, or a path that does
     // not cover the current progress) still has the server's position. Draw it there instead of hiding it until it
     // departs. Objects without transport progress are already drawn by the ordinary game-object loop below.
-    for (auto& [guid, o] : g.objects.all()) {
-        if (o.type != w3n::ObjType::GameObject || o.goType() != 15 || !o.hasTransportProgress || !o.hasPos || !o.displayId()) continue;
+    for (const w3n::WorldObject* op : things) {
+        const w3n::WorldObject& o = *op;
+        const uint64_t guid = o.guid;
+        if (o.goType() != 15 || !o.hasTransportProgress || !o.hasPos || !o.displayId()) continue;
         if (o.transportOutOfRange) continue;   // only a computed pose can place a retained ship
         if (g.objects.transportPose(guid)) continue;
         CreatureSeen c;
@@ -383,18 +423,20 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         c.farFade = farFadeAtRange(d2, 2.0f * kCreatureRange);
         float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
-        cand.push_back({d2, c});
+        finished(d2, c);
     }
     // Ordinary game objects (stage 5.23: event decorations, chests, lamps ...) whose model is in the pack; the others stay markers.
-    for (auto& [guid, o] : g.objects.all()) {
-        if (o.type != w3n::ObjType::GameObject || !o.hasPos || !o.displayId() || o.hasTransportProgress || g.objects.transportPose(guid)) continue;
+    for (const w3n::WorldObject* op : things) {
+        const w3n::WorldObject& o = *op;
+        const uint64_t guid = o.guid;
+        if (!o.displayId() || o.hasTransportProgress) continue;
         const uint32_t did = 0x80000000u | o.displayId();
         float p[3], yaw;
         o.positionAt(nowMs, p, &yaw);
         float dx = p[0] - camPos[0], dy = p[1] - camPos[1], dz = p[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > g_farRange * g_farRange) continue;
-        if (!streamerHasDisplay(did)) continue;
+        if (g.objects.transportPose(guid) || !streamerHasDisplay(did)) continue;
         CreatureSeen c;
         c.guid = guid;
         c.displayId = did;
@@ -404,11 +446,12 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
         fillGameObjectState(o, c);   // stage 5.41: open / closed, tilt
-        cand.push_back({d2, c});
+        finished(d2, c);
     }
     // Corpses (stage 5.41): the dead body of a player, lying where it fell, with the look and gear it had.
-    for (auto& [guid, o] : g.objects.all()) {
-        if (o.type != w3n::ObjType::Corpse || !o.hasPos) continue;
+    for (const w3n::WorldObject* op : corpses) {
+        const w3n::WorldObject& o = *op;
+        const uint64_t guid = o.guid;
         CreatureSeen c;
         c.guid = guid;
         if (!fillCorpse(o, c)) continue;
@@ -419,7 +462,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         if (d2 > kCreatureRange * kCreatureRange) continue;
         c.farFade = farFadeAtRange(d2, kCreatureRange);   // corpses fade at their edge like units
         c.scale = 1.0f;
-        cand.push_back({d2, c});
+        finished(d2, c);
     }
     if (++g_groundFrame % 120 == 0)   // 6.83: forget units that have not been seen for a while
         for (auto it = g_groundMemo.begin(); it != g_groundMemo.end();) it = g_groundFrame - it->second.frame > 60 ? g_groundMemo.erase(it) : std::next(it);
@@ -432,13 +475,35 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     static crowd::Ranking ranking;
     static std::unordered_set<uint64_t> drawnLast;
     const uint64_t selfGuid = g.selfGuid();
-    ranking.buildRanked(cand.size(), [&](size_t i) { return cand[i].d2; },
-                        [&](size_t i) {
-                            return crowd::rankUnit(cand[i].d2, cand[i].c.guid, 0, selfGuid, drawnLast.count(cand[i].c.guid) != 0);
-                        },
-                        kCreatureRange, kMaxCreatures, kMaxFar, true);
+    static std::vector<uint32_t> in;   // the candidates still in the running
+    in.resize(cand.size());
+    for (size_t i = 0; i < in.size(); ++i) in[i] = (uint32_t)i;
+    for (;;) {
+        ranking.buildRanked(in.size(), [&](size_t i) { return cand[in[i]].d2; },
+                            [&](size_t i) {
+                                const Cand& k = cand[in[i]];
+                                return crowd::rankUnit(k.d2, k.guid, 0, selfGuid, drawnLast.count(k.guid) != 0);
+                            },
+                            kCreatureRange, kMaxCreatures, kMaxFar, true);
+        bool dropped = false;
+        ranking.emit([&](size_t i) {
+            Cand& k = cand[in[i]];
+            if (k.at >= 0) return;
+            CreatureSeen c;
+            c.guid = k.guid;
+            seenLook(*k.o, c);
+            memcpy(c.pos, k.pos, sizeof c.pos);
+            c.yaw = k.yaw;
+            if (!fillSeenUnit(g, *k.o, nowMs, k.d2, k.serverMove, c)) { k.out = dropped = true; return; }
+            k.at = (int)done.size();
+            done.push_back(c);
+        });
+        if (!dropped) break;
+        // one chosen cannot be drawn yet: its place goes to the next, as if it had never been there
+        in.erase(std::remove_if(in.begin(), in.end(), [&](uint32_t i) { return cand[i].out; }), in.end());
+    }
     drawnLast.clear();
-    ranking.emit([&](size_t i) { drawnLast.insert(cand[i].c.guid); out.push_back(cand[i].c); });
+    ranking.emit([&](size_t i) { const Cand& k = cand[in[i]]; drawnLast.insert(k.guid); out.push_back(done[(size_t)k.at]); });
 }
 
 // Closed doors and gates near the walker (stage 5.41): GAMEOBJECT_TYPE_DOOR in state READY (closed) whose model is drawn; each is an
@@ -1377,6 +1442,7 @@ extern "C" int compatEagerUploads(float budgetMs);
 extern "C" void compatFinishFrame(void);
 extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
 extern "C" void compatDrawThreadSerial(int on);
+extern "C" bool compatDirect(int on, uint32_t* direct, uint32_t* kinds, uint32_t* refused);
 extern "C" float compatMemAskMs();
 extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
@@ -3521,6 +3587,9 @@ int main() {
                 groundedFor = 0;
                 safeValid = false;
                 g_unstuckRequest = false; // never reuse a last-safe point from a different arrival
+                // WoWVita: the spell effects' table is read behind the loading screen (in the first frame of the world it was
+                // a 1 to 2.5 s stall). Once a map: load() answers at once after the first time.
+                if (rs.effects > 0) spellView.load();
                 static uint32_t lastArrivalLog = 0;
                 if (netMs - lastArrivalLog >= 3000) {
                     lastArrivalLog = netMs;
@@ -3735,6 +3804,14 @@ int main() {
                     }
                 }
 #if defined(W3D_COMPAT)
+                if (game->drawDirectRequest >= 0) {   // WoWVita: `.dbg drawdirect on|off|check` - to compare, and to rule it out
+                    uint32_t direct = 0, kinds = 0, refused = 0;
+                    const bool on = compatDirect(game->drawDirectRequest > 2 ? -1 : game->drawDirectRequest, &direct, &kinds, &refused);
+                    game->drawDirectRequest = -1;
+                    char ln[200];
+                    snprintf(ln, sizeof ln, ".dbg: drawing straight to the graphics chip is %s (%u draws so far, %u kinds, %u of them left to the library)", on ? "on" : "off", (unsigned)direct, (unsigned)kinds, (unsigned)refused);
+                    game->addSystem(ln, netMs);
+                }
                 if (game->drawThreadRequest >= 0) {   // WoWVita: `.dbg drawthread on|off` - to compare, and to rule it out
                     if (game->drawThreadRequest < 2) compatDrawThreadSerial(game->drawThreadRequest == 0);
                     game->drawThreadRequest = -1;
@@ -4861,6 +4938,7 @@ int main() {
             const bool selfVisible = !walk || camDist >= 0.8f;   // free camera or third person
             g_farRange = std::max(kCreatureRange, std::min(cam.drawDist, kFarRange));   // stage 6.12
             creatureView.fadeIn = padCfg.fadeIn;
+            creatureView.fadeOut = padCfg.fadeIn;
             if (prof::off(prof::kOffCreatures)) seen.clear();
             else collectCreatures(*game, netMs, cam.pos, true, seen);   // ourselves always: the portrait needs the model
             gs0 = svcGetSystemTick();
@@ -5754,7 +5832,7 @@ int main() {
             // WoWVita: not inside a building - there the portal walk decides what is seen (Undercity is all halls: its city list
             // hid walls and floors of the canals and sewers, whose collision stayed: invisible walls, liquid seen through gaps)
             static bool pvsInside = false;
-            const bool inBldg = cameraIndoors(cam.pos);
+            const bool inBldg = cameraIndoors(cam.pos) && !pvs::indoorsToo();   // (a dungeon's own file applies indoors)
             if (inBldg != pvsInside) { pvsInside = inBldg; perf::event("PVS: %s", inBldg ? "off (inside a building)" : "on"); }
             const pvs::FrameInfo pf = pvs::frame(cam.pos, cam.drawDist, streamerReadyTiles(),
                                                  padCfg.pvs && !(rs.gpuTestOff & kGtPvsOff) && !loginUi && !inBldg, rs);
@@ -5766,11 +5844,16 @@ int main() {
             // WoWVita: not inside a building - Undercity is one huge building under the ruins: the horizon meshes stood in for its
             // far halls (and the ruins above showed through as flat green and blue)
             static bool hlodInside = false;
-            const bool inside = cameraIndoors(cam.pos);
+            static lodfade::Steady insideSteady;   // (a doorway or an arch did not switch every stand-in off and on)
+            const bool inside = insideSteady.step(cameraIndoors(cam.pos), streamerNowMs(), 500);
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
-            const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
+            const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : lodfade::horizonSwitch((float)padCfg.hlod, cam.drawDist);
             rs.hlodSwitch = sw;
-            const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
+            hlod::FrameInfo hf;
+            {
+                perf::Scope timed(perf::kHorizon);   // (its own column: it was part of prepare's unexplained time)
+                hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
+            }
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
             {   // WoWVita: building groups in sight (draw distance) that were not drawn last frame, and why (every 5 s while any is
                 // missing, and when it ends) - plus whether the ground tiles around the camera are in

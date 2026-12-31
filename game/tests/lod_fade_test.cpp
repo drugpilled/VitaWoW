@@ -92,6 +92,27 @@ int main() {
         o = q.step(2, 1016);
         CHECK(o.from == 2 && o.blend == 1.0f, "two-level jump settles at once");
     }
+    // a change of one thing into another: never both half there
+    for (float x = 0; x <= 1.0f; x += 0.01f) CHECK(comingIn(x) >= 1.0f || goingOut(x) >= 1.0f, "one of the two solid at %.2f", x);
+    CHECK(comingIn(0) == 0 && goingOut(1) == 0 && comingIn(1) == 1 && goingOut(0) == 1, "ends");
+    // a member reaching near takes its block's stand-in away gradually
+    CHECK(memberTarget(136, 160, 48) == 0.0f && memberTarget(152, 160, 48) == 1.0f, "member ends");
+    CHECK(std::fabs(memberTarget(144, 160, 48) - 0.5f) < 1e-6f, "member half way");
+    // the switch line stays inside the draw distance, in steps
+    for (float draw : {120.0f, 150.0f, 165.0f, 250.0f, 400.0f}) {
+        const float sw = horizonSwitch(160, draw);
+        CHECK(sw <= 160 && sw <= std::max(80.0f, draw - 14.0f), "switch %.0f at draw %.0f", sw, draw);
+    }
+    CHECK(horizonSwitch(160, 250) == 160 && horizonSwitch(0, 250) == 0, "chosen line kept / off stays off");
+    CHECK(horizonSwitch(160, 150) == horizonSwitch(160, 151), "steps");
+    // a yes / no that must hold
+    {
+        Steady s;
+        CHECK(s.step(false, 100, 500) == false, "first answer taken");
+        for (uint32_t t = 116; t < 3000; t += 16) CHECK(!s.step((t / 160) % 2, t, 500), "flickering answer changes nothing");
+        s.step(false, 3000, 500);
+        CHECK(!s.step(true, 3016, 500) && s.step(true, 3600, 500), "a lasting one does, after the hold");
+    }
     // cap hysteresis factor
     CHECK(capRankD2(100, true) == 56.25f && capRankD2(100, false) == 100.0f, "drawn-last counts a quarter nearer");
 

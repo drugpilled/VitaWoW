@@ -78,6 +78,8 @@ static void usage() {
         "                        as commonu-water.w3dp, an update overlay for revision-27 packs\n"
         "  --update-spells       small reconvert (revision 28 -> 29): only what spells look like, as commonu-spells.w3dp,\n"
         "                        an update overlay for revision-28 packs\n"
+        "  --update-nav          small reconvert (revision 29 -> 30): the walking map offline creatures path on, as\n"
+        "                        map<ID>u-nav.w3dp, made from your converted packs (--packs <folder with map*.w3dp>, no --data)\n"
         "  --from-revision N     with one of the updates above: must be that update's exact base revision\n"
         "                        (23 / 25 / 26 / 27 / 28); anything else is refused, an overlay credits only its own revision\n"
         "  --skybox              only the sky models (LightSkybox.dbc) into -o pack (normally with the creatures / --all)\n"
@@ -145,6 +147,8 @@ int main(int argc, char** argv) {
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
     bool updateCreaturesMode = false, updateGrassMode = false, updatePlantsMode = false, updateWaterMode = false, updateSpellsMode = false;
+    bool updateNavMode = false;
+    std::string navPacks;
     std::string offlineTextsSrc;
     uint32_t fromRevision = 0;   // 0 = the update's own exact base revision (set after parsing); a given value must match it
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
@@ -298,6 +302,8 @@ int main(int argc, char** argv) {
         else if (a == "--extras") extrasMode = true;
         else if (a == "--update-creatures") updateCreaturesMode = true;
         else if (a == "--update-grass") updateGrassMode = true;
+        else if (a == "--update-nav") updateNavMode = true;
+        else if (a == "--packs") navPacks = next();
         else if (a == "--update-plants") updatePlantsMode = true;
         else if (a == "--update-water") updateWaterMode = true;
         else if (a == "--update-spells") updateSpellsMode = true;
@@ -334,9 +340,17 @@ int main(int argc, char** argv) {
         else { usage(); return 1; }
     }
     if ((int)updateCreaturesMode + (int)updateGrassMode + (int)updatePlantsMode + (int)updateWaterMode +
-            (int)updateSpellsMode > 1) {
-        std::fputs("--update-creatures, --update-grass, --update-plants, --update-water and --update-spells are separate small updates; run one at a time\n", stderr);
+            (int)updateSpellsMode + (int)updateNavMode > 1) {
+        std::fputs("--update-creatures, --update-grass, --update-plants, --update-water, --update-spells and --update-nav are separate small updates; run one at a time\n", stderr);
         return 1;
+    }
+    if (updateNavMode) {   // needs no game data: the walking map is made from the converted map packs
+        if (fromRevision && fromRevision != W3D_UPDATE_NAV_FROM_REVISION) {
+            std::fprintf(stderr, "--from-revision %u refused: this update applies on exactly revision %u data\n", fromRevision,
+                         (unsigned)W3D_UPDATE_NAV_FROM_REVISION);
+            return 1;
+        }
+        fromRevision = W3D_UPDATE_NAV_FROM_REVISION;
     }
     if (updateCreaturesMode || updateGrassMode || updatePlantsMode || updateWaterMode || updateSpellsMode) {
         const char* option = updateCreaturesMode ? "--update-creatures" : updateGrassMode ? "--update-grass"
@@ -365,7 +379,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         fromRevision = exactFrom;
-    } else if (fromRevision) {
+    } else if (fromRevision && !updateNavMode) {
         std::fputs("--from-revision only goes with --update-creatures/--update-grass/--update-plants/--update-water/--update-spells\n", stderr);
         return 1;
     }
@@ -399,6 +413,12 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!info.empty()) return printPackInfo(info);
+    if (updateNavMode) {
+        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        std::error_code ec;
+        std::filesystem::create_directories(ao.folder, ec);
+        return convertUpdateNav(navPacks, ao, fromRevision);
+    }
     if (o.grid != 9 && o.grid != 5 && o.grid != 3) { std::fputs("--grid must be 9, 5 or 3\n", stderr); return 1; }
     if (!pow2ok(o.terrainTex) || !pow2ok(o.modelTex) || !pow2ok(o.waterTex)) { std::fputs("texture sizes must be pow2 in 8..1024\n", stderr); return 1; }
     setGameLocale(o.locale);

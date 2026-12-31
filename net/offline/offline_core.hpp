@@ -15,6 +15,7 @@
 // death/respawn. No line of sight, no vmaps, no pathfinding around geometry, no full spell fidelity.
 #pragma once
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -1409,6 +1410,24 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
 
 // ---------------------------------------------------------------- the world
+// WoWVita: where the simulation's time goes, in microseconds since the last take (the perf log's "offline parts" line).
+struct SimCost {
+    enum Part { Step, Creatures, Sight, Paths, Companions, Walls, Floor, Parts };
+    uint32_t us[Parts] = {}, n[Parts] = {}, worst[Parts] = {};
+    struct Timer {
+        SimCost& c;
+        Part p;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        Timer(SimCost& cost, Part part) : c(cost), p(part) {}
+        ~Timer() {
+            const uint32_t d = (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+            c.us[p] += d;
+            ++c.n[p];
+            if (d > c.worst[p]) c.worst[p] = d;
+        }
+    };
+};
+
 class World {
 public:
     void setData(const WorldData* d) { data_ = d; }
@@ -1422,7 +1441,18 @@ public:
     // batch A: the client's collision - line of sight (terrain, buildings) and walls for moving creatures
     std::function<bool(float, float, float, float, float, float)> losFn;
     std::function<bool(float fromX, float fromY, float zFeet, float* toX, float* toY)> wallFn;
+    // the walking map (vMaNGOS mmaps): the way from one point to another as points to walk through. False: no map there.
+    std::function<bool(const float from[3], const float to[3], std::vector<std::array<float, 3>>& out, bool* complete)> pathFn;
     bool lineOfSight(const Entity& a, const Entity& b) const;   // vMaNGOS IsWithinLOSInMap (eyes 1.6 yd up)
+    struct NavFollow {
+        std::vector<std::array<float, 3>> path;
+        size_t at = 0;
+        float tx = 0, ty = 0;
+        uint32_t nextMs = 0, noMapMs = 0;
+        bool complete = true;
+    };
+    // a step along the walking map towards (tx, ty, tz); false: there is no walking map here
+    bool navStep(Entity& e, float tx, float ty, float tz, NavFollow& nf, uint32_t nowMs, float stopAt);
     void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
@@ -1435,19 +1465,21 @@ public:
         std::vector<std::pair<float, float>> path;   // batch G: a way round the walls (findPath), followed point by point
         size_t pathAt = 0;
         uint32_t pathMs = 0;
+        NavFollow nav;
     };
     // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
     std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
     // a walk to a point (home after an evade, away when fleeing) that goes round walls the way a chase does: straight when it sees the
     // point, else the grid A* (findPath), once a second
-    struct WalkState { float tx = 0, ty = 0; uint32_t pathMs = 0; std::vector<std::pair<float, float>> path; size_t at = 0; };
+    struct WalkState { float tx = 0, ty = 0; uint32_t pathMs = 0; std::vector<std::pair<float, float>> path; size_t at = 0; NavFollow nav; };
     std::unordered_map<uint64_t, WalkState> walk_;
     void moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt);
     uint32_t pathCooldownMs_ = 0;
     bool pathBudgetOk(uint32_t nowMs) const;
     std::vector<std::pair<float, float>> timedFindPath(float sx, float sy, float z, float tx, float ty, uint32_t nowMs);
     int pathSearches_ = 0;   // batch G: findPath calls this world step
+    int navSearches_ = 0;    // walking-map searches this world step
 
     Entity* entity(uint64_t guid);
     const Entity* entity(uint64_t guid) const;
@@ -2811,6 +2843,7 @@ public:
     std::vector<SavedAura> savedAuras(const Entity& e) const;
     std::vector<SavedCooldown> savedCooldowns(const Entity& e, int64_t unixNow) const;
     std::vector<std::string> diag;   // one-line diagnostics the session drains into the run log (perf_events.txt)
+    mutable SimCost cost;
     void restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };
@@ -3326,6 +3359,7 @@ private:
         float fleeX = 0, fleeY = 0;
         uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
+        uint32_t nextLookMs = 0;   // no second look at someone behind a wall before this (vMaNGOS AIRelocationNotifyDelay)
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile

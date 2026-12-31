@@ -4863,6 +4863,36 @@ los:
             m->victim = p->guid; w.addThreat(*m, p->guid, 100);
             for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
             CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with no trail it paths round through the doorway (%.0f yd)", std::hypot(m->x - p->x, m->y - p->y));
+            // with a walking map (vMaNGOS mmaps): it walks the map's way, no footsteps and no grid search
+            {
+                int asked = 0, sights = 0;
+                auto los = w.losFn;
+                w.losFn = [&](float x1, float y1, float z1, float x2, float y2, float z2) { ++sights; return los(x1, y1, z1, x2, y2, z2); };
+                w.pathFn = [&](const float from[3], const float to[3], std::vector<std::array<float, 3>>& out, bool* complete) {
+                    ++asked;
+                    out.clear();
+                    float x = from[0], y = from[1];
+                    auto leg = [&](float tx, float ty) {   // points 2 yd apart, as the real one gives
+                        while (std::hypot(tx - x, ty - y) > 2.0f) { const float d = std::hypot(tx - x, ty - y); x += (tx - x) * 2.0f / d; y += (ty - y) * 2.0f / d; out.push_back({x, y, from[2]}); }
+                        x = tx; y = ty; out.push_back({x, y, from[2]});
+                    };
+                    out.push_back({x, y, from[2]});
+                    if ((from[0] - X0) * (to[0] - X0) < 0) { leg(from[0] > X0 ? X0 + 1.0f : X0 - 1.0f, Y0 + 10.0f); leg(from[0] > X0 ? X0 - 1.0f : X0 + 1.0f, Y0 + 10.0f); }
+                    leg(to[0], to[1]);
+                    *complete = true;
+                    return true;
+                };
+                w.setPosition(*m, X0 + 6.0f, Y0 - 6.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
+                w.setPosition(*p, X0 - 3.0f, Y0 - 6.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                w.trailsClearForTest();
+                m->victim = p->guid; w.addThreat(*m, p->guid, 100);
+                for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                CHECK(asked && std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with a walking map it takes the map's way (%.0f yd, %d searches)", std::hypot(m->x - p->x, m->y - p->y), asked);
+                const int before = asked;
+                h.run(3000);
+                CHECK(asked - before <= 2, "standing still, it does not search again and again (%d)", asked - before);
+                w.pathFn = nullptr; w.losFn = los;
+            }
             // unreachable: the doorway shut - it gives up and goes home
             doorOpen = false;
             w.setPosition(*m, X0 + 6.0f, Y0 - 20.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;

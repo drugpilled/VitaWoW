@@ -40,9 +40,10 @@ add_custom_target(shaders DEPENDS ${SHBIN_HEADERS})
 file(GLOB GAME_SOURCES ${ROOT}/game/source/*.cpp)
 file(GLOB NET_SOURCES ${ROOT}/net/*.cpp ${ROOT}/net/offline/*.cpp)   # net/offline: the offline world core (upstream 0.9)
 file(GLOB MATHS_SOURCES ${COMPAT}/src/maths/*.c)
+file(GLOB DETOUR_SOURCES ${ROOT}/extern/recastnavigation/Detour/Source/*.cpp)   # paths over the walking map (zlib licence)
 set(COMPAT_SOURCES
   ${COMPAT}/src/c3d_gl.cpp ${COMPAT}/src/ctru_common.cpp ${COMPAT}/src/ndsp.cpp ${COMPAT}/src/paths.cpp
-  ${COMPAT}/src/layout.cpp ${COMPAT}/src/console.cpp ${COMPAT}/src/gxm_replay.cpp)
+  ${COMPAT}/src/layout.cpp ${COMPAT}/src/console.cpp ${COMPAT}/src/gxm_replay.cpp ${COMPAT}/src/gxm_direct.cpp)
 
 if(VITA)
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
@@ -53,7 +54,7 @@ else()
   set(EXE wowvita_pc)
 endif()
 
-add_executable(${EXE} ${GAME_SOURCES} ${NET_SOURCES} ${COMPAT_SOURCES} ${MATHS_SOURCES})
+add_executable(${EXE} ${GAME_SOURCES} ${NET_SOURCES} ${COMPAT_SOURCES} ${MATHS_SOURCES} ${DETOUR_SOURCES})
 add_dependencies(${EXE} shaders)
 # vita-elf-create needs ~4 KB of room between the end of the code segment and the data segment (placed at the next 64 KB
 # boundary); when a build's code ends within that last 4 KB it fails ("Cannot allocate 4064 bytes for SCE data ... segment 1
@@ -63,7 +64,8 @@ if(W3D_TEXT_PAD GREATER 0)
   file(WRITE ${CMAKE_BINARY_DIR}/text_pad.c "__attribute__((used, section(\".text.w3dpad\"))) const unsigned char w3d_text_pad[${W3D_TEXT_PAD}] = {1};\n")
   target_sources(${EXE} PRIVATE ${CMAKE_BINARY_DIR}/text_pad.c)
 endif()
-target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common)
+target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common
+                           ${ROOT}/extern/recastnavigation/Detour/Include)
 # faster world streaming: glued reads + a second IO worker sharing the descriptors (game/source/streamer.cpp)
 target_compile_definitions(${EXE} PRIVATE W3D_IO_FAST=1)
 # the CI run number (vita.yml passes it): in the VPK's name and the first lines of perf_events.txt
@@ -83,18 +85,32 @@ target_link_options(${EXE} PRIVATE -Wl,--wrap=fopen,--wrap=open,--wrap=mkdir,--w
   # stdout -> the touch-screen text console (console.cpp)
   -Wl,--wrap=printf,--wrap=vprintf,--wrap=puts,--wrap=putchar)
 
+# the GL library's calls to the graphics chip pass by us: the frame replay writes them down (gxm_replay.cpp), the draws without the
+# library learn from them (gxm_direct.hpp). W3D_GXM_MOCK: the same on a PC, against a pretend chip (game/tests/gxm_mock.cpp)
+if(VITA OR W3D_GXM_MOCK)
+foreach(f IN ITEMS SetCullMode SetFrontDepthFunc SetBackDepthFunc SetFrontDepthWriteEnable SetBackDepthWriteEnable SetFrontDepthBias SetBackDepthBias SetFrontPolygonMode SetBackPolygonMode SetFrontStencilRef SetBackStencilRef SetFrontStencilFunc SetBackStencilFunc SetFrontFragmentProgramEnable SetBackFragmentProgramEnable SetVertexDefaultUniformBuffer SetFragmentDefaultUniformBuffer SetVertexUniformBuffer SetFragmentUniformBuffer SetVertexStream SetVertexTexture SetFragmentTexture SetVertexProgram SetFragmentProgram SetRegionClip SetViewport Draw DrawPrecomputed ReserveVertexDefaultUniformBuffer ReserveFragmentDefaultUniformBuffer BeginScene EndScene)
+  target_link_options(${EXE} PRIVATE -Wl,--wrap=sceGxm${f})
+endforeach()
+endif()
+if(W3D_GXM_MOCK)
+  target_compile_definitions(${EXE} PRIVATE W3D_GXM_MOCK)
+  target_sources(${EXE} PRIVATE ${ROOT}/game/tests/gxm_mock.cpp)
+  set_source_files_properties(${COMPAT}/src/c3d_gl.cpp PROPERTIES COMPILE_OPTIONS "-include;${ROOT}/game/tests/gxm_mock.h")
+endif()
 if(VITA)
   # vita-elf-create appends its SCE module data after segment 0 (the code); when the code happens to end just before the
   # data segment's 64 KB boundary there is no room ("Cannot allocate ... segment 1 overlaps", a crash). The pad (read-only
   # data, at the end of the code segment) moves that end; change W3D_ELF_PAD if the error ever comes back.
   set(W3D_ELF_PAD "45056" CACHE STRING "bytes of read-only padding at the end of the code segment")
   target_compile_definitions(${EXE} PRIVATE W3D_ELF_PAD=${W3D_ELF_PAD})
-  # the frame replay of `.dbg profiler floor` writes the GL library's calls to the graphics chip down (gxm_replay.cpp)
-  foreach(f IN ITEMS SetCullMode SetFrontDepthFunc SetBackDepthFunc SetFrontDepthWriteEnable SetBackDepthWriteEnable SetFrontDepthBias SetBackDepthBias SetFrontPolygonMode SetBackPolygonMode SetFrontStencilRef SetBackStencilRef SetFrontStencilFunc SetBackStencilFunc SetFrontFragmentProgramEnable SetBackFragmentProgramEnable SetVertexDefaultUniformBuffer SetFragmentDefaultUniformBuffer SetVertexUniformBuffer SetFragmentUniformBuffer SetVertexStream SetVertexTexture SetFragmentTexture SetVertexProgram SetFragmentProgram SetRegionClip SetViewport Draw DrawPrecomputed ReserveVertexDefaultUniformBuffer ReserveFragmentDefaultUniformBuffer BeginScene EndScene)
-    target_link_options(${EXE} PRIVATE -Wl,--wrap=sceGxm${f})
-  endforeach()
   # WoWVita: -O3 on the Vita (the 3DS build's level; the game is CPU-bound there too)
   target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon -O3)
+  # Link-time optimisation: the compiler optimises across files. -DW3D_LTO=OFF builds as before, to compare.
+  option(W3D_LTO "link-time optimisation" ON)
+  if(W3D_LTO)
+    target_compile_options(${EXE} PRIVATE -flto)
+    target_link_options(${EXE} PRIVATE -flto=auto -mcpu=cortex-a9 -mfpu=neon -O3 -ffast-math -fno-finite-math-only)
+  endif()
   target_link_libraries(${EXE}
     vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub
     SceAppMgr_stub SceAppUtil_stub SceAudio_stub SceCtrl_stub SceTouch_stub SceCommonDialog_stub SceDisplay_stub

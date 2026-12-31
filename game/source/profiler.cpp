@@ -23,6 +23,7 @@ extern "C" void compatReplayStart();
 extern "C" int compatReplayText(char* out, int size);
 
 extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
+extern "C" bool compatDirect(int on, uint32_t* direct, uint32_t* kinds, uint32_t* refused);
 
 namespace prof {
 namespace {
@@ -87,6 +88,12 @@ void flushStage() {
     const uint32_t views = g_gl.views - stageViews;
     perf::event("PROFILE   clean buffer views: %u / %u (%.1f%%) bypassed lookup and lock",
                 (unsigned)hits, (unsigned)views, views ? 100.0 * hits / views : 0.0);
+    uint32_t direct = 0, kinds = 0, refused = 0;
+    static uint32_t directSeen = 0;
+    const bool on = compatDirect(-1, &direct, &kinds, &refused);
+    perf::event("PROFILE   drawn straight on the graphics chip (%s): %u draws since the last such line; %u kinds of draw known, %u of them left to the GL library",
+                on ? "on" : "off", (unsigned)(direct - directSeen), (unsigned)kinds, (unsigned)refused);
+    directSeen = direct;
 }
 }  // namespace
 

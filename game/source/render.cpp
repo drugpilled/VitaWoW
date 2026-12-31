@@ -44,6 +44,7 @@
 #include "fx_order.hpp"
 #include "perflog.hpp"
 #include "static_batch.hpp"
+#include "grass_batch.hpp"
 #include "char_light.hpp"
 
 namespace {
@@ -911,6 +912,8 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                     C3D_TexEnv* env = C3D_GetTexEnv(0);
                     C3D_TexEnvColor(env, (u32)(hlodAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
                     C3D_DirtyTexEnv(env);
+                    // (while it comes in the real buildings are still solid: it must not hide them, so no depth)
+                    C3D_DepthTest(true, GPU_GREATER, hlodAlphaNow < 1.0f ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
                     if (hlodAlphaNow < 1.0f)
                         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
                     else
@@ -933,6 +936,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 C3D_TexEnv* env = C3D_GetTexEnv(0);
                 C3D_TexEnvColor(env, 0xFFFFFFFFu);
                 C3D_DirtyTexEnv(env);
+                C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             }
             C3D_CullFace(GPU_CULL_BACK_CCW);
@@ -967,6 +971,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                     C3D_TexEnvColor(cardTint, (u32)(cardAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
                     C3D_DirtyTexEnv(cardTint);
                     C3D_AlphaTest(true, GPU_GREATER, cardAlphaNow < 1.0f ? 0x08 : 0x80);
+                    C3D_DepthTest(true, GPU_GREATER, cardAlphaNow < 1.0f ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
                     if (cardAlphaNow < 1.0f)
                         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
                     else
@@ -986,6 +991,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 fc.tris += d.count / 3;
             }
             setGroundLight(GroundLight::Ground);
+            C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
             C3D_AlphaTest(false, GPU_ALWAYS, 0);
             C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             C3D_CullFace(GPU_CULL_BACK_CCW);
@@ -1297,6 +1303,16 @@ static std::vector<ActiveBatch> g_activeBatches;
 static bool g_batchesSorted = false;
 static int g_staticBuildsLeft = 0;
 static uint32_t g_staticBytes = 0;
+// The frame's clumps in shared buffers (grass_batch.hpp): a ring, as the GPU may still read the frames before. A clump that
+// cannot take part (or finds no room) is drawn on its own, from g_grassInst.
+constexpr uint32_t kGrassVerts = 16384, kGrassIdx = 49152;
+constexpr int kGrassBuffers = 4;
+static W3dModelVertex* g_grassV[kGrassBuffers];
+static uint16_t* g_grassI[kGrassBuffers];
+static gbatch::Builder g_grassBuilder;
+static std::vector<gbatch::Draw> g_grassDraws;
+static int g_grassRing = 0, g_grassNow = 0;   // (the buffer to fill next; the one this frame's draws read)
+static float g_grassOrigin[3];
 
 static bool staticPlan(Tile* t) {
     if (t->sstate == 1 && t->sinstances == t->instances.size()) return true;
@@ -1460,7 +1476,8 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     const float dx = g.center[0] - fr.cam[0], dy = g.center[1] - fr.cam[1], dz = g.center[2] - fr.cam[2];
     const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
     const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);
-    if (dist + g.radius > solid) return;
+    const bool was = g.mergedFrame != 0 && g_portalFrame - g.mergedFrame <= 2;
+    if (dist + g.radius > (was ? solid : solid - 4.0f)) return;   // (4 yd between joining and parting)
     if (g.state == 0) {
         if (g_staticBuildsLeft <= 0 || g_staticBytes >= kStaticCapBytes) return;
         --g_staticBuildsLeft;
@@ -1473,9 +1490,12 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
         if (g_nowMs - born < kFadeMs) return;
     }
     g.merged = true;
+    g.mergedFrame = g_portalFrame;
     if (!fr.sphere(g.center, g.radius)) return;   // every member is out of view
     const float dn = std::max(0.0f, dist - g.radius);
-    const uint8_t lod = rs.forceLod >= 0 ? (uint8_t)std::min(rs.forceLod, 2) : w3d_lod_for(dn * dn, g.maxR);
+    g.lod = rs.forceLod >= 0 ? (uint8_t)std::min(rs.forceLod, 2)
+            : was ? lodfade::lodWant(dn, g.maxR * 12.0f, g.maxR * 30.0f, g.lod) : w3d_lod_for(dn * dn, g.maxR);
+    const uint8_t lod = g.lod;
     const uint32_t gi = (uint32_t)(&g - t->sgroups.data());
     for (uint32_t k = 0; k < g.batchCount; ++k) g_activeBatches.push_back({t, g.firstBatch + k, gi, lod});
     ++fc.sbGroups;
@@ -1510,9 +1530,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (!rs.doodads && !m->building) return;
     if ((g_gtOff & kGtBuildings) && m->building) return;   // 6.46: the GPU test
     // 6.57: its block is far: the horizon's mesh stands for it. In the dissolve band both are drawn,
-    // the real thing at 1 - the mesh's alpha (hlod.cpp); only a fully-far block is skipped outright.
+    // one over the other, never both half (lodfade::comingIn); only a fully-far block is skipped outright.
     float horizonAlpha = 0.0f;
-    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) {
+    const bool pictured = in.pictured && rs.hlodStamp && t->hlodPictures == rs.hlodStamp;   // (a tree: its picture comes by its own distance)
+    if (rs.hlodStamp && in.hblock >= 0 && !pictured && t->hlodFar[in.hblock] == rs.hlodStamp) {
         horizonAlpha = t->hlodAlpha[in.hblock];
         if (horizonAlpha >= 0.97f) { ++fc.hlodSkip; ND_MISS(kNdHlod); }
     }
@@ -1567,6 +1588,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     // radius + kPortalDist, Undercity's far halls and canals in plain sight were left out and the sky showed through under the ground
     float maxD = m->interior ? (farInterior || portalGated ? fr.maxDist + in.radius : in.radius + 25.0f)
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
+    if (pictured) maxD = std::min(maxD, rs.hlodSwitch + 24.0f);
+    // (a member of a horizon block that is still real stands in the stand-in's place too: a block is 133 yd deep, and one whose range
+    // ended inside it was nowhere until the whole block turned into its mesh)
+    else if (rs.hlodStamp && in.hblock >= 0 && !m->building && !m->interior) maxD = std::max(maxD, rs.hlodSwitch + 96.0f);
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
     // A doodad just past its line whose dissolve has not finished (the auto-detail range shrank under
@@ -1597,8 +1622,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         if (!m->building && !m->interior) target = lodfade::dissolveTarget(dist, maxD);
         else if (m->building && !m->interior) {
             target = 1.0f - lodfade::smooth((dist - (maxD - kBldgFarBand)) / kBldgFarBand);
-            if (horizonAlpha > 0.0f) target = std::min(target, 1.0f - horizonAlpha);
         }
+        if (horizonAlpha > 0.0f && !m->interior) target = std::min(target, lodfade::goingOut(horizonAlpha));
         fade *= in.distFade.step(target, g_nowMs);
         if (fade < 0.03f) return;
         if (fade >= 0.97f) fade = 1.0f;
@@ -1640,6 +1665,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
 #undef ND_MISS
 }
 
+// The radius the coarse distance tests use. A member of a horizon block is drawn past its own range while its block is real
+// (collectInstance): those tests keep it to some 430 yd at the usual detail (256 at the lowest), and the instance's own test decides.
+static float quickRadius(const Instance& in) { return in.hblock >= 0 && !in.pictured ? std::max(in.radius, 8.7f) : in.radius; }
+
 // Stage 6.10: a chunk's largest radii, once every model in it is in (Tile::Chunk)
 static void chunkRadii(Tile* t, Tile::Chunk& ch) {
     Tile::Chunk c = ch;
@@ -1654,7 +1683,7 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
         if (in.radius <= 0) continue;
         if (m->interior) { c.hasI = true; c.maxRi = std::max(c.maxRi, in.radius); }
         else if (m->building) { c.hasB = true; c.maxRb = std::max(c.maxRb, in.radius); }
-        else { c.hasD = true; c.maxRd = std::max(c.maxRd, in.radius); }
+        else { c.hasD = true; c.maxRd = std::max(c.maxRd, quickRadius(in)); }
     }
     // their positions and radii side by side for the quick distance test; a building's rule is its own, and so is a failed model's
     if (t->reach.size() != 4 * t->instances.size()) t->reach.resize(4 * t->instances.size());
@@ -1663,7 +1692,7 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
         const Model* m = in.model;
         float* e = &t->reach[4 * i];
         for (int k = 0; k < 3; ++k) e[k] = in.pos[k];
-        e[3] = m->h && !m->interior && !m->building && in.radius > 0 ? in.radius : rangecull::kAlways;
+        e[3] = m->h && !m->interior && !m->building && in.radius > 0 ? quickRadius(in) : rangecull::kAlways;
     }
     c.ready = true;
     ch = c;
@@ -1959,8 +1988,17 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     }
                 };
                 const bool cross = lodFade && m->lods;
-                if (cross) drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
-                drawLevel(in->lod, in->fade * (cross ? in->lodBlend : 1.0f));
+                // (one level is solid all the time and drawn first: two half ones let the sky through)
+                if (cross && isBlended) {   // (glass and glows add up: the two levels share one brightness)
+                    drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
+                    drawLevel(in->lod, in->fade * in->lodBlend);
+                } else if (cross && in->lodBlend < 0.5f) {
+                    drawLevel(in->lodFrom, in->fade);
+                    drawLevel(in->lod, in->fade * lodfade::comingIn(in->lodBlend));
+                } else {
+                    drawLevel(in->lod, in->fade);
+                    if (cross) drawLevel(in->lodFrom, in->fade * lodfade::goingOut(in->lodBlend));
+                }
             }
         }
     }
@@ -2056,6 +2094,67 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 ++fc.sbDrawsBl[bi];
             }
         }
+    }
+    // the grass gathered into shared buffers: the solid clumps in the opaque pass, each opacity step of the fading ones in the other
+    bool grassState = false;
+    float grassUnlit = -1;
+    for (const gbatch::Draw& d : g_grassDraws) {
+        if ((d.level == gbatch::kLevels) == blendedPass) continue;
+        if ((g_gtOff & kGtAlphaKey) && d.blend == W3D_BLEND_ALPHAKEY) continue;
+        if (!grassState) {
+            grassState = true;
+            bindProgram(g_modelSh);
+            C3D_SetAttrInfo(&g_modelAttr);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_DirtyTexEnv(env);
+            resetStages(fogStage(2));
+            setFogUniform(*g_boundModelSh, rs.fog, true);
+            setUvIdentity();
+            mvsLight(kSun[0], kSun[1], kSun[2], 0);   // (world space: the clumps are turned already)
+            C3D_Mtx mv;
+            camRelative(&mv, view, g_grassOrigin, cam.pos);
+            mvsMV(mv);
+            C3D_BufInfo* buf = C3D_GetBufInfo();
+            BufInfo_Init(buf);
+            BufInfo_Add(buf, g_grassV[g_grassNow], sizeof(W3dModelVertex), 3, 0x210);
+            mvsScale(gbatch::kUnit, gbatch::kUnit, gbatch::kUnit, W3D_MODEL_UV_SCALE);
+            mvsOffset(0, 0, 0, 0);
+        }
+        setModelBlend(d.blend, d.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+        setPartFog(*g_boundModelSh, rs.fog, d.blend, d.flags);
+        const bool fading = d.level < gbatch::kLevels;
+        if (fading) {
+            C3D_AlphaTest(d.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+        }
+        const bool wantConst = fading && d.blend == W3D_BLEND_OPAQUE;
+        const u32 want = fading ? (0x00FFFFFFu | (u32)(d.level * 255 / gbatch::kLevels) << 24) : 0xFFFFFFFFu;
+        if (wantConst != tintAlphaConst || want != tintNow) {
+            tintAlphaConst = wantConst;
+            tintNow = want;
+            if (wantConst) {
+                C3D_TexEnvSrc(tintEnv, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                C3D_TexEnvFunc(tintEnv, C3D_RGB, GPU_MODULATE);
+                C3D_TexEnvSrc(tintEnv, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+                C3D_TexEnvFunc(tintEnv, C3D_Alpha, GPU_REPLACE);
+            } else {
+                C3D_TexEnvSrc(tintEnv, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
+            }
+            C3D_TexEnvColor(tintEnv, want);
+            C3D_DirtyTexEnv(tintEnv);
+        }
+        const float unlit = (d.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
+        if (unlit != grassUnlit) {
+            setModelLight(*g_boundModelSh, outdoorLight(), unlit);
+            setModelGlow(*g_boundModelSh, 0);
+            grassUnlit = unlit;
+        }
+        bc.bind(0, d.tex ? (GpuTex*)d.tex : streamerWhiteTexture(), fc);
+        drawFlush();
+        C3D_DrawElements(GPU_TRIANGLES, d.count, C3D_UNSIGNED_SHORT, g_grassI[g_grassNow] + d.first);
+        ++fc.drawCalls;
+        fc.tris += d.count / 3;
     }
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -2181,6 +2280,7 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
     C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
     C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu);
     u32 tintNow = 0xFFFFFFFFu;
+    bool tintAlphaConst = false;
     BindCache bc;
     for (int pass = 0; pass < 2; ++pass) {   // opaque, then blended
         for (const WornDraw& w : g_worn) {
@@ -2200,6 +2300,25 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
                 if (blended != (pass == 1)) continue;
                 setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
                 setPartFog(g_modelSh, rs.fog, sm.blend, sm.flags);
+                const bool fading = (w.tint >> 24) != 0xFFu;   // (its wearer is appearing or at the far edge)
+                if (fading && !blended) {
+                    C3D_AlphaTest(sm.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
+                    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+                }
+                const bool constAlpha = fading && sm.blend == W3D_BLEND_OPAQUE;   // (an opaque part ignores its texture's alpha)
+                if (constAlpha != tintAlphaConst) {
+                    tintAlphaConst = constAlpha;
+                    if (constAlpha) {
+                        C3D_TexEnvSrc(tintEnv, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                        C3D_TexEnvFunc(tintEnv, C3D_RGB, GPU_MODULATE);
+                        C3D_TexEnvSrc(tintEnv, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+                        C3D_TexEnvFunc(tintEnv, C3D_Alpha, GPU_REPLACE);
+                    } else {
+                        C3D_TexEnvSrc(tintEnv, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                        C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
+                    }
+                    C3D_DirtyTexEnv(tintEnv);
+                }
                 bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
                 if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
                 setModelLight(g_modelSh, w.lit, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
@@ -2628,8 +2747,10 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         Mtx_Scale(&mv, s, s, s);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_skinSh.uMV, &mv);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLight, lightObj[0], lightObj[1], lightObj[2], 0);
-        for (int w = 0; w < ci.wornCount && ci.fade >= 0.6f; ++w) {   // item models: queued with their own matrix, drawn after the creatures
-            // (6.12: a unit that is still appearing gets its helmet and weapons when it is more than half there)
+        // item models: queued with their own matrix, drawn after the creatures; they fade with the body (a ghost's stay as before:
+        // none while it is at most half there)
+        const bool ghostly = (ci.tint & 0x00FFFFFFu) != 0x00FFFFFFu;
+        for (int w = 0; w < ci.wornCount && ci.fade >= (ghostly ? 0.6f : 0.03f); ++w) {
             const CreatureInstance::Worn& wi = ci.worn[w];
             if (!wi.model || !wi.model->h || wi.model->state != AssetState::Ready || !wi.model->texturesReady()) continue;
             if (wi.bone < 0 || (u32)wi.bone >= h->boneCount) continue;
@@ -3294,6 +3415,10 @@ void rendererInit() {
     AttrInfo_AddLoader(&g_fxAttr, 2, GPU_UNSIGNED_BYTE, 4);
     g_pose.reserve(256);
     buildFx();
+    for (int i = 0; i < kGrassBuffers; ++i) {   // (no memory: the clumps are drawn one by one)
+        g_grassV[i] = (W3dModelVertex*)linearMemAlign(sizeof(W3dModelVertex) * kGrassVerts, 16);
+        g_grassI[i] = (uint16_t*)linearAlloc(sizeof(uint16_t) * kGrassIdx);
+    }
     buildSky();
     buildMarker();
     buildRing();
@@ -3326,6 +3451,13 @@ void rendererShutdown() {
     for (int b = 0; b < 3; ++b) if (g_celBuf[b]) { linearFree(g_celBuf[b]); g_celBuf[b] = nullptr; }
     if (g_skyI) linearFree(g_skyI);
     if (g_markerV) linearFree(g_markerV);
+    for (int i = 0; i < kGrassBuffers; ++i) {
+        if (g_grassV[i]) linearFree(g_grassV[i]);
+        if (g_grassI[i]) linearFree(g_grassI[i]);
+        g_grassV[i] = nullptr;
+        g_grassI[i] = nullptr;
+    }
+    g_grassDraws.clear();
 }
 
 static float g_iod = 0;
@@ -3480,6 +3612,31 @@ static void sunInModel(const float rot[3], float out[3]) {
 // WoWVita: ground effects (grass clumps, flowers) - the GRAS entry of a tile (w3d_grass.h) says which effect each 8 x 8 cell has;
 // the clumps are placed by a hash (the same every time), kept per chunk once built, and only the ones near the camera are drawn.
 static std::vector<Instance> g_grassInst;
+static bool grassGather(const Tile::GClump& g, float fade) {
+    Model* m = g.m;
+    if (!g_grassV[g_grassRing] || !g_grassI[g_grassRing]) return false;
+    if (m->grassBatch < 0) m->grassBatch = !m->meshHidden && !m->fx && !m->fxAnim.a && !m->uva && gbatch::eligible(m->blob, m->size) ? 1 : 0;
+    if (!m->grassBatch) return false;
+    const int level = gbatch::levelOf(fade);
+    if (!level) return true;   // too faint to leave a pixel
+    static std::vector<uintptr_t> keys;
+    keys.resize(m->h->submeshCount);
+    for (uint32_t s = 0; s < m->h->submeshCount; ++s)
+        keys[s] = (uintptr_t)(m->subs[s].tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[m->subs[s].tex]);
+    const auto& yaw = draws::grassYaw(g.yaw);
+    return g_grassBuilder.add(m->blob, keys.data(), g.pos, yaw.c, yaw.s, g.scale, level);
+}
+static void grassFinish() {
+    g_grassDraws.clear();
+    if (!g_grassBuilder.indices()) return;
+    W3dModelVertex* v = g_grassV[g_grassRing];
+    uint16_t* idx = g_grassI[g_grassRing];
+    g_grassBuilder.finish(v, idx, g_grassDraws);
+    GSPGPU_FlushDataCache(v, g_grassBuilder.verts() * sizeof(W3dModelVertex));
+    GSPGPU_FlushDataCache(idx, g_grassBuilder.indices() * sizeof(uint16_t));
+    g_grassNow = g_grassRing;
+    g_grassRing = (g_grassRing + 1) % kGrassBuffers;
+}
 static uint32_t g_gdChunks = 0, g_gdCells = 0, g_gdNoModel = 0, g_gdNoGround = 0, g_gdPlaced = 0;   // (the grass diagnostic)
 static uint32_t g_grassHash(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
@@ -3531,6 +3688,8 @@ static void grassBuildChunk(Tile* t, int ci) {
 }
 static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     g_grassInst.clear();
+    g_grassDraws.clear();
+    fc.grassDrawn = 0;
     if (rs.grass <= 0 || rs.underwater) return;
     // Density (rs.grass: Low/Medium/High) and render distance (rs.grassDist: Near/Medium/Far/Max) are separate settings now;
     // density still decides how much of what's in range is kept (keep, thinned by the clump's hashed "keep" value) and the
@@ -3602,8 +3761,16 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
     }
     grassDrawnLast.clear();
     for (const Cand& c : cands) grassDrawnLast.insert(c.g);
+    for (int k = 0; k < 3; ++k) g_grassOrigin[k] = floorf(fr.cam[k] / 16.0f) * 16.0f;   // (moves in steps: positions round the same way)
+    g_grassBuilder.begin(g_grassOrigin, kGrassVerts, kGrassIdx);
+    uint32_t gathered = 0;
     for (const Cand& c : cands) {
         const Tile::GClump& g = *c.g;
+        if (grassGather(g, c.fade)) {
+            ++gathered;
+            if (c.fade < 1.0f) ++fc.fading;
+            continue;
+        }
         Instance in{};
         in.model = g.m;
         memcpy(in.pos, g.pos, sizeof in.pos);
@@ -3622,12 +3789,13 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         in.model->visible.push_back(&in);
         if (in.fade < 1.0f) ++fc.fading;
     }
-    fc.grassDrawn = (uint32_t)g_grassInst.size();
+    grassFinish();
+    fc.grassDrawn = gathered + (uint32_t)g_grassInst.size();
 }
-static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita diagnostic: every 10 s in perf_events.txt
+static void grassDiag(const RenderSettings& rs, uint64_t nowMs, uint32_t drawn) {   // WoWVita diagnostic: every 10 s in perf_events.txt
     static uint64_t next = 0;
     static uint32_t maxDrawn = 0;
-    maxDrawn = std::max(maxDrawn, (uint32_t)g_grassInst.size());
+    maxDrawn = std::max(maxDrawn, drawn);
     if (nowMs < next) return;
     if (next) {
         uint32_t tiles = 0, withGrass = 0, clumps = 0;
@@ -3644,7 +3812,7 @@ static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita d
 static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc, const std::vector<SceneModel>* effects) {
     collectModels(fr, rs, fc);   // doodads (if enabled) and buildings
     collectGrass(fr, rs, fc);
-    grassDiag(rs, g_nowMs);
+    grassDiag(rs, g_nowMs, fc.grassDrawn);
     g_effInst.clear();
     if (effects) {
         g_effInst.reserve(effects->size());
@@ -3692,6 +3860,7 @@ static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounter
 static void clearVisible() {   // per-frame instance pointers: tiles / models may be freed before the next frame
     for (Model* m : g_activeModels) { m->visible.clear(); m->fadeCount = 0; }
     g_activeModels.clear();
+    g_grassDraws.clear();
     g_activeBatches.clear();   // 6.44: points into tiles that may be freed before the next frame (and the login scene draws none)
     g_mvReady = false;
 }

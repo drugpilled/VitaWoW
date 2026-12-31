@@ -22,7 +22,7 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::GrassSky, "Update grass and sky", "Grass and animated skies, for a pack made before them."},
         {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp)."},
         {Preset::Language, "Update language only", "Add the picked language to an existing conversion (lang/<locale>/). Run again per language."},
-        {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below."},
+        {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow visibility lists (cities and dungeons) are an option below."},
     };
     return v;
 }
@@ -99,6 +99,14 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(w3gui::hlodStep(pack, name));
             if (pvs) v.push_back(w3gui::pvsStep(pack, name, c));
         }
+        if (pvs) v.push_back(w3gui::pvsDungeonStep(out));
+    };
+    auto visibilityOnly = [&] {   // ticked without the horizon meshes: the lists alone
+        for (int c : {0, 1}) {
+            const std::string name = "map" + std::to_string(c) + ".w3dp";
+            v.push_back(w3gui::pvsStep(joinPath(out, name), name, c));
+        }
+        v.push_back(w3gui::pvsDungeonStep(out));
     };
     auto offlineTexts = [&](const std::string& destDir) {
         // Bundled open-source offline translations for the picked language, copied in
@@ -122,6 +130,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(conv("The whole game (interface, sound, every map and dungeon)", "log_all.txt", {"--all", "--vita", "-o", out}));
             offlineTexts(out);
             if (horizonAfter) horizon(false);
+            else if (pvs) visibilityOnly();
             break;
         case Preset::Texts:
             v.push_back(conv("Text files", "log_texts.txt", {"--texts-only", "-o", joinPath(out, "texts.w3dp")}));

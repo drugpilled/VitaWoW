@@ -1,6 +1,6 @@
-// inflate.cpp — canonical-Huffman inflate in the style of zlib's "puff":
-// decodes one bit at a time, which is plenty for a few KB of update packets per
-// second and keeps the code small and easy to check.
+// inflate.cpp — canonical-Huffman inflate in the style of zlib's "puff", with a
+// lookup table for the short codes: the offline world pack is tens of MB, and one
+// bit at a time took most of its loading time on the Vita.
 #include "inflate.hpp"
 
 #include <cstring>
@@ -17,6 +17,16 @@ struct BitIn {
     uint32_t buf = 0;
     int cnt = 0;
     bool err = false;
+    // takes what is there, up to 25 bits, without failing at the end
+    void fill() {
+        while (cnt <= 24 && pos < n) { buf |= (uint32_t)p[pos++] << cnt; cnt += 8; }
+    }
+    // whole bytes read ahead but not used go back
+    void unread() {
+        pos -= (size_t)(cnt / 8);
+        cnt %= 8;
+        buf &= (1u << cnt) - 1;
+    }
     int bits(int k) {
         while (cnt < k) {
             if (pos >= n) { err = true; return 0; }
@@ -33,11 +43,13 @@ struct BitIn {
 struct Huff {
     uint16_t count[kMaxBits + 1];
     uint16_t sym[288];
+    uint16_t fast[1 << 9];   // next 9 bits -> symbol << 4 | length; 0 = a longer code (or none)
 };
 
 // Returns 0 for a complete code, >0 for an incomplete one, <0 for an over-subscribed one.
 int build(Huff& h, const uint8_t* len, int n) {
     memset(h.count, 0, sizeof h.count);
+    memset(h.fast, 0, sizeof h.fast);
     for (int s = 0; s < n; ++s) h.count[len[s]]++;
     if (h.count[0] == n) return 0;   // no codes: complete, but decoding fails
     int left = 1;
@@ -51,10 +63,24 @@ int build(Huff& h, const uint8_t* len, int n) {
     for (int l = 1; l < kMaxBits; ++l) offs[l + 1] = (uint16_t)(offs[l] + h.count[l]);
     for (int s = 0; s < n; ++s)
         if (len[s]) h.sym[offs[len[s]]++] = (uint16_t)s;
+    // canonical codes in order; the stream holds them first bit lowest, so each is turned round
+    for (int l = 1, code = 0, index = 0; l <= 9; ++l, code <<= 1)
+        for (int k = 0; k < h.count[l]; ++k, ++code, ++index) {
+            int turned = 0;
+            for (int b = 0; b < l; ++b) turned |= ((code >> b) & 1) << (l - 1 - b);
+            for (int at = turned; at < (1 << 9); at += 1 << l) h.fast[at] = (uint16_t)(h.sym[index] << 4 | l);
+        }
     return left;
 }
 
-int decode(BitIn& in, const Huff& h) {
+inline int decode(BitIn& in, const Huff& h) {
+    in.fill();
+    const uint16_t e = h.fast[in.buf & 511u];
+    if (e && (e & 15) <= in.cnt) {
+        in.buf >>= e & 15;
+        in.cnt -= e & 15;
+        return e >> 4;
+    }
     int code = 0, first = 0, index = 0;
     for (int l = 1; l <= kMaxBits; ++l) {
         code |= in.bits(1);
@@ -95,8 +121,12 @@ bool codes(BitIn& in, Bytes& out, size_t base, const Huff& lencode, const Huff& 
             if (in.err) return false;
             if (dist > out.size() - base) return false;   // reaches before the stream start
             if (out.size() - base + len > maxOut) return false;
-            size_t from = out.size() - dist;
-            for (size_t i = 0; i < len; ++i) out.push_back(out[from + i]);   // may overlap
+            const size_t at = out.size();
+            out.resize(at + len);
+            uint8_t* to = out.data() + at;
+            const uint8_t* from = to - dist;
+            if (dist >= len) memcpy(to, from, len);
+            else for (size_t i = 0; i < len; ++i) to[i] = from[i];   // overlaps itself
         }
     }
 }
@@ -170,6 +200,7 @@ bool inflateRaw(const uint8_t* src, size_t n, Bytes& out, size_t maxOut, size_t*
         int type = in.bits(2);
         if (in.err) return false;
         if (type == 0) {   // stored
+            in.unread();
             in.buf = 0;
             in.cnt = 0;    // discard to byte boundary
             if (in.pos + 4 > n) return false;
@@ -188,6 +219,7 @@ bool inflateRaw(const uint8_t* src, size_t n, Bytes& out, size_t maxOut, size_t*
             return false;
         }
     } while (!last);
+    in.unread();
     if (consumed) *consumed = in.pos;   // bits left in 'buf' belong to the last byte read
     return true;
 }
@@ -197,6 +229,12 @@ uint32_t adler32(const uint8_t* p, size_t n) {
     while (n) {
         size_t k = n < 5552 ? n : 5552;
         n -= k;
+        for (; k >= 16; k -= 16, p += 16) {   // sixteen at once: b gains 16 times the old a, and each byte by its place
+            uint32_t sum = 0, weighed = 0;
+            for (int i = 0; i < 16; ++i) { sum += p[i]; weighed += (uint32_t)(16 - i) * p[i]; }
+            b += 16 * a + weighed;
+            a += sum;
+        }
         while (k--) { a += *p++; b += a; }
         a %= 65521;
         b %= 65521;

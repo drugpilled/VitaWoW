@@ -17,11 +17,16 @@
 //       floors clustered into height levels (a gap over 3 yd starts a new one), each level the union of its eyes' views. Occluders
 //       only what the client surely draws (doodads within 40 + occrange x radius); candidates within 40 + maxrange x radius. Then
 //       a check: random cameras in the area in the client's view, the file read back - "MISSING" lists what was seen but culled.
+//       --dungeon: the whole map (no --around), floors on buildings only: for instance maps.
 //       Writes map<ID>.pvs and map<ID>.pvs.txt.
+//   A graphics card with OpenGL 4.5 draws eyes beside the processor (occ_gpu.cpp), its file differing slightly (a finer test);
+//   --no-gpu: the processor alone
+//   w3docc --pvs-dungeons <folder>   --pvs --dungeon for every dungeon / raid pack there
 //   w3docc --hlod <map.w3dp> [--around x y radius ...] [--switch 160] [-o file.hlod]
 //       6.57: the horizon - per 133-yd block of every tile (or of the tiles in the areas) one coarse mesh of its buildings (outside
 //       groups, interior groups with portals) and large doodads, two levels, coloured from the textures (common/w3d_hlod.h).
 //       Writes map<ID>.hlod and map<ID>.hlod.txt.
+#include "occ_gpu.hpp"
 #include "w3d_format.h"
 #include "w3d_dxt.h"
 #include "w3d_pvs.h"
@@ -40,6 +45,7 @@
 #include <functional>
 #include <array>
 #include <atomic>
+#include <future>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -51,11 +57,26 @@
 #include <set>
 #include <string>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
 namespace {
+
+// The converter window's progress bar reads "@progress done total" lines; not printed to a console.
+static void guiProgress(size_t done, size_t total) {
+#ifdef _WIN32
+    static const bool piped = !_isatty(_fileno(stdout));
+#else
+    static const bool piped = !isatty(fileno(stdout));
+#endif
+    if (piped && total) { std::printf("@progress %zu %zu\n", done, total); std::fflush(stdout); }
+}
 
 static bool seek64(FILE* f, uint64_t off) {
 #ifdef _WIN32
@@ -332,13 +353,14 @@ uint32_t rasterTri(Target& t, const View& v, const float a[3], const float b[3],
             if (hidden) continue;
         }
         const float ia = 1.0f / area;
+        const double X = std::max(fabsf((float)x0), fabsf((float)x1)) + 1.0, ad = fabs((double)ia);
+        const double b0 = ((double)sy[i1] - sy[i2]) * ia, b1 = ((double)sy[i2] - sy[i0]) * ia;
         for (int y = y0; y <= y1; ++y) {
             const float py = (float)y + 0.5f;
             // 6.54e: only the part of the row inside the three edges (w = a + b px along the row; the margin covers the float sums below)
-            const double X = std::max(fabsf((float)x0), fabsf((float)x1)) + 1.0, ad = fabs((double)ia);
             const double d1 = (double)sy[i1] - py, d2 = (double)sy[i2] - py, d0 = (double)sy[i0] - py;
-            const double a0 = ((double)sx[i1] * d2 - (double)sx[i2] * d1) * ia, b0 = ((double)sy[i1] - sy[i2]) * ia;
-            const double a1 = ((double)sx[i2] * d0 - (double)sx[i0] * d2) * ia, b1 = ((double)sy[i2] - sy[i0]) * ia;
+            const double a0 = ((double)sx[i1] * d2 - (double)sx[i2] * d1) * ia;
+            const double a1 = ((double)sx[i2] * d0 - (double)sx[i0] * d2) * ia;
             const double e0 = kFloatErr * ad * ((fabs(sx[i1]) + X) * fabs(d2) + (fabs(sx[i2]) + X) * fabs(d1)) + 1e-6;
             const double e1 = kFloatErr * ad * ((fabs(sx[i2]) + X) * fabs(d0) + (fabs(sx[i0]) + X) * fabs(d2)) + 1e-6;
             int xs = x0, xe = x1;
@@ -521,14 +543,16 @@ uint32_t insideKey(const Scene& sc, const float p[3], const std::vector<uint32_t
 }
 
 struct Pick { bool drawn = false, occluder = false, target = false; uint8_t lod = 0; };
-Pick pickInstance(const Inst& in, const View& v, const Rules& o, uint32_t inside) {
+// anyWay: whichever way the camera looks (the graphics card draws all six faces from one list)
+Pick pickInstance(const Inst& in, const View& v, const Rules& o, uint32_t inside, bool anyWay = false) {
     Pick p;
     const ModelData& m = *in.m;
     const float dx = in.pos[0] - v.cam[0], dy = in.pos[1] - v.cam[1], dz = in.pos[2] - v.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
     if (in.kind == kDoodad) {
         const float far = 40.0f + std::max({o.range, o.occRange, o.targetRange}) * in.radius;
-        if (d2 > far * far || !v.sphere(in.pos, in.radius)) return p;
+        const float reach = v.maxDist + in.radius;
+        if (d2 > far * far || (anyWay ? d2 > reach * reach : !v.sphere(in.pos, in.radius))) return p;
         const float dr = 40.0f + o.range * in.radius, oc = 40.0f + o.occRange * in.radius, tg = 40.0f + o.targetRange * in.radius;
         p.drawn = d2 <= dr * dr;
         p.occluder = d2 <= oc * oc;
@@ -539,7 +563,8 @@ Pick pickInstance(const Inst& in, const View& v, const Rules& o, uint32_t inside
         // 6.56: an interior group from outside to the draw distance, as the client now (WoWee: no culling outdoors)
         float maxD = in.kind == kExterior || (o.interiorFar && in.m->portals && in.linked) ? v.maxDist + in.radius : in.radius + 25.0f;
         if (in.kind == kInterior && inside != ~0u && in.bkey == inside) maxD = in.radius + 70.0f;
-        if (d2 > maxD * maxD || !v.sphere(in.pos, in.radius)) return p;
+        const float reach = v.maxDist + in.radius;
+        if (d2 > maxD * maxD || (anyWay ? d2 > reach * reach : !v.sphere(in.pos, in.radius))) return p;
         p.drawn = p.occluder = true;
     }
     if (!p.drawn && !p.occluder && !p.target) return p;
@@ -649,6 +674,118 @@ bool sphereHidden(const Target& t, const View& v, const float c[3], float r, int
     return true;
 }
 
+// Whether nothing inside a box (its 8 corners in the world) can show in the view: wholly behind the near plane, off the screen, or
+// behind everything drawn where it would be. Tighter than the sphere test; a box reaching the near plane is never called hidden.
+bool boxHidden(const Target& t, const View& v, const float (*corner)[3]) {
+    float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f, zn = 1e30f;
+    const float kx = 0.5f * (float)t.W / v.tanH, ky = 0.5f * (float)t.H / v.tanV;
+    int behind = 0;
+    for (int c = 0; c < 8; ++c) {
+        float vc[3];
+        v.toView(corner[c], vc);
+        if (vc[2] < kNear * 0.99f) { ++behind; continue; }   // (nothing of it can be drawn there)
+        if (vc[2] < kNear * 1.01f) return false;
+        const float iz = 1.0f / vc[2];
+        const float sx = 0.5f * (float)t.W + vc[0] * iz * kx, sy = 0.5f * (float)t.H - vc[1] * iz * ky;
+        x0 = std::min(x0, sx); x1 = std::max(x1, sx); y0 = std::min(y0, sy); y1 = std::max(y1, sy); zn = std::min(zn, vc[2]);
+    }
+    if (behind == 8) return true;
+    if (behind) return false;
+    const int X0 = std::max(0, (int)floorf(x0) - 1), X1 = std::min(t.W - 1, (int)ceilf(x1) + 1);
+    const int Y0 = std::max(0, (int)floorf(y0) - 1), Y1 = std::min(t.H - 1, (int)ceilf(y1) + 1);
+    if (X0 > X1 || Y0 > Y1) return true;
+    const float invNear = 1.0f / zn;
+    for (int by = Y0 >> 3; by <= (Y1 >> 3); ++by)
+        for (int bx = X0 >> 3; bx <= (X1 >> 3); ++bx) {
+            if (t.blockFar(bx, by) * 1.0005f >= invNear) continue;
+            for (int y = std::max(Y0, by * 8); y <= std::min(Y1, by * 8 + 7); ++y)
+                for (int x = std::max(X0, bx * 8); x <= std::min(X1, bx * 8 + 7); ++x)
+                    if (t.inv[(size_t)y * t.W + x] * 1.0005f < invNear) return false;
+        }
+    return true;
+}
+
+// Big meshes are walked in chunks of consecutive triangles, each with its box: a chunk that cannot show is skipped whole.
+constexpr uint32_t kChunk = 24;   // triangles
+struct Box { float lo[3], hi[3]; };
+void grow(Box& b, const float p[3]) {
+    for (int k = 0; k < 3; ++k) { b.lo[k] = std::min(b.lo[k], p[k]); b.hi[k] = std::max(b.hi[k], p[k]); }
+}
+const Box kNoBox = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+
+// the chunk boxes of one instance's submesh (in the world; kept per thread)
+const std::vector<Box>& modelChunks(const Inst& in, uint32_t first, uint32_t count) {
+    static thread_local std::map<std::pair<const void*, uint64_t>, std::vector<Box>> kept;
+    std::vector<Box>& b = kept[{&in, (uint64_t)first << 32 | count}];
+    if (b.empty()) {
+        const ModelData& m = *in.m;
+        const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
+        const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + m.h->offIndices);
+        for (uint32_t k = first; k + 2 < first + count; k += 3) {
+            if ((k - first) % (kChunk * 3) == 0) b.push_back(kNoBox);
+            for (int q = 0; q < 3; ++q) {
+                float w[3];
+                worldVert(in, mv[mi[k + q]], w);
+                grow(b.back(), w);
+            }
+        }
+    }
+    return b;
+}
+
+bool boxHidden(const Target& t, const View& v, const Box& b) {
+    float c[8][3];
+    for (int i = 0; i < 8; ++i)
+        for (int k = 0; k < 3; ++k) c[i][k] = (i >> k & 1) ? b.hi[k] + 0.02f : b.lo[k] - 0.02f;
+    return boxHidden(t, v, c);
+}
+
+// forTris, without the chunks that cannot show in this view
+template <class F>
+void forTrisSeen(const Target& t, const View& view, const Inst& in, uint32_t s, uint8_t lod, F&& fn) {
+    const ModelData& m = *in.m;
+    const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
+    const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + m.h->offIndices);
+    uint32_t first, count;
+    submeshRange(m, s, lod, first, count);
+    const std::vector<Box>& boxes = modelChunks(in, first, count);
+    for (size_t c = 0; c < boxes.size(); ++c) {
+        if (boxHidden(t, view, boxes[c])) continue;
+        const uint32_t end = std::min(first + count, first + (uint32_t)(c + 1) * kChunk * 3);
+        for (uint32_t k = first + (uint32_t)c * kChunk * 3; k + 2 < end; k += 3) {
+            float w[3][3];
+            for (int q = 0; q < 3; ++q) worldVert(in, mv[mi[k + q]], w[q]);
+            if (!fn(w)) return;
+        }
+    }
+}
+
+// the chunk boxes of one ground batch at one detail level (kept per thread)
+template <class F>
+void terrTrisSeen(const Target& t, const View& view, const W3dTerrainHeader* h, const W3dTerrainVertex* tv, const uint16_t* ix,
+                  uint32_t first, uint32_t count, F&& fn) {
+    static thread_local std::map<std::pair<const void*, uint64_t>, std::vector<Box>> kept;
+    std::vector<Box>& boxes = kept[{h, (uint64_t)first << 32 | count}];
+    if (boxes.empty())
+        for (uint32_t k = first; k + 2 < first + count; k += 3) {
+            if ((k - first) % (kChunk * 3) == 0) boxes.push_back(kNoBox);
+            for (int q = 0; q < 3; ++q) {
+                float w[3];
+                terrVert(h, tv[ix[k + q]], w);
+                grow(boxes.back(), w);
+            }
+        }
+    for (size_t c = 0; c < boxes.size(); ++c) {
+        if (boxHidden(t, view, boxes[c])) continue;
+        const uint32_t end = std::min(first + count, first + (uint32_t)(c + 1) * kChunk * 3);
+        for (uint32_t k = first + (uint32_t)c * kChunk * 3; k + 2 < end; k += 3) {
+            float w[3][3];
+            for (int q = 0; q < 3; ++q) terrVert(h, tv[ix[k + q]], w[q]);
+            if (!fn(w)) return;
+        }
+    }
+}
+
 // Renders one view. seen (not detail): marks seen doodads (instance index) and ground batches (kGround | index).
 void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, Target& t, bool detail, EyeResult* er,
                std::vector<uint32_t>* seen, const std::vector<uint32_t>* cand = nullptr) {
@@ -693,7 +830,7 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
             for (uint32_t s = 0; s < m.h->submeshCount; ++s) {
                 if (m.subs[s].blend != W3D_BLEND_OPAQUE) continue;
                 const bool cull = !(m.subs[s].flags & W3D_SUBF_TWO_SIDED);
-                forTris(in, s, oc.lod, [&](float (*w)[3]) {
+                forTrisSeen(t, v, in, s, oc.lod, [&](float (*w)[3]) {
                     if (cull && !frontFacing(w[0], w[1], w[2], v.cam, sc.modelSign)) return true;
                     float vv[3][3];
                     for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
@@ -715,12 +852,13 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
         const float dn = sqrtf(dx * dx + dy * dy + dz * dz) - b.rad;
         const int lod = dn < 40.0f ? 0 : dn < 140.0f ? 1 : 2;   // (the client's W3D_TERRAIN_LOD1 / LOD2_DIST)
         const uint32_t first = bt.firstIndex[lod], count = bt.indexCount[lod];
-        for (uint32_t k = first; k + 2 < first + count; k += 3) {
-            float w[3][3], vv[3][3];
-            for (int q = 0; q < 3; ++q) { terrVert(h, tv[ix[k + q]], w[q]); v.toView(w[q], vv[q]); }
-            if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) continue;
+        terrTrisSeen(t, v, h, tv, ix, first, count, [&](float (*w)[3]) {
+            if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) return true;
+            float vv[3][3];
+            for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
             rasterTri(t, v, vv[0], vv[1], vv[2], kGround | (uint32_t)bi, true);
-        }
+            return true;
+        });
     }
     // what is seen of the written ones
     // (6.54e: kept per thread and cleared where set - not the whole scene's size per face)
@@ -756,12 +894,14 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
             const float dx = b.c[0] - v.cam[0], dy = b.c[1] - v.cam[1], dz = b.c[2] - v.cam[2];
             const float dn = sqrtf(dx * dx + dy * dy + dz * dz) - b.rad;
             const int lod = dn < 40.0f ? 0 : dn < 140.0f ? 1 : 2;
-            for (uint32_t k = bt.firstIndex[lod]; k + 2 < bt.firstIndex[lod] + bt.indexCount[lod] && !tbMark[bi]; k += 3) {
-                float w[3][3], vv[3][3];
-                for (int q = 0; q < 3; ++q) { terrVert(h, tv[ix[k + q]], w[q]); v.toView(w[q], vv[q]); }
-                if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) continue;
-                if (conservativeSeen(t, v, vv[0], vv[1], vv[2])) { tbMark[bi] = 1; setList.push_back(kGround | (uint32_t)bi); }
-            }
+            terrTrisSeen(t, v, h, tv, ix, bt.firstIndex[lod], bt.indexCount[lod], [&](float (*w)[3]) {
+                if (!frontFacing(w[0], w[1], w[2], v.cam, sc.windSign)) return true;
+                float vv[3][3];
+                for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
+                if (!conservativeSeen(t, v, vv[0], vv[1], vv[2])) return true;
+                tbMark[bi] = 1; setList.push_back(kGround | (uint32_t)bi);
+                return false;
+            });
         }
     // the doodads (6.54d: and WMO groups) asked about: every part tested (a cut-out / blended part, or an opaque one that left no pixel)
     for (const Later& l : later) {
@@ -774,7 +914,7 @@ void renderEye(const Scene& sc, const View& v, const Rules& o, uint32_t inside, 
         for (uint32_t s = 0; s < m.h->submeshCount && (detail || !px); ++s) {
             if (detail && m.subs[s].blend == W3D_BLEND_OPAQUE && p.occluder) continue;   // (written above: counted already)
             const bool cull = m.subs[s].blend == W3D_BLEND_OPAQUE && !(m.subs[s].flags & W3D_SUBF_TWO_SIDED);
-            forTris(in, s, l.lod, [&](float (*w)[3]) {
+            forTrisSeen(t, v, in, s, l.lod, [&](float (*w)[3]) {
                 if (cull && !frontFacing(w[0], w[1], w[2], v.cam, sc.modelSign)) return true;
                 float vv[3][3];
                 for (int q = 0; q < 3; ++q) v.toView(w[q], vv[q]);
@@ -1116,6 +1256,108 @@ struct Tally {
 }  // namespace
 
 namespace {
+
+// ------------------------------------------------------------------ the graphics card (--gpu)
+struct GpuScene {
+    struct Model { uint32_t firstIndex; int32_t baseVertex; };
+    std::unordered_map<const ModelData*, Model> models;
+    std::vector<std::pair<uint32_t, int32_t>> tiles;   // per tile: first index, base vertex
+    occgpu::Setup setup;
+    void build(const Scene& sc) {
+        occgpu::Setup& s = setup;
+        s.places = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        for (const Inst& in : sc.inst) {
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) s.places.push_back(in.scale * in.R[r][c]);
+                s.places.push_back(in.pos[r]);
+            }
+            if (models.count(in.m)) continue;
+            const W3dModelHeader* h = in.m->h;
+            const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(in.m->blob.data() + h->offVertices);
+            const uint16_t* mi = reinterpret_cast<const uint16_t*>(in.m->blob.data() + h->offIndices);
+            models[in.m] = {(uint32_t)s.indices.size(), (int32_t)(s.verts.size() / 3)};
+            for (uint32_t i = 0; i < h->vertexCount; ++i)
+                for (int k = 0; k < 3; ++k) {
+                    const float q = (float)(k == 0 ? mv[i].x : k == 1 ? mv[i].y : mv[i].z);
+                    s.verts.push_back(q * h->posScale[k] + h->posOffset[k]);
+                }
+            for (uint32_t i = 0; i < h->indexCount; ++i) s.indices.push_back(mi[i]);
+        }
+        for (const TileData& td : sc.tiles) {
+            const W3dTerrainHeader* h = td.th;
+            const W3dTerrainVertex* tv = reinterpret_cast<const W3dTerrainVertex*>(td.terr.data() + h->offVertices);
+            const uint16_t* ix = reinterpret_cast<const uint16_t*>(td.terr.data() + h->offIndices);
+            tiles.push_back({(uint32_t)s.indices.size(), (int32_t)(s.verts.size() / 3)});
+            for (uint32_t i = 0; i < h->vertexCount; ++i) {
+                float w[3];
+                terrVert(h, tv[i], w);
+                s.verts.insert(s.verts.end(), w, w + 3);
+            }
+            for (uint32_t i = 0; i < h->indexCount; ++i) s.indices.push_back(ix[i]);
+        }
+        s.items = (uint32_t)(sc.inst.size() + sc.tb.size());
+        s.modelSign = sc.modelSign;
+        s.windSign = sc.windSign;
+    }
+    // the cube faces a sphere can reach (the order of occ_gpu.cpp faces[]: +x, +y, -x, -y, +z, -z), with room to spare for
+    // the half pixel the test widens by; a face it cannot reach is not asked to draw it
+    static uint32_t faceMask(const float c[3], const float eye[3], float rad) {
+        const float d[3] = {c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]};
+        const float r = rad * 1.5f + 0.5f;
+        uint32_t m = 0;
+        for (int f = 0; f < 6; ++f) {
+            static const int axis[6] = {0, 1, 0, 1, 2, 2};
+            static const float sign[6] = {1, 1, -1, -1, 1, -1};
+            const float fwd = sign[f] * d[axis[f]];
+            const float a = std::fabs(d[(axis[f] + 1) % 3]), b = std::fabs(d[(axis[f] + 2) % 3]);
+            if (fwd + rad >= 0.9f && a <= fwd * 1.02f + r && b <= fwd * 1.02f + r) m |= 1u << f;
+        }
+        return m;
+    }
+    // what renderCube draws and asks about from one point
+    void eye(const Scene& sc, const Rules& o, const CandGrid& grid, const float pos[3], occgpu::Eye& out) const {
+        static thread_local std::vector<uint32_t> cand;
+        grid.gather(sc, pos, cand);
+        const uint32_t inside = insideKey(sc, pos, &cand);
+        View v;
+        v.build(pos, 0, 0, o.dist, 1, 1, 1.0f, 1.0f, 1.0f);
+        std::memcpy(out.pos, pos, sizeof out.pos);
+        for (int w = 0; w < occgpu::kWindings; ++w) { out.occ[w].clear(); out.test[w].clear(); }
+        for (uint32_t i : cand) {
+            const Inst& in = sc.inst[i];
+            const Pick p = pickInstance(in, v, o, inside, true);
+            const bool target = in.kind == kDoodad ? p.target : p.drawn;
+            if (!p.occluder && !target) continue;
+            const Model& gm = models.at(in.m);
+            const uint32_t faces = faceMask(in.pos, pos, in.radius);
+            for (uint32_t s = 0; s < in.m->h->submeshCount; ++s) {
+                const bool opaque = in.m->subs[s].blend == W3D_BLEND_OPAQUE;
+                const bool culled = opaque && !(in.m->subs[s].flags & W3D_SUBF_TWO_SIDED);
+                uint32_t first, count;
+                submeshRange(*in.m, s, p.lod, first, count);
+                if (!count) continue;
+                const occgpu::Draw d{count, gm.firstIndex + first, gm.baseVertex, i + 1, i, faces};
+                const int w = culled ? occgpu::kModelCulled : occgpu::kTwoSided;
+                if (p.occluder && opaque) out.occ[w].push_back(d);
+                if (target) out.test[w].push_back(d);
+            }
+        }
+        const uint32_t ni = (uint32_t)sc.inst.size();
+        for (size_t bi = 0; bi < sc.tb.size(); ++bi) {
+            const TB& b = sc.tb[bi];
+            const float dx = b.c[0] - pos[0], dy = b.c[1] - pos[1], dz = b.c[2] - pos[2];
+            const float dist = sqrtf(dx * dx + dy * dy + dz * dz), dn = dist - b.rad;
+            if (dn > o.dist) continue;
+            const TileData& td = sc.tiles[b.tile];
+            const W3dTerrainBatch& bt = reinterpret_cast<const W3dTerrainBatch*>(td.terr.data() + td.th->offBatches)[b.b];
+            const int lod = dn < 40.0f ? 0 : dn < 140.0f ? 1 : 2;
+            if (!bt.indexCount[lod]) continue;
+            const occgpu::Draw d{bt.indexCount[lod], tiles[b.tile].first + bt.firstIndex[lod], tiles[b.tile].second, 0, ni + (uint32_t)bi, faceMask(b.c, pos, b.rad)};
+            out.occ[occgpu::kGroundCulled].push_back(d);
+            out.test[occgpu::kGroundCulled].push_back(d);
+        }
+    }
+};
 
 // ------------------------------------------------------------------ PVS: floors
 struct RayGrid {
@@ -1493,16 +1735,19 @@ std::string pvsPathFor(const std::string& pack) {
 int buildPvs(int argc, char** argv) {
     if (argc < 3) {
         std::puts("usage: w3docc --pvs <map.w3dp> --around x y radius [--around ...] [--cell 16] [--res 256] [--threads N] [--check 300]\n"
-                  "       [--occrange 25] [--maxrange 120] [--dist 533] [--near 25] [-o out.pvs]");
+                  "       [--occrange 25] [--maxrange 120] [--dist 533] [--near 25] [--dungeon] [-o out.pvs]");
         return 1;
     }
     const std::string packPath = argv[2];
     std::vector<Around> area;
     float cellWant = 16.0f, occRange = 15.0f,   // (6.54d: 15 - the PVS holds for doodadwide down to 0.34)
           maxRange = 120.0f, dist = 533.0f, nearAlways = 25.0f;
+    bool useGpu = true, gpuAny = false;    // the graphics card draws beside the processor when there is one (--no-gpu: never)
+    int gpuRes = 256;
     int res = 256, checks = 300, sub = 4, margin = 1;   // (6.54d: sub 4 - the synthetic town's misses through diagonal gaps 12 -> 1)
     int threads = (int)std::max(1u, std::thread::hardware_concurrency());
     bool interiorNear = false;
+    bool dungeon = false;   // --dungeon: the whole map, floors on buildings only (instance maps)
     bool thinNone = false;   // 6.56e: --thin-none drops the narrow heights (no level there) as before   // (6.56d: interiors with portals far by default)
     std::string outPath = pvsPathFor(packPath);
     for (int i = 3; i < argc; ++i) {
@@ -1513,7 +1758,12 @@ int buildPvs(int argc, char** argv) {
         else if (a == "--sub" && i + 1 < argc) sub = std::max(2, std::min(9, std::atoi(argv[++i])));
         else if (a == "--margin" && i + 1 < argc) margin = std::max(0, std::min(1, std::atoi(argv[++i])));
         else if (a == "--threads" && i + 1 < argc) threads = std::max(1, std::atoi(argv[++i]));
+        else if (a == "--dungeon") { dungeon = true; area.push_back({0.0f, 0.0f, 1e6f}); }
         else if (a == "--thin-none") thinNone = true;
+        else if (a == "--gpu") useGpu = true;
+        else if (a == "--no-gpu") useGpu = false;
+        else if (a == "--gpu-any") useGpu = gpuAny = true;   // (also a software OpenGL: for tests)
+        else if (a == "--gpu-res" && i + 1 < argc) gpuRes = std::max(64, std::min(4096, std::atoi(argv[++i])));
         else if (a == "--interior-near") interiorNear = true;   // 6.56: interiors from outside only near (v3; pad.txt interiors 0)
         else if (a == "--check" && i + 1 < argc) checks = std::max(0, std::atoi(argv[++i]));
         else if (a == "--occrange" && i + 1 < argc) occRange = (float)std::atof(argv[++i]);
@@ -1561,6 +1811,15 @@ int buildPvs(int argc, char** argv) {
     std::printf("pvs: %zu tiles, %u placements (%u without a model), %zu instances; pool: %s\n", sc.tiles.size(), sc.placements, sc.missing,
                 sc.inst.size(), packs.poolNote.c_str());
     if (sc.placements && sc.missing * 2 > sc.placements) { std::fprintf(stderr, "most placements have no model (is common.w3dp next to the map pack?)\n"); return 1; }
+    if (dungeon) {   // the map's buildings give the extent
+        ax = ay = 1e30f; bx = by = -1e30f;
+        for (const Inst& in : sc.inst) {
+            if (in.kind == kDoodad) continue;
+            ax = std::min(ax, in.pos[0] - in.radius); ay = std::min(ay, in.pos[1] - in.radius);
+            bx = std::max(bx, in.pos[0] + in.radius); by = std::max(by, in.pos[1] + in.radius);
+        }
+        if (ax > bx) { std::printf("pvs: no buildings in this map - no PVS made (nothing to do)\n"); return 0; }
+    }
     const int N = std::max(1, (int)lroundf(kTile / cellWant));
     const float cs = kTile / (float)N;
     // the cells
@@ -1570,6 +1829,7 @@ int buildPvs(int argc, char** argv) {
         for (int cy = 0; cy < N; ++cy)
             for (int cx = 0; cx < N; ++cx) {
                 const float x = o[0] + (cx + 0.5f) * cs, y = o[1] + (cy + 0.5f) * cs;
+                if (dungeon && (x < ax || x > bx || y < ay || y > by)) continue;
                 for (const Around& a : area)
                     if ((x - a.x) * (x - a.x) + (y - a.y) * (y - a.y) <= a.r * a.r) { cells.push_back({(int)ti, cx, cy}); break; }
             }
@@ -1583,6 +1843,7 @@ int buildPvs(int argc, char** argv) {
         const W3dTerrainVertex* tv = reinterpret_cast<const W3dTerrainVertex*>(td.terr.data() + h->offVertices);
         const uint16_t* ix = reinterpret_cast<const uint16_t*>(td.terr.data() + h->offIndices);
         const W3dTerrainBatch* bt = reinterpret_cast<const W3dTerrainBatch*>(td.terr.data() + h->offBatches);
+        if (dungeon) continue;   // (the camera stands on building floors only)
         for (uint32_t b = 0; b < h->batchCount; ++b)
             for (uint32_t k = bt[b].firstIndex[0]; k + 2 < bt[b].firstIndex[0] + bt[b].indexCount[0]; k += 3) {
                 float w[3][3];
@@ -1591,7 +1852,7 @@ int buildPvs(int argc, char** argv) {
             }
     }
     for (const Inst& in : sc.inst) {
-        if (in.kind == kDoodad && in.radius < 2.0f) continue;
+        if (in.kind == kDoodad && (dungeon || in.radius < 2.0f)) continue;
         if (in.pos[0] + in.radius < rg.x0 || in.pos[1] + in.radius < rg.y0 || in.pos[0] - in.radius > rg.x0 + rg.nx * rg.cs ||
             in.pos[1] - in.radius > rg.y0 + rg.ny * rg.cs) continue;
         for (uint32_t s = 0; s < in.m->h->submeshCount; ++s) {
@@ -1698,24 +1959,118 @@ int buildPvs(int argc, char** argv) {
     {
         std::vector<Target> tg(threads);
         const double tEyes = secs();
-        std::atomic<size_t> done{0};
+        std::atomic<size_t> done{0}, next{0}, cpuDone{0};
         std::mutex pm;
         size_t lastPct = 0;
-        parallelFor(eyes.size(), threads, [&](size_t i, int th) {
-            const float eye[3] = {points[eyes[i].point][0], points[eyes[i].point][1], eyes[i].z};
-            bool fs = true;
-            renderCube(sc, eye, rules, res, tg[th], eyeSeen[i], farR, &farB, &fs, &grid);
-            eyeFar[i] = fs ? 1 : 0;
-            const size_t d = ++done;
+        auto progress = [&](size_t n) {
+            const size_t d = done += n;
             const size_t pct = d * 20 / std::max<size_t>(1, eyes.size());
             std::lock_guard<std::mutex> g(pm);
+            if (d * 200 / eyes.size() != (d - 1) * 200 / eyes.size()) guiProgress(d, eyes.size());
             if (pct > lastPct) {
                 lastPct = pct;
                 const double el = secs() - tEyes;
                 std::printf("pvs: eyes %zu%% (%.0f s, about %.0f s left)\n", pct * 5, secs(), el * (20.0 - (double)pct) / (double)pct);
                 std::fflush(stdout);
             }
-        });
+        };
+        auto cpuEyes = [&](int th) {
+            for (;;) {
+                const size_t i = next.fetch_add(1);
+                if (i >= eyes.size()) break;
+                const float eye[3] = {points[eyes[i].point][0], points[eyes[i].point][1], eyes[i].z};
+                bool fs = true;
+                renderCube(sc, eye, rules, res, tg[th], eyeSeen[i], farR, &farB, &fs, &grid);
+                eyeFar[i] = fs ? 1 : 0;
+                ++cpuDone;
+                progress(1);
+            }
+        };
+        GpuScene gs;
+        occgpu::Gpu gpu;
+        if (useGpu) {
+            std::string why;
+            gs.build(sc);
+            gs.setup.res = gpuRes;
+            gs.setup.farR = farR;
+            useGpu = gpu.init(gs.setup, gpuAny, why);
+            if (useGpu) std::printf("pvs: graphics card: %s (%dx%d a face)\n", gpu.name().c_str(), gpuRes, gpuRes);
+            else std::printf("pvs: no graphics card used: %s\n", why.c_str());
+            std::fflush(stdout);
+        }
+        // the card and the processor take eyes from the same list, so a slow card only takes fewer
+        const int cpuThreads = useGpu ? threads - 1 : threads;
+        std::vector<std::thread> pool;
+        for (int t = 0; t < cpuThreads; ++t) pool.emplace_back(cpuEyes, t);
+        size_t gpuDone = 0;
+        if (useGpu) {
+            auto oneEye = [&](size_t i, int th) {
+                const float eye[3] = {points[eyes[i].point][0], points[eyes[i].point][1], eyes[i].z};
+                bool fs = true;
+                renderCube(sc, eye, rules, res, tg[th], eyeSeen[i], farR, &farB, &fs, &grid);
+                eyeFar[i] = fs ? 1 : 0;
+                ++cpuDone;
+                progress(1);
+            };
+            struct Batch { size_t first = 0, n = 0; std::vector<occgpu::Eye> lists; };
+            auto prepare = [&](size_t want) {
+                Batch bt;
+                bt.first = next.fetch_add(want);
+                if (bt.first >= eyes.size()) return bt;
+                bt.n = std::min(want, eyes.size() - bt.first);
+                bt.lists.resize(bt.n);
+                for (size_t k = 0; k < bt.n; ++k) {
+                    const size_t i = bt.first + k;
+                    const float eye[3] = {points[eyes[i].point][0], points[eyes[i].point][1], eyes[i].z};
+                    gs.eye(sc, rules, grid, eye, bt.lists[k]);
+                    bt.lists[k].farSinLim = farB.empty() ? -2.0f : farSinLim(farB, eye, farR);
+                }
+                return bt;
+            };
+            std::vector<std::vector<uint32_t>> got;
+            std::vector<uint8_t> gotFar;
+            size_t want = std::min<size_t>(4, gpu.maxBatch()), rounds = 0;
+            Batch cur = prepare(want);
+            while (cur.n) {
+                // the next batch's draw lists are made while the card draws this one
+                std::future<Batch> ahead = std::async(std::launch::async, prepare, want);
+                const double t0 = secs();
+                const bool ok = gpu.run(cur.lists, got, gotFar);
+                const double took = secs() - t0;
+                const char* left = nullptr;
+                if (ok) {
+                    for (size_t k = 0; k < cur.n; ++k) {
+                        std::vector<uint32_t>& out = eyeSeen[cur.first + k];
+                        out.clear();
+                        for (uint32_t id : got[k]) out.push_back(id < sc.inst.size() ? id : kGround | (uint32_t)(id - sc.inst.size()));
+                        eyeFar[cur.first + k] = gotFar[k];
+                    }
+                    gpuDone += cur.n;
+                    progress(cur.n);
+                    if (took < 0.3) want = std::min(want * 2, gpu.maxBatch());
+                    else if (took > 1.0) want = std::max<size_t>(1, want / 2);
+                    // slower than one processor thread: the thread driving it does more by drawing itself
+                    if (++rounds >= 6 && cpuThreads > 0 && (double)gpuDone < (double)cpuDone / cpuThreads)
+                        left = "is slower than the processor here";
+                } else {
+                    left = "stopped working";
+                }
+                Batch nxt = ahead.get();
+                if (left) {
+                    std::printf("pvs: the graphics card %s - the processor does the rest\n", left);
+                    std::fflush(stdout);
+                    if (!ok)
+                        for (size_t k = 0; k < cur.n; ++k) oneEye(cur.first + k, threads - 1);
+                    for (size_t k = 0; k < nxt.n; ++k) oneEye(nxt.first + k, threads - 1);
+                    cpuEyes(threads - 1);
+                    break;
+                }
+                cur = std::move(nxt);
+            }
+            if (!cpuThreads) cpuEyes(0);
+        }
+        for (std::thread& th : pool) th.join();
+        if (useGpu) std::printf("pvs: eyes drawn by the graphics card: %zu, by the processor: %zu\n", gpuDone, (size_t)cpuDone);
     }
     // the cells: levels by floor height, each the union of its eyes
     std::vector<std::vector<PvsLevelOut>> cellLevels(cells.size());
@@ -2633,6 +2988,7 @@ int buildHlod(int argc, char** argv) {
         }
         nBlocks += blocks.size();
         outTiles.push_back({tr.tx, tr.ty, std::move(d)});
+        guiProgress(ti + 1, tiles.size());
         if ((ti + 1) % 20 == 0 || ti + 1 == tiles.size()) {
             std::printf("hlod: %zu of %zu tiles (%.0f s)\n", ti + 1, tiles.size(), secs());
             std::fflush(stdout);
@@ -2723,8 +3079,36 @@ int buildHlod(int argc, char** argv) {
 }
 }  // namespace
 
+// --pvs-dungeons <folder>: --pvs <pack> --dungeon for every dungeon and raid pack in the converted folder.
+int buildDungeonPvs(int argc, char** argv) {
+    if (argc < 3) { std::puts("usage: w3docc --pvs-dungeons <converted folder>"); return 1; }
+    static const int kMaps[] = {33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 249, 269, 289, 309, 329, 349, 389, 409,
+                                429, 469, 509, 531, 533};
+    std::string dir = argv[2];
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    std::vector<int> found, failed;
+    for (int id : kMaps)
+        if (FILE* f = std::fopen((dir + "map" + std::to_string(id) + ".w3dp").c_str(), "rb")) { std::fclose(f); found.push_back(id); }
+    if (found.empty()) { std::printf("pvs: no dungeon packs in %s - nothing to do\n", argv[2]); return 0; }
+    for (size_t i = 0; i < found.size(); ++i) {
+        std::string pack = dir + "map" + std::to_string(found[i]) + ".w3dp", cmd = "--pvs", flag = "--dungeon";
+        std::printf("== dungeon %zu of %zu: map %d\n", i + 1, found.size(), found[i]);
+        std::fflush(stdout);
+        char* args[] = {argv[0], &cmd[0], &pack[0], &flag[0]};
+        if (buildPvs(4, args) != 0) {
+            failed.push_back(found[i]);
+            std::remove(pvsPathFor(pack).c_str());   // (no half-made file)
+        }
+    }
+    std::printf("pvs: %zu of %zu dungeons done", found.size() - failed.size(), found.size());
+    for (size_t i = 0; i < failed.size(); ++i) std::printf("%s %d", i ? "," : "; no file for map", failed[i]);
+    std::puts("");
+    return failed.empty() ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--pvs") return buildPvs(argc, argv);
+    if (argc > 1 && std::string(argv[1]) == "--pvs-dungeons") return buildDungeonPvs(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "--hlod") return buildHlod(argc, argv);
     if (argc < 8) {
         std::puts("usage: w3docc <map.w3dp> <outdir> <x> <y> <z> <yawDeg> <pitchDeg> [--dist 533] [--range 45] [--narrow] [--lodpx 2]\n"

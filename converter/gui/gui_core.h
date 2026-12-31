@@ -62,6 +62,16 @@ inline Step pvsStep(const std::string& packPath, const std::string& packName, in
     p.title += "(report: " + packName.substr(0, packName.find('.')) + ".pvs.txt)";
     return p;
 }
+// The visibility lists of every dungeon and raid pack in the output folder (w3docc picks them out).
+inline Step pvsDungeonStep(const std::string& outDir) {
+    Step p;
+    p.exe = "w3docc.exe";
+    p.needsPack = true;
+    p.title = "Visibility (PVS) of the dungeons and raids";
+    p.logFile = "log_pvs_dungeons.txt";
+    p.args = {"--pvs-dungeons", outDir};
+    return p;
+}
 // 6.57: the horizon of a world pack (every tile; minutes)
 inline Step hlodStep(const std::string& packPath, const std::string& packName) {
     Step p;

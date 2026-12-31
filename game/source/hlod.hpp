@@ -1,7 +1,8 @@
 // hlod.hpp — 6.57: the horizon (map<ID>.hlod next to the map pack, made by `w3docc --hlod`; format in common/w3d_hlod.h).
 // A block (133 yd) of a tile farther than the switch distance is drawn as one coarse mesh of its buildings and large doodads, and its
 // members (the placements it stands for) are skipped by the renderer (Instance::hblock, Tile::hlodFar); past the draw distance, up to
-// the horizon, the blocks of tiles that are not loaded at all are drawn too. Tiles' meshes are read by a thread of their own.
+// the horizon, the blocks of tiles that are not loaded at all are drawn too. A loaded tile's trees change over one by one, by each
+// tree's own range; a block's mesh stays until its members can be drawn (docs/audit/lod-fade.md). Tiles' meshes are read by a thread of their own.
 #pragma once
 #include <cstdint>
 #include <vector>

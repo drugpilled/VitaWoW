@@ -20,6 +20,7 @@
 #include "ui_render.hpp"
 #include "world.h"
 
+#include <unistd.h>
 #include <malloc.h>  // after <stdlib.h> (pulled in above): newlib declares calloc twice
 
 extern "C" {
@@ -39,7 +40,7 @@ constexpr size_t kQueueLimit = 512 * 1024;  // the writer is behind by this much
 constexpr u32 kVramSize = 6 * 1024 * 1024;
 
 const char* kPhaseNames[kPhases] = {"input", "net", "ui", "move", "spells", "sound", "game", "hud", "touch", "glue",
-                                    "stream", "prepare", "drawwait", "wait", "portrait", "world", "huddraw", "touchdraw", "flush", "mapload", "other"};
+                                    "stream", "horizon", "prepare", "drawwait", "wait", "portrait", "world", "huddraw", "touchdraw", "flush", "mapload", "other"};
 const char* kPassNames[FrameCounters::kPasses] = {"sky", "terrain", "collect", "opaque", "markers", "units", "water", "alpha", "fx"};
 
 double ms(u64 ticks) { return (double)ticks * 1000.0 / (double)SYSCLOCK_ARM11; }
@@ -617,11 +618,20 @@ void second(const Context& c) {
     const u32 linUsed = linTotal > linFree ? linTotal - linFree : 0;
     const u32 vFree = vramSpaceFree(), vLargest = vramLargest();
     const u32 vUsed = kVramSize > vFree ? kVramSize - vFree : 0;
-    // mallinfo walks every free block of the heap (tens of ms with the offline world loaded, #358): the log
-    // must not cause the hitches it is there to find, so its heap columns move every ten seconds
+    // mallinfo walks every free block of the heap (tens of ms with the offline world loaded, #358): the log must not cause
+    // the hitches it is there to find. Its heap columns are walked for again only when the heap has grown or shrunk by
+    // 4 MB (at most every ten seconds), and every five minutes anyway.
     static struct mallinfo mi;
     static u64 heapAsked = 0;
-    if (!heapAsked || osGetTime() - heapAsked >= 10000) { mi = mallinfo(); heapAsked = osGetTime(); }
+    static uintptr_t heapEnd = 0;
+    const u64 heapNow = osGetTime();
+    const uintptr_t end = (uintptr_t)sbrk(0);
+    const uintptr_t moved = end > heapEnd ? end - heapEnd : heapEnd - end;
+    if (!heapAsked || (moved >= (4u << 20) && heapNow - heapAsked >= 10000) || heapNow - heapAsked >= 300000) {
+        mi = mallinfo();
+        heapAsked = heapNow;
+        heapEnd = end;
+    }
     const u32 heapUsed = (u32)mi.uordblks, heapArena = (u32)mi.arena;
     const u32 heapFree = __ctru_heap_size > heapUsed ? __ctru_heap_size - heapUsed : 0;
     u32 texVram = m.bodyVramBytes, texLin = m.bodyLinearBytes;

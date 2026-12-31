@@ -412,7 +412,10 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
                 }
                 if ((in.down & (kA | kStart)) && nChars) { ++rev_; return GlueAction::EnterWorld; }
                 if (in.down & kX) { ++rev_; return GlueAction::CreateNew; }
-                if ((in.down & kY) && nChars) { confirmDelete_ = true; ++rev_; }
+                // Y is one meaning per frame: it arms the delete question, and a tap
+                // pressed with it is dropped - the tap must not answer (Delete) a
+                // question that was not on screen when the finger went down
+                if ((in.down & kY) && nChars) { confirmDelete_ = true; in.touchDown = false; ++rev_; }
                 if (in.down & kSelect) { ++rev_; return m.offline ? GlueAction::Explore : GlueAction::ChangeRealm; }
                 if (in.down & kB) { ++rev_; return GlueAction::Back; }
                 break;

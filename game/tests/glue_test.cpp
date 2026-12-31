@@ -451,6 +451,8 @@ int main(int argc, char** argv) {
         cs.step(Y);
         CHECK(cs.step(B, 88, 149) == GlueAction::None);             // Back beats a tap on Okay
         CHECK(cs.step(A) == GlueAction::EnterWorld);                // cancelled, not re-asked or deleted
+        CHECK(cs.step(Y, 40, 225) == GlueAction::None);             // Y + tap Delete: Y arms, the tap is dropped
+        CHECK(cs.step(A) == GlueAction::DeleteCharacter);           // the question was seen: A answers it
     }
     {
         Rig cc;

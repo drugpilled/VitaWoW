@@ -1579,8 +1579,12 @@ int main(int argc, char** argv) {
             // list or price moved under it cancels and sends nothing; Yes on the
             // same target still acts. (Sent packets counted through the tap.)
             {
-                int sent = 0;
-                s.tap = [&](uint32_t, int dir, uint16_t, const Bytes&) { if (dir == 1) ++sent; };
+                int sent = 0, wipeSent = 0;
+                s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes&) {
+                    if (dir != 1) return;
+                    ++sent;
+                    if (op == 0x2AA) ++wipeSent;   // MSG_TALENT_WIPE_CONFIRM, the wipe's own answer
+                };
                 GameUi::Output to;
                 auto yes = [&] { ui.doAction(s, in, GameUi::Act::ConfirmYes, 0, to); };
                 // friend remove: the row's occupant changed
@@ -1681,15 +1685,17 @@ int main(int argc, char** argv) {
                 s.vendor.open = false; s.vendor.npc = 0; ui.vendorSel_ = -1;
                 s.items_[sell[(size_t)rareIdx].entry].sellPrice = 0;
                 // talent wipe: arrives by itself inside an update; Square that same
-                // update must not answer it unseen, the next one may
+                // update must not answer it unseen, the next one may. Counted by the
+                // wipe's own opcode: an update also sends unrelated packets (the
+                // offline companion-menu state), which are not this question's answer.
                 s.wipeNpc = 0x7A11; s.wipeCost = 100; ui.wipeAsked_ = 0;
                 PadOut pad; pad.interact = true;
                 in.pad = &pad;
                 ui.update(s, in, true);
-                require(ui.panel(s) == GameUi::Panel::Confirm && sent == 6 && s.wipeNpc != 0,
+                require(ui.panel(s) == GameUi::Panel::Confirm && wipeSent == 0 && s.wipeNpc != 0,
                         "Square on the wipe question's arrival frame answers nothing");
                 ui.update(s, in, true);
-                require(sent == 7 && s.wipeNpc == 0, "Square once the wipe question was seen accepts it");
+                require(wipeSent == 1 && s.wipeNpc == 0, "Square once the wipe question was seen accepts it");
                 in.pad = nullptr;
                 s.tap = nullptr;
                 s.objects.find(selfGuid)->fields[UF::PLAYER_FIELD_COINAGE] = 0;
@@ -1903,6 +1909,43 @@ int main(int argc, char** argv) {
         shot("40_modal_wardrobe");
         tabIgnored(GameUi::Panel::Wardrobe, "tab tap ignored under the wardrobe");
         s.wardrobe.npc = 0;
+        {   // Square cover-first, as Circle has it: a card / drag over an invite
+            // answers nothing under it; the next Square reaches the invite.
+            PadOut square; square.interact = true;
+            in.pad = &square;
+            s.groupInviteFrom = "Alice";
+            ui.card_ = true;
+            ui.update(s, in, true);
+            require(!ui.card_ && s.groupInviteFrom == "Alice",
+                    "Square under a card closes the card, accepts no invite");
+            ui.drag_.active = true; ui.drag_.kind = 2; ui.drag_.id = 9101;
+            ui.update(s, in, true);
+            require(!ui.drag_.active && s.groupInviteFrom == "Alice",
+                    "Square under a drag cancels the drag, accepts no invite");
+            ui.update(s, in, true);
+            require(s.groupInviteFrom.empty(), "Square once uncovered accepts the invite");
+            in.pad = nullptr;
+        }
+        {   // Old 3DS B declines whichever invite question is up: guild and duel
+            // too, not only the group invite.
+            cfg.scheme = PadScheme::Old3DS;
+            PadOut bee; bee.jump = true;
+            in.pad = &bee;
+            s.guildInviteFrom = "Alice";
+            s.guildInviteName = "Guild";
+            ui.update(s, in, true);
+            require(s.guildInviteFrom.empty() && s.guildInviteName.empty(),
+                    "Old 3DS B declines a guild invite");
+            s.duel.arbiter = 0xD01; s.duel.opponent = 0xB01; s.duel.challenged = true;
+            ui.update(s, in, true);
+            require(!s.duel.challenged && !s.duel.asked, "Old 3DS B declines a duel");
+            s.duel.arbiter = 0xD01; s.duel.asked = true;
+            ui.update(s, in, true);
+            require(!s.duel.asked, "Old 3DS B cancels an asked duel");
+            s.duel = GameSession::DuelState();
+            in.pad = nullptr;
+            cfg.scheme = PadScheme::New3DS;
+        }
         // Settings: the current sub-tab is the landing, a vanished row re-lands there
         // (not on the neighbouring setting a Cross would flip), and a zero volume
         // reads muted in every language.

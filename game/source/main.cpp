@@ -1458,11 +1458,14 @@ static int menuAnchor(GameUi::Tab t) {
     }
 }
 // Panels a bare Circle/Square answers (decline/cancel, accept): an invite, a duel
-// (the Invite panel), a trade, the innkeeper's binder confirm, a yes/no question.
-// These must never be answered unseen - folded away, or on the very frame they arrive.
+// (the Invite panel), a trade, the innkeeper's binder confirm, a yes/no question,
+// and the ones Square acts on by itself - a quest dialog (accept / complete), the
+// loot window (take all) and the death page (release spirit). These must never be
+// answered unseen - folded away, or on the very frame they arrive.
 static bool answerModalPanel(GameUi::Panel p) {
     return p == GameUi::Panel::Invite || p == GameUi::Panel::Trade || p == GameUi::Panel::Binder ||
-           p == GameUi::Panel::Confirm;
+           p == GameUi::Panel::Confirm || p == GameUi::Panel::Quest || p == GameUi::Panel::Loot ||
+           p == GameUi::Panel::Death;
 }
 // The panels START's menu may open over (game_ui.cpp's menuPanel, mirrored here so
 // navigation only leaves for a START that will actually be consumed).
@@ -1496,6 +1499,37 @@ static uint64_t answerModalSignature(const w3n::GameSession& gs, const GameUi& u
     mix((gs.trade.weAccepted ? 1 : 0) | (gs.trade.theyAccepted ? 2 : 0));
     mix(gs.binderConfirm);
     mix(ui.confirmIdentity());   // a new yes/no target under the Confirm panel likewise
+    // The quest Square would act on: another giver, quest or stage (list, details,
+    // request, reward) under the same Quest panel is a new arrival, as is the
+    // reward / requirement set or the Continue it would press changing.
+    mix((uint64_t)(uint8_t)gs.questDialog.kind);
+    mix(gs.questDialog.npc);
+    mix(gs.questDialog.quest);
+    mix(gs.questDialog.money);
+    mix(gs.questDialog.requiredMoney);
+    mix(gs.questDialog.rewardSpell);
+    mix(gs.questDialog.completable ? 1 : 0);
+    for (const w3n::GossipQuest& q : gs.questDialog.list) { mix(q.id); mix(q.icon); mix(q.level); }
+    for (const std::vector<w3n::QuestItemLine>* lines :
+         {&gs.questDialog.choices, &gs.questDialog.rewards, &gs.questDialog.required})
+        for (const w3n::QuestItemLine& l : *lines) { mix(l.item); mix(l.count); mix(l.displayId); }
+    // The loot Square would take all of: another corpse / chest, or its money or
+    // contents changing under the same Loot panel, is a new arrival.
+    mix(gs.lootWindow.open ? 1 : 0);
+    mix(gs.lootWindow.guid);
+    mix(gs.lootWindow.money);
+    for (const w3n::LootSlot& l : gs.lootWindow.items) {
+        mix(l.slot); mix(l.itemId); mix(l.count); mix(l.randomProp);
+    }
+    // Death itself, and what replaces it on the page: a resurrection offer or the
+    // spirit healer's question arriving is a new arrival - Square must not release
+    // the spirit (or act under the offer) on the frame any of them lands.
+    mix((uint64_t)(uint8_t)gs.life());
+    mix(gs.resurrectOffer.active ? 1 : 0);
+    mix(gs.resurrectOffer.from);
+    mixStr(gs.resurrectOffer.name);
+    mix(gs.resurrectOffer.sickness ? 1 : 0);
+    mix(gs.spiritHealerConfirm);
     return h;
 }
 #endif
@@ -2755,7 +2789,7 @@ int main() {
                 if (selectReleased) clearHudSelect = false;
             }
 #if defined(W3D_COMPAT)
-            bool modalArrivalThisFrame = false;   // an invite/duel/trade/binder just arrived (or changed hands): see the tracker below
+            bool modalArrivalThisFrame = false;   // an answer modal just arrived (or changed hands): see the tracker below
             bool answerGuardThisFrame = false;    // ...so this frame's Circle/Square must not answer it unseen
             // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
             // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
@@ -2806,7 +2840,7 @@ int main() {
             // Panel/window tracking, before navigation and the pad read this frame's
             // buttons: a panel that changed since last frame (a server arrival, a
             // window opened by touch, last frame's own actions) is new to the player.
-            //  - an arriving invite/duel/trade/binder is not answered by this frame's
+            //  - an arriving answer modal is not answered by this frame's
             //    Circle/Square (answerGuardThisFrame, applied to the pad's output);
             //  - the first Circle in navigation after a panel change only leaves
             //    navigation, it does not also decline/cancel/close the new panel;
@@ -2830,8 +2864,15 @@ int main() {
                     navCircleGuard = false;
                 } else {
                     const bool panelChanged = curPanel != trackedPanel;
-                    modalArrivalThisFrame = answerModalPanel(curPanel) &&
-                                            (panelChanged || curSig != trackedModalSig);
+                    // Death is the death page only on the Combat tab; on any other
+                    // tab the panel still reads Tabs, yet Square releases the spirit
+                    // - its arrival (or an offer / healer question) guards by state.
+                    const bool deathArrival = (gs.life() != w3n::Life::Alive ||
+                                               gs.resurrectOffer.active || gs.spiritHealerConfirm) &&
+                                              curSig != trackedModalSig;
+                    modalArrivalThisFrame = deathArrival ||
+                                            (answerModalPanel(curPanel) &&
+                                             (panelChanged || curSig != trackedModalSig));
                     answerGuardThisFrame = modalArrivalThisFrame;
                     if (panelChanged || modalArrivalThisFrame) navCircleGuard = true;
                     if (((curOpen && !trackedOpen) || modalArrivalThisFrame ||
@@ -3197,7 +3238,7 @@ int main() {
                                             sp2 == GameUi::Panel::Pet || sp2 == GameUi::Panel::Inspect ||
                                             sp2 == GameUi::Panel::ItemInfo || sp2 == GameUi::Panel::SpellInfo;
 #if defined(W3D_COMPAT)
-                    // A folded invite/duel/trade/binder: SELECT's tap shows it (the
+                    // A folded answer modal: SELECT's tap shows it (the
                     // reopen below), it is not another owner's press.
                     const bool modalFolded = answerModalPanel(sp2) && compatLayoutMode() >= 2 &&
                                              !compatPanelIsOpen();
@@ -3260,18 +3301,25 @@ int main() {
                 perf::event("input: cancel closed the menu window");
                 po.cancel = false;
             }
-            {   // Never answer an invite/duel/trade/binder unseen: folded away, or on
-                // the frame it arrives/changes hands, Circle declines nothing and
-                // Square accepts nothing. A card/drag/bind/ground spell or a back
-                // button is still Circle's first (it answers nothing), so those pass.
+            {   // Never answer an invite/duel/trade/binder/quest/loot/death unseen:
+                // folded away, or on the frame it arrives/changes hands, Circle
+                // declines nothing and Square accepts nothing. Square and the Old
+                // 3DS B (jump, there the decline/close) are guarded outright: neither
+                // cancels a cover or goes back first, so a card/drag/bind/ground
+                // spell or a back button up must not let them through to the modal
+                // underneath. Circle alone passes for those - cancelling the cover
+                // or going back answers nothing.
                 const GameUi::Panel ap = gameUi.panel(gs);
                 const bool foldedModal = compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
                                          answerModalPanel(ap);
-                if ((foldedModal || answerGuardThisFrame) && !gameUi.cancelPending() && !backButton) {
-                    po.cancel = false;
+                if (foldedModal || answerGuardThisFrame) {
                     po.interact = false;
-                    if (po.slot == 5 || po.slot == 7) po.slot = -1;   // the fixed cancel/interact places
+                    if (po.slot == 7) po.slot = -1;   // the fixed interact place
                     if (padCfg.scheme == PadScheme::Old3DS) po.jump = false;   // there jump is the decline
+                    if (!gameUi.cancelPending() && !backButton) {
+                        po.cancel = false;
+                        if (po.slot == 5) po.slot = -1;   // the fixed cancel place
+                    }
                 }
             }
             if (po.context && compatLayoutMode() >= 2 && !compatPanelIsOpen()) {
@@ -3402,7 +3450,7 @@ int main() {
                 if (autoGen != worldGen) { autoGen = worldGen; autoOpened = false; lastPanel = GameUi::Panel::Tabs; lastModalSig = 0; lastTab = gameUi.tab(); }
                 const GameUi::Panel p = gameUi.panel(gs);
                 const uint64_t modalSig = answerModalSignature(gs, gameUi, p);
-                // A newly arriving invite/duel/trade/binder opens the window from
+                // A newly arriving answer modal opens the window from
                 // whatever panel was up (folded vendor, folded tabs, another modal
                 // it replaced), not only from Tabs: it must be seen to be answered.
                 const bool modalArrival = answerModalPanel(p) &&

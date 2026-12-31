@@ -732,6 +732,11 @@ void GameUi::dropOnSlot(const Input& in, int slot, Output& out) {
 }
 
 void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
+    // Cover first, as Circle has it: a drag / item card over a modal answers
+    // nothing under it - Square cancels the drag or closes the card, and only
+    // the next press reaches the invite / question / loot it was covering.
+    if (drag_.active) { if (press_.active) press_.cancelled = true; drag_ = Drag(); dirty_ = true; return; }
+    if (card_) { card_ = false; dirty_ = true; return; }
     const Panel p = panel(g);
     if (p == Panel::Roll || p == Panel::Keyboard) return;   // the roll/keyboard keeps the button
     const bool new3ds = in.cfg && in.cfg->scheme == PadScheme::New3DS;
@@ -1524,14 +1529,26 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     const Panel pnl = panel(g);
     if (p->jump && bindArmed_) { refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); out.blockJump = true; dirty_ = true; }
     else if (p->jump) {
-        // Old 3DS: B closes the window; nobody jumps while dead
-        if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
+        // Old 3DS: B closes the window; nobody jumps while dead. Cover first, as
+        // Circle/Square have it: B under a drag / item card cancels that, and
+        // declines or closes nothing it was covering.
+        if (!new3ds && drag_.active) { if (press_.active) press_.cancelled = true; drag_ = Drag(); out.blockJump = true; }
+        else if (!new3ds && card_) { card_ = false; out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Wardrobe) { g.closeWardrobe(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Gossip) { g.closeGossip(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Quest) { g.closeQuestDialog(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Vendor) { g.closeVendor(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Trainer) { g.closeTrainer(); out.blockJump = true; }
-        else if (!new3ds && pnl == Panel::Invite) { g.answerGroupInvite(false, in.nowMs); out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Invite) {
+            // whichever question is up, as Circle declines it: a duel, a group
+            // invite, or a guild invite (the group answer alone left the other
+            // two standing)
+            if (g.duel.challenged || g.duel.asked) g.answerDuel(false, in.nowMs);
+            else if (!g.groupInviteFrom.empty()) g.answerGroupInvite(false, in.nowMs);
+            else g.answerGuildInvite(false, in.nowMs);
+            out.blockJump = true;
+        }
         if (life == w3n::Life::Dead) out.blockJump = true;
         dirty_ = true;
     }

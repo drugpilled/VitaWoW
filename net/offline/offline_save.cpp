@@ -546,6 +546,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u8(pr.petReact); payload.u8(pr.petAutocast); payload.u32(pr.petStateEntry);
         for (const auto& st : pr.stabled) { payload.u8(st.react); payload.u8(st.autocast); }
     }
+    // Version 47: used objects' respawn due times and pool draws (12a)
+    {
+        const size_t ngo = std::min<size_t>(d.goState.size(), 20000);
+        payload.u32((uint32_t)ngo);
+        for (size_t i = 0; i < ngo; ++i) { payload.u32(d.goState[i].spawn); payload.u32(d.goState[i].expireUnix); payload.u8(d.goState[i].enabled); }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -1395,6 +1401,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
             const CharacterProfile& pr = d.roster[d.active];
             d.player.petReact = pr.petReact; d.player.petAutocast = pr.petAutocast; d.player.petStateEntry = pr.petStateEntry;
             d.player.stabled = pr.stabled;
+        }
+    }
+    if (ver >= 47) {   // 12a: used objects (older saves: every object fresh)
+        const uint32_t ngo = p.u32();
+        if (ngo > 20000) { err = "malformed save payload"; return false; }
+        d.goState.clear();
+        for (uint32_t i = 0; i < ngo && !p.bad; ++i) {
+            SavedGoState g; g.spawn = p.u32(); g.expireUnix = p.u32(); g.enabled = p.u8() ? 1 : 0;
+            d.goState.push_back(g);
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

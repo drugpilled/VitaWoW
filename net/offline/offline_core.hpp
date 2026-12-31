@@ -1360,6 +1360,13 @@ uint32_t itemBagFamily(const WorldData* d, uint32_t item);                 // it
 bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item);   // vMaNGOS ItemCanGoIntoBag (bagEntry 0: the backpack / a plain slot)
 uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
 
+// save 47 (vMaNGOS gameobject_respawn + pool_gameobject spawned state): one used object's respawn and its pool draw
+struct SavedGoState {
+    uint32_t spawn = 0;        // index into the pack's object spawns
+    uint32_t expireUnix = 0;   // unix second its respawn is due (0: none pending)
+    uint8_t enabled = 1;       // 0: not drawn from its pool, 1: drawn (non-pool spawns: always 1)
+};
+
 // save 23 (vMaNGOS character_aura / character_spell_cooldown): the buffs and cooldowns a character comes back with
 struct SavedAura {
     uint32_t spell = 0;
@@ -3602,6 +3609,9 @@ private:
     std::unordered_map<uint32_t, GoTouched> goTouched_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
+    // save 47: used objects' respawn timers and pool draws on the open world (an instance resets, as upstream)
+    std::vector<SavedGoState> savedGoState(int64_t unixNow) const;
+    std::vector<SavedGoState> pendingGoState_;   // loaded, applied when its map's objects are first built
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);
     void topUpGoQuestLoot(Entity& go);

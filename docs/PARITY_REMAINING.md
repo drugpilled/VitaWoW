@@ -21,7 +21,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 5. About 100 ScriptNames with no reference in the engine (static scan, each to be confirmed): world dragons Ysondre, Lethon,
    Emeriss, Taerar and their Shade / whelps / druids / dream fog, Naxxramas trash and doors, Scholomance ghosts, Silithus / AQ
    mobs, and many quest NPCs and objects (names in section 3, item 6 below).
-6. AQ gate event: "A Pawn on the Eternal Board" (8519) and "Scouring the Desert" (9422): no quest, no code.
+6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
+   Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
+   tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).
+   "Scouring the Desert" (9422) is Silithus's outdoor PvP (OutdoorPvPSI: Silithyst; the extractor's turn-in creature 18199 is made
+   by that code and has no spawn in the dump): multiplayer-only, accepted. The war-effort game events the gong starts are the
+   realm-wide event (zone -365): multiplayer-only, accepted.
 7. "Call of Water" (2986): nothing completes it.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
@@ -129,8 +134,8 @@ them are placeholders (`<UNUSED>`, `<NYI>`, tests), battlegrounds, or have no gi
 they cannot be done on vMaNGOS either). The ones that are real content:
 
 7. 5943 "Gizelton Caravan" (the Rigger Gizelton quest, needs item 3 above).
-8. 8519 "A Pawn on the Eternal Board" (the Anachronos gate event after Crystalline Tear) and 9422 "Scouring the Desert":
-   the Ahn'Qiraj opening event, no code and no quest.
+8. (done 2026-12-31) 8519 "A Pawn on the Eternal Board" is in the pack and runs; 9422 "Scouring the Desert" is Silithus outdoor
+   PvP (accepted, multiplayer-only).
 9. 2986 "Call of Water" (Narm Skychaser has it, no ender relation: completed by an event no script here provides).
 10. The Scourge Invasion (owner's decision, 2026-12-30: open work, not an accepted gap): implement it as a level 60 event.
     The six low-level "Investigate the Scourge of ..." quests (9260-9265, levels 6-10) are cut and never offered; the rest of

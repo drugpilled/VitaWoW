@@ -347,6 +347,7 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 19, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_ACCEPT
     followerQuestAccepted(id, g, nowMs);   // (Kalimdor audit: a follower)
     ekQuestAccepted(id, g, nowMs);         // (the Eastern Kingdoms audit: Bartleby, Dashel Stonefist ...)
+    aqQuestAccepted(id, giver, nowMs);     // (Silithus: the Crystalline Tear calls Anachronos)
     if (g && g->objType == 3 && g->alive()) {
         auto it = data_->escorts.find(g->entry);
         if (it != data_->escorts.end())
@@ -362,6 +363,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 20, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_COMPLETE
     ekQuestRewarded(id, g, nowMs);   // (EK audit: Unbagwa's gorillas ...)
     kdQuestRewarded(id, g, nowMs);   // (remainders 52: Knot Thimblejack freed, the broken trap fixed)
+    aqQuestRewarded(id, g, nowMs);   // (Silithus: Bang a Gong! opens the Ahn'Qiraj gate)
     // batch F: the quest's reward letter (Player::RewardQuest: RewMailTemplateId, its items, after RewMailDelaySecs)
     if (auto qm = data_->questMail.find(id); qm != data_->questMail.end()) {
         PendingMail m;

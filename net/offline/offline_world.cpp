@@ -1137,6 +1137,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     }
     if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
     if ((e.self || e.bot) && trySelfResurrect(e, nowMs)) return;
+    const bool dragonEmeriss = (e.self || e.bot) && hasAuraFrom(e, 24906), dragonMark = (e.self || e.bot) && hasAuraFrom(e, 25042);   // (the Dragons of Nightmare: what they leave on the dead)
     if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
         for (int i = 0; i < it->second.auraCount; ++i)                                 // dying under it, the caster gets the item
             for (int k = 0; k < 3; ++k)
@@ -1159,6 +1160,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             spellState_.erase(it);
         }
     }
+    if (dragonEmeriss || dragonMark) dragonPlayerDied(e, dragonEmeriss, dragonMark, nowMs);
     if (e.petOwner) {   // parity pass: a pet / totem / guardian: no loot, no respawn (tickPet takes it away)
         e.dead = true; e.hp = 0; e.victim = 0; e.target = 0; e.moving = false; e.deadSinceMs = nowMs;
         if (e.netMoveState == 1) e.netMoveState = 2;
@@ -2787,6 +2789,7 @@ void World::step(uint32_t nowMs) {
         tickEkQuests(now_);   // EK audit
         if (grenka_.active || !magnets_.empty() || kindal_.active || aqg_.active || aqGong_.active) tickKalimdorSummons(now_);
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
+        tickDragons(now_);   // parity scripts: the Dragons of Nightmare (offline_dragons.cpp)
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

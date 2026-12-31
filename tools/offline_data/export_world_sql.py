@@ -312,6 +312,8 @@ AQ_GATE_QUESTS = {8519}
 AQ_GATE_CREATURES = {15381, 15382, 15423, 15414, 15421, 15422, 15424}
 AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 10901, 10907, 10902, 10915, 10916, 10917, 10930,
                  10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935, 11427}
+# Dragons of Nightmare (offline_dragons.cpp): the four aggro lines and the dragons' special-ability lines (boss_emeriss.cpp etc.)
+DRAGON_TEXTS = set(range(10880, 10888))
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 # Call of Water (2986, the Tauren shaman's breadcrumb to 1530): vMaNGOS has no creature_involvedrelation row for it at all,
@@ -1152,6 +1154,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
     texts.update(AQ_GATE_TEXTS)   # A Pawn on the Eternal Board's lines
+    texts.update(DRAGON_TEXTS)   # the Dragons of Nightmare's lines
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))

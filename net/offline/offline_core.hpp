@@ -3034,6 +3034,23 @@ public:
     void aqAnimateGate(Entity* go, int phase, uint32_t nowMs);
     void tickAqGate(uint32_t nowMs);
     void tickAqGong(uint32_t nowMs);
+    // parity scripts (offline_dragons.cpp): the Dragons of Nightmare (vMaNGOS scripts/world/dragons_of_nightmare)
+    struct DragonState {
+        bool on = false;
+        uint32_t last = 0, aura = 0, fog = 0, breath = 0, tail = 0, noReach = 0;
+        uint32_t t[4] = {0, 0, 0, 0};        // the dragon's own timers (Ysondre: Lightning Wave; Emeriss: aura, infection; Taerar: blast, roar; Lethon: whirl)
+        uint8_t counter = 1;                  // boss_dragon_of_nightmareAI::m_uiEventCounter
+        uint32_t whirlTicks = 0, shadesUntil = 0;
+        uint8_t shadesDead = 0;
+        std::vector<uint64_t> fogs, druids, shades, spirits;
+    };
+    std::unordered_map<uint64_t, DragonState> dragons_;
+    std::unordered_map<uint64_t, std::array<uint32_t, 4>> dragonAux_;   // a druid's / shade's / fog's / spirit's timers
+    void tickDragons(uint32_t nowMs);
+    void dragonReset(Entity& d, DragonState& s, uint32_t nowMs);
+    void dragonDied(Entity& e, uint32_t nowMs);
+    void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
+    bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     void kindalBegin(Entity& kindal, uint32_t nowMs);
     void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
     void tickKindal(uint32_t nowMs);

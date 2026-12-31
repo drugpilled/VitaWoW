@@ -18,9 +18,11 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 2. Captured Arko'narin escort (5203): no transformation, Jaedenar ambush or Spirit of Trey (the waypoints are in the pack).
 3. Cork Gizelton escort (5821): no caravan, ambushes or camp; "Gizelton Caravan" (5943) is not in the pack.
 4. Plains Vision escort (Mulgore): not ported.
-5. About 100 ScriptNames with no reference in the engine (static scan, each to be confirmed): world dragons Ysondre, Lethon,
-   Emeriss, Taerar and their Shade / whelps / druids / dream fog, Naxxramas trash and doors, Scholomance ghosts, Silithus / AQ
-   mobs, and many quest NPCs and objects (names in section 3, item 6 below).
+5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
+   DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
+   dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
+   dragons between the four spawns. STILL OPEN: Naxxramas trash and doors, Scholomance / Stratholme ghosts and corpses, Silithus /
+   AQ mobs and the quest NPCs and objects marked GAP in the triage table.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

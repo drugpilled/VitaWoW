@@ -168,7 +168,7 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
     const uint8_t key = (uint8_t)((g.life() == w3n::Life::Dead ? 1 : 0) | (g.resurrectOffer.active ? 2 : 0) | (g.spiritHealerConfirm ? 4 : 0));
     const uint8_t fresh = (uint8_t)(key & ~deathKey_);
     deathKey_ = key;
-    if (!key) deathPending_ = false;   // alive again: nothing pending
+    if (!key || (in.cfg && !in.cfg->autoTabs)) deathPending_ = false;   // alive again, or Auto tabs off is a preference, not a block: nothing pending
     else if (fresh) deathPending_ = true;
     // a death, an offer, a question: where they are answered. Pinned / Auto tabs off blocks
     // it, but the edge is not eaten: unpinning (or turning Auto tabs on) while still dead
@@ -195,7 +195,8 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
         else if (!combat && tab_ == Tab::Combat) autoTabPending_ = (int)Tab::Map;
         else autoTabPending_ = -1;
     }
-    if (autoTabPending_ >= 0 && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && panel(g) == Panel::Tabs) {
+    if (in.cfg && !in.cfg->autoTabs) autoTabPending_ = -1;   // off is a preference: turning it on later does not retro-fire an old edge
+    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs) {
         const Tab want = (Tab)autoTabPending_;
         autoTabPending_ = -1;
         if (want != tab_) { autoApplying_ = true; setTab(want); autoApplying_ = false; }

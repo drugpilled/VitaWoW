@@ -717,6 +717,46 @@ int main(int argc, char** argv) {
             ::ui::setDarkMode(false);
             cfg.darkMode = false; cfg.bigText = false; cfg.uiScale = 1.0f; cfg.touchScale = 1.0f;
         }
+        // everything at once: dark, large text, both scales at max, every toggle flipped,
+        // volumes at 10, the folded bar at its faintest, camera speed at its slowest
+        {
+            const PadConfig keep = cfg;
+            cfg.darkMode = true; cfg.bigText = true; cfg.uiScale = 1.2f; cfg.touchScale = 1.3f;
+            cfg.enlargedWindows = true; cfg.barOpacity = 25; cfg.camSpeed = 0.6f;
+            cfg.musicVol = cfg.sfxVol = cfg.ambVol = 10;
+            cfg.faceMovement = false; cfg.toggleModifiers = true; cfg.cameraFollow = true;
+            cfg.invertY = true; cfg.groundCast = 1; cfg.tapPortrait = false; cfg.tapClear = true;
+            cfg.companionKeys = cfg.l3r3Keys = true;
+            cfg.drawDist = 0; cfg.horizon = 1; cfg.crowd = 0; cfg.doodads = false; cfg.fadeIn = false;
+            cfg.effects = 1; cfg.shadows = 1; cfg.grass = 3; cfg.grassDist = 1; cfg.autoDetail = false;
+            cfg.dayOwn = 0.5f; cfg.dayLight = false; cfg.zoneFog = false; cfg.weather = false;
+            cfg.glare = false; cfg.godRays = false; cfg.pvs = false; cfg.hlod = 0; cfg.pace = 1;
+            cfg.perfLog = true; cfg.fourthCore = true;
+            cfg.dimHud = false; cfg.chatBubbles = false; cfg.autoTabs = false;
+            cfg.questTracker = false; cfg.minimap = false; cfg.screenChat = true; cfg.showStats = true;
+            cfg.compass = true; cfg.compassQuest = false; cfg.npcNames = false; cfg.companionClassIcons = true;
+            ::ui::setDarkMode(true);
+            for (const auto& [lang, file, tag] : kLangs) {
+                setLang(lang, file);
+                for (int page : {0, 1, 2, 5, 3, 6}) {
+                    ui.subSettings_ = page;
+                    char nm[40];
+                    snprintf(nm, sizeof nm, "38_settings_%s_max_p%d", tag, page);
+                    shot(nm);
+                    noOverlap();
+                }
+                ui.subSettings_ = 4;
+                for (int rp = 0; rp < 3; ++rp) {
+                    ui.realmPage_ = rp;
+                    char nm[40];
+                    snprintf(nm, sizeof nm, "38_settings_%s_max_realm%d", tag, rp);
+                    shot(nm);
+                    noOverlap();
+                }
+            }
+            ::ui::setDarkMode(false);
+            cfg = keep;
+        }
         cfg.lang = 0;
         ui.realmSel_ = -1;
         ::ui::setLanguage(0);

@@ -1792,7 +1792,7 @@ void GameUi::drawSettings(const Input& in) {
 #else
     const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
                             tr("FSR", "FSR"), tr("Realm", "Реалм")};
-    if (subSettings_ > 4) subSettings_ = 0;
+    if (subSettings_ < 0 || subSettings_ > 4) subSettings_ = 0;
 #endif
     const int nTabs = 5;
     // WoWVita: a row of buttons shares its width by label length, so a long translated

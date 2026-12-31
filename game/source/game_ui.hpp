@@ -222,6 +222,7 @@ public:
         uint64_t guid = 0;
         bool back = false;   // WoWVita: a "Back" button (the pad's cancel presses it)
         bool picker = false;   // WoWVita: registered by the hotkey assignment window (its cells, tier tabs, Cancel)
+        bool phrases = false;  // WoWVita: registered by the chat quick-phrases window (its pages and rows)
         int cx() const { return x + w / 2; }
         int cy() const { return y + h / 2; }
     };
@@ -254,8 +255,11 @@ public:
 private:
     // ---- drawing helpers (game_ui_widgets.cpp)
     enum class Style : uint8_t { Normal, Primary, Danger, Toggle, ToggleOn, Disabled, Flat };
-    void btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st = Style::Normal,
-             ui::Font f = ui::Font::Normal);
+    // Returns the registered region, so a caller can stamp the identity a queued press
+    // must match (Button::guid) on it. A Disabled button registers nothing - taps and
+    // focus pass it by as before - and returns a scratch button instead.
+    Button& btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st = Style::Normal,
+                ui::Font f = ui::Font::Normal);
     Button& region(int x, int y, int w, int h, Act act, int arg);
     void window(int x, int y, int w, int h, bool dialog = false);
     void iconBox(int x, int y, int size, const ui::Image& icon, const std::string& name, uint32_t border, bool dim = false);
@@ -404,6 +408,7 @@ private:
     const ActionLayout* barsView_ = nullptr;   // the hotbars for drawing (set by update / draw)
     std::vector<uint64_t> rows_;      // guid per nearby row (TargetUnit arg)
     std::vector<Button> buttons_;     // tap regions of the last draw
+    Button disabledBtn_{};            // btn()'s return for Style::Disabled (never in buttons_)
     bool gamePage_ = true, dirty_ = true;
     bool focusOn_ = false;   // WoWVita: menu buttons
     bool focusStale_ = false;   // the page under the focus changed: re-land on its first button at the next draw

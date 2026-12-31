@@ -981,6 +981,168 @@ int main(int argc, char** argv) {
             ui.setTab(GameUi::Tab::Social);
             ui.subSocial_ = 6;
         }
+        // Queued-press identity on the Social / Quests tabs and the chat phrases
+        // window: rows and the buttons that act on a row carry who they act on, the
+        // page identity follows those lists (they draw under Panel::Tabs, not the
+        // menu panel), an invite is its sender's whole name, a resurrection offer
+        // is its offerer, and menu navigation stays inside the phrases window.
+        {
+            auto btnsOf = [&](GameUi::Act act) {
+                std::vector<const GameUi::Button*> out;
+                for (const auto& b : ui.buttons()) if (b.act == act) out.push_back(&b);
+                return out;
+            };
+            FriendEntry fr; fr.guid = 0xF01; fr.status = 1; fr.level = 40; fr.cls = 1;
+            s.friends = {fr};
+            s.ignored = {0xF02};
+            GuildMember gm; gm.guid = 0x601; gm.online = 1; gm.name = "Guildie"; gm.level = 40; gm.cls = 1;
+            s.guild.name = "Testers"; s.guild.ranks = {"Member"}; s.guild.members = {gm}; s.guild.rosterSeen = true;
+            s.objects.find(selfGuid)->fields[191] = 7;   // PLAYER_GUILDID
+            in.offline = false;
+            s.party.leader = selfGuid;                   // Kick / Leader show for the leader
+            ui.setTab(GameUi::Tab::Social);
+            ui.subSocial_ = 0; ui.socialSel_ = 0; ui.page_ = 0;
+            shot("21h_social_party");
+            auto picks = btnsOf(GameUi::Act::SocialPick);
+            require(picks.size() == 2 && picks[0]->guid == 0xB01 && picks[1]->guid == 0xB02,
+                    "party rows carry their member's guid");
+            for (GameUi::Act act : {GameUi::Act::Whisper, GameUi::Act::GroupKick, GameUi::Act::GroupPromote}) {
+                auto bs = btnsOf(act);
+                require(bs.size() == 1 && bs[0]->guid == 0xB01, "party action buttons carry the selected member's guid");
+            }
+            const uint64_t socialSig = ui.pageSignature(s, false);
+            s.party.members[0].guid = 0xB03;
+            require(ui.pageSignature(s, false) != socialSig, "a party row changing hands is a new page");
+            s.party.members[0].guid = 0xB01;
+            s.friends[0].guid = 0xF09;
+            require(ui.pageSignature(s, false) != socialSig, "a friend row changing hands is a new page");
+            s.friends[0].guid = 0xF01;
+            s.ignored[0] = 0xF09;
+            require(ui.pageSignature(s, false) != socialSig, "an ignore row changing hands is a new page");
+            s.ignored[0] = 0xF02;
+            s.guild.members[0].guid = 0x609;
+            require(ui.pageSignature(s, false) != socialSig, "a guild row changing hands is a new page");
+            s.guild.members[0].guid = 0x601;
+            require(ui.pageSignature(s, false) == socialSig, "the same social lists are the same page");
+            // offline: the role buttons act on the selected companion
+            in.offline = true;
+            ui.socialSel_ = 1;
+            shot("21i_social_roles");
+            auto roles = btnsOf(GameUi::Act::CompSetRole);
+            require(roles.size() == 4, "four role buttons for the selected companion");
+            for (const auto* b : roles) require(b->guid == 0xB02, "role buttons carry the companion's guid");
+            in.offline = false;
+            ui.subSocial_ = 1; ui.socialSel_ = 0; ui.page_ = 0;
+            shot("21j_social_guild");
+            picks = btnsOf(GameUi::Act::SocialPick);
+            require(picks.size() == 1 && picks[0]->guid == 0x601, "guild rows carry their member's guid");
+            auto whisper = btnsOf(GameUi::Act::Whisper);
+            require(whisper.size() == 1 && whisper[0]->guid == 0x601, "guild Whisper carries the member's guid");
+            ui.subSocial_ = 2; ui.socialSel_ = 0; ui.page_ = 0;
+            shot("21k_social_friends");
+            picks = btnsOf(GameUi::Act::SocialPick);
+            require(picks.size() == 1 && picks[0]->guid == 0xF01, "friend rows carry their guid");
+            whisper = btnsOf(GameUi::Act::Whisper);
+            auto remove = btnsOf(GameUi::Act::FriendRemove);
+            require(whisper.size() == 1 && whisper[0]->guid == 0xF01 &&
+                    remove.size() == 1 && remove[0]->guid == 0xF01,
+                    "friend Whisper / Remove carry the friend's guid");
+            ui.subSocial_ = 3; ui.socialSel_ = 0; ui.page_ = 0;
+            shot("21l_social_ignore");
+            picks = btnsOf(GameUi::Act::SocialPick);
+            remove = btnsOf(GameUi::Act::IgnoreRemove);
+            require(picks.size() == 1 && picks[0]->guid == 0xF02 &&
+                    remove.size() == 1 && remove[0]->guid == 0xF02,
+                    "ignore rows and Remove carry the ignored guid");
+            // the quest log: rows carry the quest id, and the page follows the log
+            s.objects.find(selfGuid)->fields[198] = 1234;   // PLAYER_QUEST_LOG_1_1, slot 0
+            s.objects.find(selfGuid)->fields[201] = 5678;   // slot 1
+            ui.logIds_ = {1234, 5678};
+            ui.setTab(GameUi::Tab::Quests);
+            ui.logView_ = 0; ui.page_ = 0;
+            shot("21m_quest_log");
+            auto logRows = btnsOf(GameUi::Act::LogSelect);
+            require(logRows.size() == 2 && logRows[0]->guid == 1234 && logRows[1]->guid == 5678 &&
+                    logRows[0]->infoKind == 0, "quest log rows carry the quest id");
+            const uint64_t questSig = ui.pageSignature(s, false);
+            ui.logIds_[0] = 9999;
+            require(ui.pageSignature(s, false) != questSig, "a quest log row changing quest is a new page");
+            ui.logIds_[0] = 1234;
+            // invites: the sender's whole name, not its length
+            s.groupInviteFrom = "Alice";
+            const uint64_t inviteSig = ui.pageSignature(s, false);
+            s.groupInviteFrom = "Carol";   // same length, another sender
+            require(ui.pageSignature(s, false) != inviteSig, "another group inviter of the same name length is a new page");
+            s.groupInviteFrom.clear();
+            s.guildInviteFrom = "Alice"; s.guildInviteName = "Testers";
+            const uint64_t guildInviteSig = ui.pageSignature(s, false);
+            s.guildInviteFrom = "Carol";
+            require(ui.pageSignature(s, false) != guildInviteSig, "another guild inviter of the same name length is a new page");
+            s.guildInviteFrom = "Alice"; s.guildInviteName = "Otherrs";
+            require(ui.pageSignature(s, false) != guildInviteSig, "another guild of the same name length is a new page");
+            s.guildInviteFrom.clear(); s.guildInviteName.clear();
+            // resurrection: the offerer and the sickness, not just that an offer is up
+            s.resurrectOffer = ResurrectOffer{true, 0xB01, "Thrall", false};
+            const uint64_t resSig = ui.pageSignature(s, false);
+            s.resurrectOffer.from = 0xB02;
+            require(ui.pageSignature(s, false) != resSig, "another resurrection offerer is a new page");
+            s.resurrectOffer.from = 0xB01; s.resurrectOffer.sickness = true;
+            require(ui.pageSignature(s, false) != resSig, "a sickening resurrection offer is a new page");
+            s.resurrectOffer = ResurrectOffer();
+            s.spiritHealerConfirm = 0x998;
+            const uint64_t healerSig = ui.pageSignature(s, false);
+            s.spiritHealerConfirm = 0x999;
+            require(ui.pageSignature(s, false) != healerSig, "another spirit healer waiting is a new page");
+            s.spiritHealerConfirm = 0;
+            // the phrases window over the chat: navigation stays inside it
+            ChatLine line;
+            line.type = Chat::Say; line.name = "Guildie";
+            line.text = "look |cffffffff|Hitem:9101:0:0:0|h[Ironforge Breastplate]|h|r";
+            s.chat.push_back(line);
+            ++s.chatCount;
+            ui.setTab(GameUi::Tab::Chat);
+            ui.phrases_ = true; ui.phrasePage_ = 0;
+            shot("21n_chat_phrases");
+            auto channels = btnsOf(GameUi::Act::ChatChannel);
+            auto links = btnsOf(GameUi::Act::ItemCard);
+            auto phrases = btnsOf(GameUi::Act::PhrasePick);
+            require(channels.size() == 7 && !links.empty() && phrases.size() == 8,
+                    "channel tabs, a chat item link and the phrases are all registered");
+            for (const auto* b : channels) require(!ui.focusable(*b), "channel tab over the phrases window is not focusable");
+            for (const auto* b : links) require(!ui.focusable(*b), "chat link under the phrases window is not focusable");
+            for (const auto* b : phrases) require(ui.focusable(*b), "a phrase in the window stays focusable");
+            for (const auto& b : ui.buttons())
+                require(!ui.focusable(b) || b.phrases, "only the phrases window's own buttons are focusable");
+            ui.setFocus(true);
+            const int dirs[4][2] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
+            for (int step = 0; step < 40; ++step) {
+                const auto* landed = ui.hit(ui.focusX(), ui.focusY());
+                require(landed && landed->phrases && ui.focusable(*landed),
+                        "menu-mode focus stays in the phrases window");
+                ui.focusMove(dirs[step % 4][0], dirs[step % 4][1]);
+            }
+            ui.setFocus(false);
+            ui.phrases_ = false;
+            shot("21o_chat_no_phrases");
+            channels = btnsOf(GameUi::Act::ChatChannel);
+            require(!channels.empty() && ui.focusable(*channels[0]), "channel tabs are focusable again once phrases close");
+            // background churn on another tab is not a new page
+            const uint64_t chatSig = ui.pageSignature(s, false);
+            s.friends[0].guid = 0xF09;
+            require(ui.pageSignature(s, false) == chatSig, "a friend changing off the Social tab does not yank the page");
+            // restore the state the rest of the render expects
+            s.friends.clear(); s.ignored.clear();
+            s.guild.name.clear(); s.guild.ranks.clear(); s.guild.members.clear(); s.guild.rosterSeen = false;
+            s.objects.find(selfGuid)->fields[191] = 0;
+            s.objects.find(selfGuid)->fields[198] = 0;
+            s.objects.find(selfGuid)->fields[201] = 0;
+            s.party.leader = 0;
+            s.chat.clear();
+            ui.logIds_.clear();
+            in.offline = true;
+            ui.setTab(GameUi::Tab::Social);
+            ui.subSocial_ = 6; ui.socialSel_ = -1; ui.page_ = 0;
+        }
         PadOut none;
         in.pad = &none;
         ui.companionSent_.clear();

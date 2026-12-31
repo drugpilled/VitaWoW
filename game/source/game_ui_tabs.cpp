@@ -714,6 +714,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
     btn(230, by, 42, 22, "▲", Act::ChatScroll, 3, chatScroll_ < maxScroll ? Style::Normal : Style::Disabled);
     btn(274, by, 42, 22, "▼", Act::ChatScroll, -3, chatScroll_ > 0 ? Style::Normal : Style::Disabled);
     if (phrases_) {   // quick phrases over the lines
+        const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
         window(20, kTop + 22, kTouchW - 40, 128, true);
         // two pages: phrases, and (the animation stage) emotes (CMSG_TEXT_EMOTE) with sitting down / standing up
         btn(28, kTop + 27, 80, 18, tr("Phrases", "Фразы"), Act::EmotePick, 2000, phrasePage_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
@@ -752,6 +753,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
                     Act::EmotePick, toggle && down ? 999 : kEm[i].id, Style::Normal, Font::Small);
             }
         }
+        for (size_t i = firstButton; i < buttons_.size(); ++i) buttons_[i].phrases = true;
     }
 }
 
@@ -1618,7 +1620,7 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         list_.textFit(17, y + 3, trText(g.questTitle(e.id)), 230, c, false, Font::Normal);
         std::string st = e.failed ? tr("failed", "провал") : e.complete ? tr("done", "готово") : q && q->level ? "[" + std::to_string(q->level) + "]" : "";
         list_.textRight(kTouchW - 6, y + 6, st, e.failed ? kRed : e.complete ? kGreen : kGrey, false);
-        region(2, y, kTouchW - 4, 23, Act::LogSelect, r);
+        region(2, y, kTouchW - 4, 23, Act::LogSelect, r).guid = e.id;   // queued identity: the quest, not the row
     }
     pager(by, page_, pages);
     (void)in;
@@ -1666,7 +1668,7 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             snprintf(b, sizeof b, "L%u", (unsigned)v.level);
             list_.text(170, y + 3, b, kGold, false);
             if (v.maxHp) list_.bar(200, y + 8, 110, 5, (float)v.hp / v.maxHp, hudRgba(30, 200, 30));
-            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, (int)i);
+            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, (int)i).guid = pm.guid;   // queued identity
         }
         int x = 2;
         if (!in.offline) { btn(x, by, 84, 22, tr("Invite", "Пригласить"), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 86; }
@@ -1679,13 +1681,20 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
                 for (int role = 0; role < 4; ++role) {
                     const char* roles[] = {"Tank", "Heal", "Melee", "Ranged"};
                     const char* rolesRu[] = {"Танк", "Лекарь", "Ближн.", "Дальн."};
-                    btn(x, by, 58, 22, tr(roles[role], rolesRu[role]), Act::CompSetRole, role, Style::Normal, Font::Small); x += 60;
+                    btn(x, by, 58, 22, tr(roles[role], rolesRu[role]), Act::CompSetRole, role, Style::Normal, Font::Small).guid =
+                        g.party.members[socialSel_].guid;   // queued identity: whose role
+                    x += 60;
                 }
             } else {
-            btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 56;
+            btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                g.party.members[socialSel_].guid;   // queued identity: who it acts on, not the row
+            x += 56;
             if (g.isLeader()) {
-                btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small); x += 48;
-                btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small);
+                btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small).guid =
+                    g.party.members[socialSel_].guid;
+                x += 48;
+                btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small).guid =
+                    g.party.members[socialSel_].guid;
             }
             }
         }
@@ -1722,11 +1731,13 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             list_.text(140, y + 5, b, m.online ? kText : kGrey, false);
             std::string rank = m.rank < g.guild.ranks.size() ? g.guild.ranks[m.rank] : std::string();
             list_.textRight(kTouchW - 6, y + 5, m.online ? rank : tr("offline", "не в сети"), kGrey, false);
-            region(2, y, kTouchW - 4, 22, Act::SocialPick, i);
+            region(2, y, kTouchW - 4, 22, Act::SocialPick, i).guid = m.guid;   // queued identity
         }
         int x = 2;
         if (socialSel_ >= 0 && socialSel_ < (int)g.guild.members.size() && g.guild.members[socialSel_].online) {
-            btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 58;
+            btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                g.guild.members[socialSel_].guid;   // queued identity
+            x += 58;
         }
         btn(x, by, 70, 22, tr("Invite", "Пригл."), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 72;
         btn(x, by, 60, 22, tr("Leave", "Выйти"), Act::GroupLeave, 0, Style::Danger, Font::Small);
@@ -1750,13 +1761,18 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             } else {
                 list_.text(150, y + 5, tr("offline", "не в сети"), kGrey, false);
             }
-            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i);
+            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i).guid = f.guid;   // queued identity
         }
         int x = 2;
         btn(x, by, 70, 22, tr("Add", "Добавить"), Act::FriendAdd, 0, Style::Normal, Font::Small); x += 72;
         if (socialSel_ >= 0 && socialSel_ < (int)g.friends.size()) {
-            if (g.friends[socialSel_].online()) { btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 58; }
-            btn(x, by, 62, 22, tr("Remove", "Удалить"), Act::FriendRemove, socialSel_, Style::Danger, Font::Small);
+            if (g.friends[socialSel_].online()) {
+                btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                    g.friends[socialSel_].guid;   // queued identity
+                x += 58;
+            }
+            btn(x, by, 62, 22, tr("Remove", "Удалить"), Act::FriendRemove, socialSel_, Style::Danger, Font::Small).guid =
+                g.friends[socialSel_].guid;
         }
         pager(by, page_, pages);
         return;
@@ -1771,10 +1787,12 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
         int y = row(k, socialSel_ == i);
         std::string nm = g.playerName(g.ignored[i], in.nowMs);
         list_.textFit(6, y + 3, nm.empty() ? "..." : nm, 200, kText, false, Font::Normal);
-        region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i);
+        region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i).guid = g.ignored[i];   // queued identity
     }
     btn(2, by, 70, 22, tr("Add", "Добавить"), Act::IgnoreAdd, 0, Style::Normal, Font::Small);
-    if (socialSel_ >= 0 && socialSel_ < (int)g.ignored.size()) btn(74, by, 70, 22, tr("Remove", "Убрать"), Act::IgnoreRemove, socialSel_, Style::Danger, Font::Small);
+    if (socialSel_ >= 0 && socialSel_ < (int)g.ignored.size())
+        btn(74, by, 70, 22, tr("Remove", "Убрать"), Act::IgnoreRemove, socialSel_, Style::Danger, Font::Small).guid =
+            g.ignored[socialSel_];   // queued identity
     pager(by, page_, pages);
 }
 

@@ -96,7 +96,7 @@ void GameUi::window(int x, int y, int w, int h, bool dialog) {
     }
 }
 
-void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st, Font f) {
+GameUi::Button& GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st, Font f) {
     const bool pressed = press_.active && press_.onButton && press_.button.act == act && press_.button.arg == arg &&
                          press_.button.x == x && press_.button.y == y;
     uint32_t text = kText;
@@ -155,12 +155,15 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
                              ty + (int)((1.0f - k) * (float)HudList::lineHeight(f) / 2.0f), t, text, k, true, f);
         }
     }
-    if (st != Style::Disabled) {
-        Button& rb = region(x, y, w, h, act, arg);
-        // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
-        if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад") ||
-            label == tr("< Controls", "< Управление") || label == tr("< Graphics", "< Графика")) rb.back = true;
+    if (st == Style::Disabled) {   // shown, not tappable: no region, and the caller stamps a scratch button
+        disabledBtn_ = Button{x, y, w, h, act, arg};
+        return disabledBtn_;
     }
+    Button& rb = region(x, y, w, h, act, arg);
+    // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
+    if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад") ||
+        label == tr("< Controls", "< Управление") || label == tr("< Graphics", "< Графика")) rb.back = true;
+    return rb;
 }
 
 void GameUi::iconBox(int x, int y, int size, const ui::Image& icon, const std::string& name, uint32_t border, bool dim) {
@@ -608,6 +611,10 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
 uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool ignoreSet) const {
     uint64_t sig = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
+    auto mixStr = [&](const std::string& s) {   // a whole name, not just its length: another sender of the same length is another page
+        mix((uint64_t)s.size());
+        for (char c : s) mix((uint64_t)(unsigned char)c);
+    };
     mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
     mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));   // Settings sub-page too: a finger held over its change taps nothing (SubView re-lands focus itself)
     mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
@@ -671,7 +678,14 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     mix(g.wardrobe.npc); mix(g.wardrobe.revision); mix(g.book.page);
     mix(g.trade.with); mix((uint64_t)g.trade.phase);
     mix(g.duel.arbiter); mix(g.duel.opponent);
-    mix((uint64_t)g.groupInviteFrom.size()); mix((uint64_t)g.guildInviteFrom.size());
+    mixStr(g.groupInviteFrom); mixStr(g.guildInviteFrom); mixStr(g.guildInviteName);
+    // A resurrection offer is who offers it (and whether it sickens), not just that one
+    // is up: deathKey_'s bit alone let a queued Accept land on the next offerer, and
+    // the same for the spirit healer waiting on a yes.
+    mix(g.resurrectOffer.active ? g.resurrectOffer.from : 0);
+    mix(g.resurrectOffer.active && g.resurrectOffer.sickness ? 1 : 0);
+    if (g.resurrectOffer.active) mixStr(g.resurrectOffer.name);
+    mix(g.spiritHealerConfirm);
     mix(g.questDialog.npc); mix(g.questDialog.quest); mix((uint64_t)g.questDialog.kind);
     // Identity the signature used to omit: another keyboard page / bind / picker
     // target / map view / content list under the same panel is another page, and a
@@ -725,12 +739,17 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
         for (const auto& t : g.wardrobe.targets) mix(t.guid);
         for (uint32_t e : g.wardrobe.items) mix(e);
     }
-    if (pn == Panel::Menu) {   // the social lists live on a menu tab
+    // The social lists and the quest log draw under Panel::Tabs on their own tabs,
+    // not under Panel::Menu: gated there, their rows could change under a queued
+    // press (arg is a row index) and the press landed on whoever took the row.
+    if (pn == Panel::Tabs && tab_ == Tab::Social) {
+        for (const auto& m : g.party.members) mix(m.guid);
         for (const auto& f : g.friends) mix(f.guid);
         for (uint64_t v : g.ignored) mix(v);
         for (const auto& m : g.guild.members) mix(m.guid);
-        for (uint32_t v : logIds_) mix(v);
     }
+    if (pn == Panel::Tabs && tab_ == Tab::Quests)
+        for (uint32_t v : logIds_) mix(v);
     if (pn == Panel::Pet) {
         for (uint32_t sp : g.pet.spells) mix(sp);
         for (uint64_t v : petFeedShown_) mix(v);
@@ -748,6 +767,11 @@ bool GameUi::focusable(const Button& b) const {
     // While the item card is up, navigation stays on the card: D-pad focus on a button
     // under it let Cross close the card and tap that button in one press.
     if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;
+    // The quick-phrases window is modal for navigation the same way: it is drawn over
+    // the chat lines, and the channel tabs above it and the item links under it stayed
+    // highlightable and D-pad reachable through it. Only its own buttons take the
+    // focus while it is up (Circle closes it, as a tap on More still does).
+    if (!card_ && phrases_ && !b.phrases) return false;
     // The assignment window is modal for navigation too: it is drawn over the page
     // (the spellbook, say), whose buttons stay registered underneath, and any whose
     // centre no hotkey cell happens to cover used to stay highlightable and D-pad

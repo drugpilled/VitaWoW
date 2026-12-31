@@ -3618,6 +3618,7 @@ private:
     std::unordered_map<uint32_t, GoTouched> goTouched_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
+    void chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const;   // 12b
     // save 47: used objects' respawn timers and pool draws on the open world (an instance resets, as upstream)
     std::vector<SavedGoState> savedGoState(int64_t unixNow) const;
     std::vector<SavedGoState> pendingGoState_;   // loaded, applied when its map's objects are first built

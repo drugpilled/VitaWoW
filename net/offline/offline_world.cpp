@@ -1349,7 +1349,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
 // vMaNGOS MaNGOS::XP::Gain: (level * 5 + 45) x the level factor (gray: nothing, green: less, +5 % a level above up to 4),
 // elites x 2 (x 2.5 in a dungeon), the template's experience multiplier (the pack's xp is the minimum level's gain with it)
 uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel) const {
-    if (!player_ || !t.xp) return 0;
+    if (!player_ || !t.xp || e.noXp) return 0;
     const uint32_t pl = forLevel ? forLevel : player_->level, mob = e.level;
     auto gray = [](uint32_t l) -> uint32_t { return l <= 5 ? 0 : l <= 39 ? l - 5 - l / 10 : l - 1 - l / 5; };
     auto zd = [](uint32_t l) -> uint32_t {
@@ -2855,6 +2855,7 @@ void World::step(uint32_t nowMs) {
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);
+        if (shakes_.active || arko_.active || cork_.active) tickEscortScripts(now_);   // Shakes O'Breen's naga, Arko'narin's strikes, the Gizelton Caravan
         if (inst_.map) instanceTick(now_);   // batch H: the hand-ported raid encounters
         if (affray_.active) tickQuestEvents(now_);   // batch I
         tickEnchants(now_);   // batch C2

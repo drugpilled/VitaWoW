@@ -14,10 +14,10 @@ Only things a player or the world would see behave differently. Nothing here is 
 or about companions (companions are in-house and not a parity target). Accepted (battlegrounds, AQ war-effort quests,
 holidays, in-house features, converter-data rows) and skipped by the owner (pathfinding, zone sky models) are not on it.
 
-1. Shakes O'Breen escort (Death From Below, 667): no naga waves.
-2. Captured Arko'narin escort (5203): no transformation, Jaedenar ambush or Spirit of Trey (the waypoints are in the pack).
-3. Cork Gizelton escort (5821): no caravan, ambushes or camp; "Gizelton Caravan" (5943) is not in the pack.
-4. Plains Vision escort (Mulgore): not ported.
+1. ~~Shakes O'Breen escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): yell on accept, three waves 20 s apart (raiders + sorceress, raiders, raiders + sorceress), naga yell and say before wave 3, naga despawn after 60 s, no XP or loot, quest done when wave 3 is dead; he does not walk; leaving fails it.
+2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset when the escort ends instead of by GO respawn.
+3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). Not ported: Kolkar Ambusher/Waylayer have no EventAI (templates and loot only); the caravan only runs while the world holds it.
+4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
 5. About 100 ScriptNames with no reference in the engine (static scan, each to be confirmed): world dragons Ysondre, Lethon,
    Emeriss, Taerar and their Shade / whelps / druids / dream fog, Naxxramas trash and doors, Scholomance ghosts, Silithus / AQ
    mobs, and many quest NPCs and objects (names in section 3, item 6 below).
@@ -154,19 +154,14 @@ Each line says what is missing and where the detail lives.
 
 **Escorts and world scripts (vMaNGOS ScriptDev C++ with no port)**
 
-1. Shakes O'Breen, "Death From Below" (667, Arathi Highlands): the naga waves every 20 s. No code anywhere (the pack has his
-   one-point path only).
-2. Captured Arko'narin, "Rescue OOX / Jaedenar" (5203, Felwood): the pack has his 112 waypoints, but none of his script
-   (transform to Arko'narin at point 40, Jaedenar Legionnaire ambush at 41, Spirit of Trey at 105, cage and chest use,
-   Strength spell). Also absent from the pack: creatures 11141 (Spirit of Trey) and 11018 (Arko'narin) and spell 18163.
-3. Cork Gizelton, "Gizelton Caravan" (5821 / 5943, Desolace): the pack has Cork's 282 waypoints and quest 5821, nothing else:
-   no caravan, no Rigger Gizelton quest (5943 is one of the quests the exporter leaves out), no ambushes, camp or vendor.
-4. Plains Vision (Mulgore, `npc_plains_vision`): not ported.
+1. Shakes O'Breen, "Death From Below" (667): DONE 2026-12-31, see the list above.
+2. Captured Arko'narin (5203), Cork (5821 / 5943) and Plains Vision: DONE 2026-12-31, see the list above.
 5. The generic escort lacks the extractor hooks listed in the Q5 row of PARITY_AUDIT (pause / unpause, WaypointStart
    timers, conditional / random actions, summon count and duration, distance setters, instant-respawn / loop-path flags,
    gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers). The extractor
-   `tools/offline_data/extract_escorts.py` also only recognises `struct X : public npc_escortAI`, so nine scripts declared
-   without `public` (Arko'narin, Cork, Shakes, Dughal, both Windsors, Tobias, Stitches, Selkin) are missing from ESC2.
+   `tools/offline_data/extract_escorts.py` now also accepts `struct X : npc_escortAI` without `public` (DONE 2026-12-31); the
+   scripts it newly finds (Dughal, both Windsors, Tobias, Stitches, Selkin, plus the four ported above) are in
+   escort_scripts.json, but only Arko'narin and Plains Vision were added to the pack's ESC2/ESCT; the others are still unported.
 6. Other ScriptNames with no reference in the engine (a static scan by entry id and name, so a hit does not prove a gap and a
    miss may be handled generically; each needs a one-line check): world bosses `boss_dragon_of_nightmare` (Ysondre,
    Lethon, Emeriss, Taerar and Shade of Taerar `npc_shade_of_taerar`, their corrupted whelps / dream fog / demented druids /
@@ -272,7 +267,7 @@ Still absent from the pack (checked):
 
 | Item | Used by |
 |---|---|
-| spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
+| spell 18163, creatures 11141 and 11018 | Arko'narin (done, item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
 | `INHB` (creature inhabit type) | now in the pack (item 16) |
 | battlemaster entries | accepted (battlegrounds) |

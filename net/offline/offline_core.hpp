@@ -1063,6 +1063,7 @@ struct Entity {
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
     bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
+    bool noXp = false;            // SetNoXP: a script's summon that gives no experience (Shakes O'Breen's naga)
     float aggroOverride = 0.0f;   // > 0: this creature's own aggro radius, not its template's (the Blackrock Spire stadium's spectators)
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     bool invisHidden = false;     // hidden by its invisibility (SPELL_AURA_MOD_INVISIBILITY) the player does not detect
@@ -3422,6 +3423,7 @@ private:
         uint32_t lastTick = 0;
         bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path
         bool pathRun = false;
+        bool despawnAtEnd = false;   // npc_escortAI (no player, no quest): gone when its path ends (the Plains Vision)
         uint32_t escortQuest = 0;
         int8_t defaultMove = -1;   // SET_DEFAULT_MOVEMENT (67): -1 the spawn default, 0 idle, 1 random, 2 waypoint
         float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // default random: radius and centre
@@ -3507,10 +3509,30 @@ private:
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);
-    void endEscort(size_t i, bool success, uint32_t nowMs);
+    void endEscort(size_t i, bool success, uint32_t nowMs, bool stay = false);   // stay: the NPC is not despawned (Shakes O'Breen stays to take his quest in)
     void escortReachedEnd(Entity& npc, uint32_t nowMs);
     void escortPointReached(Entity& npc, int index, uint32_t nowMs);   // batch G: the C++ script's actions there
     void tickEscorts(uint32_t nowMs);
+    // the four escorts vMaNGOS scripts in C++ (offline_escorts.cpp): Shakes O'Breen, Captured Arko'narin, Cork Gizelton, the Plains Vision
+    bool escortsQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);          // true: started here, not by the generic escort
+    void escortsPointReached(Entity& npc, uint32_t pointId, uint32_t nowMs);          // the script's own actions at a waypoint
+    bool escortsOwnsSummon(const Entity& npc, uint32_t summonEntry) const;             // a summon the script above makes itself
+    bool escortsSummonWild(Entity& caster, uint32_t entry, uint32_t nowMs);            // Inducing Vision calls the Plains Vision
+    void tickEscortScripts(uint32_t nowMs);
+    void tickCork(Entity& cork, uint32_t nowMs);
+    void corkResume(Entity* player, uint32_t nowMs);
+    void corkFail(uint32_t nowMs);
+    void corkDespawn(uint32_t nowMs);
+    void corkPoint(Entity& cork, uint32_t pointId, uint32_t nowMs);
+    struct ShakesEvent { bool active = false; uint64_t shakes = 0; uint32_t nextAt = 0; int wave = 0; std::vector<uint64_t> nagas; } shakes_;
+    struct ArkoRun { bool active = false, canAttack = false; uint64_t arko = 0, trey = 0; uint32_t strikeAt = 0, cleaveAt = 0; bool fighting = false; } arko_;
+    struct CorkRun {
+        bool active = false, init = false, camp = false, waitPlayer = false, waitDepart = false, rigger = true;
+        uint64_t cork = 0, riggerG = 0, player = 0;
+        std::vector<uint64_t> caravan, enemies;   // the caravan: Cork, the kodos, Rigger (m_lCaravanGuid)
+        uint32_t initAt = 0, campAt = 0, announceAt = 0, departAt = 0;
+        int announceCount = 0;
+    } cork_;
     bool dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     uint32_t summonCounter_ = 0;
     Brain& brain(Entity& e, uint32_t nowMs);

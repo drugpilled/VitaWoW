@@ -1,4 +1,5 @@
 #include <chrono>
+#include <pthread.h>
 #include <random>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
 #include <cmath>
@@ -120,7 +121,30 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
 #include "offline_bank_test.hpp"
+// The suites live in one huge function (dozens of Harnesses in its frame, and the audit/gaps
+// functions on top of it): at -O0 that frame alone overflows the default 8 MB main-thread stack
+// before the first check of some suites runs, and at -O1 ONLY_AUDIT segfaulted part-way through
+// (after Ossirian, docs/PARITY_REMAINING.md section 1) - a harness limit, not an engine crash:
+// the same binary passes every suite with a larger stack. Run the tests on a thread with a
+// stack sized for them instead of splitting every suite function by hand.
+static int testMain(int argc, char** argv);
 int main(int argc, char** argv) {
+    struct Args { int argc; char** argv; int rc; } args{argc, argv, 1};
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 256u * 1024u * 1024u);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, [](void* p) -> void* {
+            Args* a = (Args*)p;
+            a->rc = testMain(a->argc, a->argv);
+            return nullptr;
+        }, &args) != 0)
+        return testMain(argc, argv);   // no thread: run anyway, as before
+    pthread_join(thread, nullptr);
+    pthread_attr_destroy(&attr);
+    return args.rc;
+}
+static int testMain(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         // G10: wardrobe opcodes are offline-only and the window opens only
         // for the NPC just interacted with, so attach through a packetSink

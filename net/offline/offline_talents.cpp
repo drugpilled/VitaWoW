@@ -19,10 +19,11 @@ constexpr uint32_t A_MOD_SKILL = 30, A_PROC_TRIGGER_SPELL = 42, A_PROC_TRIGGER_D
                    A_ADD_PCT_MODIFIER = 108;
 inline float frand01(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
 
-// skill of a weapon / armor subclass (ItemPrototype::GetProficiencySkill)
+// skill of a weapon / armor subclass (ItemPrototype::GetProficiencySkill, line for line:
+// fist weapons fight and train as Unarmed, spears read Assassination as upstream's table has it)
 uint16_t proficiencySkill(uint32_t cls, uint32_t sub) {
     if (cls == 2) {
-        static const uint16_t kWeapon[21] = {44, 172, 45, 46, 54, 160, 229, 43, 55, 0, 136, 0, 0, 473, 0, 173, 176, 0, 226, 228, 356};
+        static const uint16_t kWeapon[21] = {44, 172, 45, 46, 54, 160, 229, 43, 55, 0, 136, 0, 0, 162, 0, 173, 176, 253, 226, 228, 356};
         return sub < 21 ? kWeapon[sub] : 0;
     }
     if (cls == 4) {
@@ -355,14 +356,26 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
     }
     // CanUseItem: RequiredSpell (an engineer's goggles: Gnomish / Goblin Engineer) - NO_REQUIRED_PROFICIENCY
     if (auto rs = data_->itemReqSpell.find(itemEntry); rs != data_->itemReqSpell.end() && !knows(*player_, rs->second)) return 3;
-    // proficiency (vMaNGOS CanUseItem): the skill of the weapon / armor type must be known (a fishing pole: Fishing)
-    if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
+    // CanUseItem: RequiredHonorRank - no honor ranks offline, so any rank requirement refuses
+    if (!honorAllowsItem(itemEntry)) return 6;
+    // proficiency (vMaNGOS CanUseItem): the skill of the weapon / armor type must be known (a fishing pole: Fishing);
+    // fist weapons ask for Fist Weapons (473) here, though they fight as Unarmed
+    if (const uint16_t skill = proficiencySkillOf(it->cls, it->subclass))
         if (!skillValue(skill)) return 3;
     // CanUseItem(Item*): RequiredReputationFaction / Rank - CANT_EQUIP_REPUTATION
     if (!repAllowsItem(itemEntry)) return 5;
     return 0;
 }
 
+bool World::honorAllowsItem(uint32_t item) const {
+    if (!data_) return true;
+    const auto it = data_->itemRank.find(item);
+    return it == data_->itemRank.end() || it->second.honor == 0;   // highest rank offline is 0
+}
+uint16_t World::proficiencySkillOf(uint32_t cls, uint32_t sub) const {
+    if (cls == 2 && sub == 13) return 473;   // CanUseItem's fist-weapons override
+    return proficiencySkill(cls, sub);
+}
 std::string World::equipWhy(uint32_t itemEntry) const {
     if (!data_ || !player_) return "";
     const ItemTemplate* it = data_->item(itemEntry);
@@ -401,12 +414,17 @@ std::string World::equipWhy(uint32_t itemEntry) const {
         const SpellInfo* si = data_->spellInfo(rs->second);
         return "Requires " + (si ? si->name : "spell " + std::to_string(rs->second)) + ".";
     }
+    if (!honorAllowsItem(itemEntry)) {
+        const auto ir = data_->itemRank.find(itemEntry);
+        return "You don't have the required rank for that item (requires honor rank " +
+               std::to_string(ir != data_->itemRank.end() ? ir->second.honor : 0) + ").";
+    }
     if (!repAllowsItem(itemEntry)) {
         auto ir = data_->itemRep.find(itemEntry);
         const auto* f = ir != data_->itemRep.end() ? data_->factionEntry(ir->second.faction) : nullptr;
         return "Your reputation" + (f && !f->name.empty() ? " with " + f->name : std::string()) + " is not high enough to use that item.";
     }
-    if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
+    if (const uint16_t skill = proficiencySkillOf(it->cls, it->subclass))
         if (!skillValue(skill)) {
             if (it->cls == 4) {
                 static const char* kArm[] = {"", "cloth", "leather", "mail", "plate", "", "shields"};

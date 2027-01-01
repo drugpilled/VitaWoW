@@ -277,7 +277,8 @@ static int holidayTests(const WorldData& data) {
             if (c) {
                 c->reactState = 0;
                 const uint32_t own = c->displayId;
-                w.castSpell(*p, 118, c->guid, nullptr, h.now, true, 0); h.run(300);
+                // (Polymorph can be resisted, as upstream: cast until it lands, then prove the model)
+                for (int t = 0; t < 20 && !w.hasAura(*c, 118); ++t) { w.castSpell(*p, 118, c->guid, nullptr, h.now, true, 0); h.run(300); }
                 CHECK(w.hasAura(*c, 118) && c->displayId == sheep, "Polymorph: creature %u is a sheep (%u)", c->entry, c->displayId);
                 w.removeAurasOf(*c, 118, h.now); h.run(300);
                 CHECK(c->displayId == own, "... and itself again (%u)", c->displayId);

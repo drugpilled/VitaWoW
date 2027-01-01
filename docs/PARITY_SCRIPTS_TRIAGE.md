@@ -4,7 +4,7 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 53, GAP 12, GAP (minor) 4, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 58, GAP 9, GAP (minor) 2, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
@@ -24,7 +24,7 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_dream_fog` | 15224 | Dream Fog guardian: aura 24777 (sleeps what it touches), retargets the dragon's threat every 6-10 s | no AI | PORTED |
 | `npc_shade_of_taerar` | 15302 | Shade of Taerar: Acid Breath, Poison Cloud; three dead end Taerar's banishment | no AI | PORTED |
 | `npc_spirit_shade` | 15261 | Lethon's Spirit Shade: after 2.5 s runs to him, Dark Offering heals him, gone | no AI | PORTED |
-| `boss_mushgog` | 11447 | Mushgog (Feralas): Spore Cloud, Roots, Thorn Volley, Invocation, Enrage; Grinniblix announces; 1 in 6 a Black Lotus | not extracted (the extractor misses it); no casts | GAP |
+| `boss_mushgog` | 11447 | Mushgog (Feralas): Spore Cloud, Roots, Thorn Volley, Invocation, Enrage; Grinniblix announces; 1 in 6 a Black Lotus | offline_mobs_wild.cpp (tickMushgog): the casts, Enrage below 20 %, the Invocation that pulls a player up to him, Grinniblix's yell, 1 in 6 a Black Lotus (hand-ported: the extractor misses it) | PORTED |
 | `go_beached_quest` | 175226, 175227, 175230, 175233, 176190, 176191 ... | Darkshore beached sea creatures: accepting quests 4722-4733 gives the item (12289 / 12292 / 12242) | no script | PORTED |
 | `go_dusty_rug` | 1728 | Hillsbrad Dusty Rug: on quest reward the farmers walk to the tainted keg and drink | no script | PORTED |
 | `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | PORTED |
@@ -47,9 +47,9 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_Geologist_Larksbane` | 15183 | Silithus Geologist Larksbane: the Field Duty / crystal quest talk, ~15 timed lines and the crystal objects | no script | GAP |
 | `npc_guard_didier` | 16226 | EPL Guard Didier: when the mule dies he walks home, says and leaves | no script | PORTED |
 | `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | PORTED |
-| `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | no script | GAP |
+| `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | offline_mobs_wild.cpp: Will of Hakkar on the player within 5 yd, dies when it is over; the engine cannot charm a player, so only the aura lands; no SetInCombatWithZone | PORTED |
 | `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | GAP |
-| `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
+| `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | offline_mobs_wild.cpp: the potion gossip (quest 4201 done) or the hand-in; she follows Rocknot, two lines, the potion, his walk of points 0 and 9-33 (the bar door opens), the kiss loop. Rocknot's own quest-4295 barrel walk is not ported | PORTED |
 | `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | PORTED |
 | `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |
 | `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | PORTED |
@@ -71,14 +71,14 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not (now: Cannon Fire 17278 lands at its spell_target_position, `offline_ek_dungeons3.cpp`) | PORTED |
 | `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | PORTED |
 | `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | PORTED |
-| `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | no script | GAP (minor) |
+| `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | offline_mobs_wild.cpp: hidden and immune until no 7078 scorpion lives within 30 yd, then she walks to her exit | PORTED |
 | `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | PORTED |
 | `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | PORTED 2027-01-01: colour at once and every 9-12 s in combat (spells 28987-28990, added to the pack), scale 2, call for help 10 yd; not ported: UpdateEntry (stats / faction of the named slime; only the look changes) | PORTED |
 | `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | PORTED |
 | `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | PORTED |
 | `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | PORTED |
 | `npc_goblin_land_mine` | 7527 | Goblin Land Mine: armed after 10 s, detonates within 5 yd of an enemy, gone in 70 s | no script | PORTED |
-| `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | no script | GAP (minor) |
+| `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | offline_mobs_wild.cpp (mobsWildSpellHit): the four mobs cast their extra spell when hit by the rogue finishers | PORTED |
 | `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | PORTED |
 | `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | PORTED |
 | `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | PORTED |

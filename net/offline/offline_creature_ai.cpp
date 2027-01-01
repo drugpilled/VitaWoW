@@ -2453,6 +2453,7 @@ void World::openBossDoors(uint32_t creatureEntry) {
 }
 
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    if (e.entry == 11447) mobsWildDied(e, nowMs);   // parity scripts: Mushgog's Black Lotus
     if (e.entry == 12921) mobsDied(e, nowMs);   // parity scripts: the Enraged Foulweald
     if (e.entry == 16232 || e.entry == 16226) mobsEplDied(e, nowMs);   // parity scripts: the Eastern Plaguelands caravan
     if (e.entry >= 14887 && e.entry <= 15302) dragonDied(e, nowMs);   // parity scripts: the Dragons of Nightmare and what they summoned

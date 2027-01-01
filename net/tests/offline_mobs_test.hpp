@@ -298,6 +298,130 @@ static int mobsTests(const WorldData& data) {
             tg->despawnMs = h.now + 1;
         }
     }
+    {   printf("\n== round 3: Nagmara, Annora, the Jinxed Hoodoo Pile, Mushgog, Mission: Possible ==\n");
+        for (uint32_t e : {9500u, 9503u, 11073u, 7078u, 15047u, 11447u, 14395u, 7288u, 7307u, 7308u, 7310u})
+            CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        for (uint32_t sp : {14928u, 15064u, 24178u, 10265u, 10266u, 10267u, 10268u, 22948u, 12747u, 21748u, 8599u})
+            CHECK(data.spellInfo(sp) != nullptr, "spell %u is in the pack", sp);
+        for (uint32_t t : {5000u, 5001u, 5002u, 5003u, 9502u}) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+        CHECK(data.gameObject(176589) != nullptr, "the Black Lotus is in the pack");
+
+        // Mission: Possible But Not Probable: a rogue's Garrote / Ambush / Rupture / Eviscerate gives the mob its extra spell
+        struct Mp { uint32_t mob, rogue, extra; };
+        for (const Mp& m : {Mp{7310, 703, 10265}, Mp{7310, 8676, 10265}, Mp{7308, 1943, 10266}, Mp{7307, 2098, 10267}, Mp{7288, 8676, 10268}}) {
+            Entity* mob = w.summonCreature(m.mob, p->x + 12, p->y, p->z, 0, 0, h.now);
+            const SpellInfo* rs = data.spellInfo(m.rogue);
+            if (!mob || !rs) { CHECK(false, "mob %u / rogue spell %u exist", m.mob, m.rogue); continue; }
+            const uint64_t g = mob->guid;
+            w.mobsSpellHit(*mob, *w.player(), m.rogue, h.now);
+            h.run(200); keepAlive();
+            mob = w.entity(g);
+            const bool casting = mob && ((w.hasAuraFrom(*mob, m.extra)) || (w.spellStateIf(*mob) && w.spellStateIf(*mob)->castSpell == m.extra) || mob->hp < mob->maxHp);
+            CHECK(casting, "mob %u answers rogue spell %u with spell %u", m.mob, m.rogue, m.extra);
+            if (mob) mob->despawnMs = h.now + 1;
+        }
+        {   Entity* mob = w.summonCreature(7307, p->x + 12, p->y, p->z, 0, 0, h.now);
+            if (mob) {   // Garrote does nothing to the Lookout
+                const uint64_t g = mob->guid;
+                w.mobsSpellHit(*mob, *w.player(), 703, h.now);
+                h.run(200); keepAlive();
+                mob = w.entity(g);
+                CHECK(mob && !w.hasAuraFrom(*mob, 10267) && !(w.spellStateIf(*mob) && w.spellStateIf(*mob)->castSpell == 10267), "the Lookout does not answer a Garrote");
+                if (mob) mob->despawnMs = h.now + 1;
+            }
+        }
+        // Annora: invisible and immune until the scorpions within 30 yd are dead
+        {   Entity* an = w.summonCreature(11073, p->x + 20, p->y, p->z, 0, 0, h.now);
+            Entity* sc = w.summonCreature(7078, p->x + 25, p->y, p->z, 0, 0, h.now);
+            CHECK(an && sc, "Annora and a scorpion");
+            if (an && sc) {
+                const uint64_t ga = an->guid, gs = sc->guid;
+                h.run(500); keepAlive();
+                an = w.entity(ga);
+                CHECK(an && an->hidden && (an->unitFlags & 0x300u) == 0x300u, "Annora is invisible and immune while a scorpion lives");
+                sc = w.entity(gs);
+                if (sc) { sc->hp = 0; w.onDeath(*sc, *sc, h.now); }
+                h.run(500); keepAlive();
+                an = w.entity(ga);
+                CHECK(an && !an->hidden, "with the scorpion dead she shows herself");
+                CHECK(an && w.brain(*an, h.now).scriptMove != 0, "and walks out");
+                if (an) an->despawnMs = h.now + 1;
+                if (w.entity(gs)) w.entity(gs)->despawnMs = h.now + 1;
+            }
+        }
+        // the Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, and then it dies when the charm is over
+        {   Entity* far = w.summonCreature(15047, p->x + 30, p->y, p->z, 0, 0, h.now);
+            Entity* pile = w.summonCreature(15047, p->x + 3, p->y, p->z, 0, 0, h.now);
+            CHECK(far && pile, "two piles");
+            if (far && pile) {
+                const uint64_t gf = far->guid, gp = pile->guid;
+                h.run(300); keepAlive();
+                CHECK(w.entity(gf) && w.entity(gf)->alive() && w.mobs_[gf].stage == 0, "the far pile does nothing");
+                CHECK(w.mobs_.count(gp) && w.mobs_[gp].stage == 1, "the near pile cast Will of Hakkar");
+                CHECK(w.hasAuraFrom(*w.player(), 24178), "and the player carries it");
+                h.run(90000); keepAlive();
+                CHECK(!w.entity(gp) || !w.entity(gp)->alive(), "and dies once the charm is over");
+                if (w.entity(gf)) w.entity(gf)->despawnMs = h.now + 1;
+            }
+        }
+        // Mushgog: Grinniblix announces, the spells go out, 1 in 6 a Black Lotus
+        {   Entity* mg = w.summonCreature(11447, p->x + 6, p->y, p->z, 0, 0, h.now);
+            Entity* gr = w.summonCreature(14395, p->x + 10, p->y, p->z, 0, 0, h.now);
+            CHECK(mg && gr, "Mushgog and Grinniblix");
+            if (mg && gr) {
+                const uint64_t g = mg->guid;
+                h.run(300); keepAlive();
+                w.sendAt(*mg, *w.player());
+                h.run(3500); keepAlive();
+                mg = w.entity(g);
+                CHECK(mg && w.mobs_[g].stage == 1, "pulled, his fight script runs (Grinniblix announces)");
+                h.run(12000); keepAlive();
+                mg = w.entity(g);
+                CHECK(mg && w.mobs_[g].t > h.now - 100000 && w.mobs_[g].t2 > 0, "his casts are on their timers");
+                const uint32_t wantMs = w.mobs_[g].t;
+                CHECK(wantMs > 6000, "Spore Cloud was cast at least once (its timer moved)");
+                mg->despawnMs = h.now + 1;
+            }
+            int lotus = 0;
+            for (int i = 0; i < 120; ++i) {
+                Entity* m2 = w.summonCreature(11447, p->x - 20, p->y - 20, p->z, 0, 0, h.now);
+                if (!m2) continue;
+                w.mobsWildDied(*m2, h.now);
+                m2->despawnMs = h.now + 1;
+            }
+            for (const Entity& o : w.goPool_) if (o.used && o.entry == 176589) ++lotus;
+            CHECK(lotus > 0 && lotus < 60, "a Black Lotus now and then (%d in 120 deaths, about 1 in 6)", lotus);
+        }
+    }
+    {   printf("\n== round 3: Nagmara and Rocknot ==\n");
+        removeSave("/tmp/w3d_offline_spells/mobs_b.w3d");
+        Entity* pp = w.player();
+        pp->x = 885.0f; pp->y = -190.0f; pp->z = -43.4f;
+        Entity* nag = w.summonCreature(9500, 880.0f, -186.0f, -43.4f, 0, 0, h.now);
+        Entity* rock = w.summonCreature(9503, 891.198f, -197.924f, -43.62f, 0, 0, h.now);
+        CHECK(nag && rock, "Nagmara and Rocknot");
+        if (nag && rock) {
+            const uint64_t gn = nag->guid, gr = rock->guid;
+            nag->npcFlags |= 3; rock->npcFlags |= 2;
+            CHECK(w.mobsGossipText(*nag) == nullptr, "no potion gossip before quest 4201");
+            w.questsDone_.push_back(4201); std::sort(w.questsDone_.begin(), w.questsDone_.end());
+            CHECK(w.mobsGossipText(*nag) != nullptr, "after quest 4201 Nagmara offers the potion");
+            CHECK(w.mobsGossipSelect(*nag, h.now), "choosing it starts the event");
+            nag = w.entity(gn); rock = w.entity(gr);
+            CHECK(nag && !(nag->npcFlags & 3) && rock && !(rock->npcFlags & 2), "her gossip and quest flags and his quest flag are off");
+            CHECK(w.nagmara_.phase == 1, "phase 1: she goes to him");
+            CHECK(w.mobsGossipText(*nag) == nullptr, "no second start");
+            h.run(20000); keepAlive();
+            CHECK(w.nagmara_.phase >= 3 || w.nagmara_.walking || w.nagmara_.done, "she reached him, spoke and gave the potion (phase %d)", (int)w.nagmara_.phase);
+            h.run(120000); keepAlive();
+            nag = w.entity(gn); rock = w.entity(gr);
+            CHECK(w.nagmara_.done && w.nagmara_.phase == 5, "they walked to the stair and kiss (phase %d, done %d)", (int)w.nagmara_.phase, (int)w.nagmara_.done);
+            if (rock) CHECK(std::hypot(rock->x - 880.825f, rock->y + 221.389f) < 3.0f, "Rocknot stands under the stair (%.1f %.1f)", rock->x, rock->y);
+            if (nag) CHECK(std::hypot(nag->x - 878.18f, nag->y + 222.07f) < 3.0f, "and Nagmara beside him (%.1f %.1f)", nag->x, nag->y);
+            if (nag) nag->despawnMs = h.now + 1;
+            if (rock) rock->despawnMs = h.now + 1;
+        }
+    }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

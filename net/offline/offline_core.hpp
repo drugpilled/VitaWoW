@@ -1543,8 +1543,16 @@ public:
     float meleeReachOf(const Entity& a, const Entity& b) const;   // vMaNGOS GetCombatReachToTarget: max(5, combatReach + combatReach + 1.333)
     float distance(const Entity& a, const Entity& b) const;
     bool hostileTowards(const Entity& a, const Entity& b) const;
-    // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back)
+    // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back).
+    // Both must be targetable: a not-selectable / passive creature (a boss in a scripted out-of-reach
+    // phase, a blizzard summon) neither attacks nor is attacked, which is what keeps its generic AI
+    // quiet while its script runs.
     bool canAttack(const Entity& a, const Entity& b) const;
+    // A script's own cast is the exception upstream (IsValidAttackTarget checks only the target), so
+    // castSpell gates on this instead: the not-selectable Jinxed Hoodoo Pile still charms the player
+    // who comes near, without letting every flagged creature's generic AI loose on the group.
+    bool canCastOn(const Entity& a, const Entity& b) const;
+    bool canAttackImpl(const Entity& a, const Entity& b, bool attackerTargetable) const;
     uint64_t highestThreatTarget(const Entity& e) const;
     uint64_t selectNextVictim(const Entity& e) const;      // parity audit F6 (ThreatContainer::selectNextVictim + taunt)
     bool secondaryThreatTarget(const Entity& t) const;     // Unit::IsSecondaryThreatTarget
@@ -3163,6 +3171,19 @@ public:
     void tickMobPets(uint32_t nowMs);   // offline_mobs_pets.cpp: the engineering toys and novelty pets
     bool mobsScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     void jubjubTo(Entity& j, Entity& mug, uint32_t nowMs);
+    // parity scripts: Lazy Peons, Mushgog, the Jinxed Hoodoo Pile (offline_world_scripts.cpp)
+    struct WorldScriptAux {
+        uint8_t stage = 0;
+        uint32_t t = 0, t2 = 0, t3 = 0, t4 = 0;   // deadlines (the peon's one, Mushgog's four timers)
+        uint64_t g = 0;                          // the player who woke the peon / the pile charmed
+        bool flag = false, flag2 = false;        // Mushgog: enraged, announced
+        float x = 0, y = 0;                      // the peon's walk destination
+    };
+    std::unordered_map<uint64_t, WorldScriptAux> worldScripts_;
+    uint32_t worldScriptsNext_ = 0;
+    void tickWorldScripts(uint32_t nowMs);
+    void worldScriptsSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
+    void worldScriptsDied(Entity& e, uint32_t nowMs);
     void kindalBegin(Entity& kindal, uint32_t nowMs);
     void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
     void tickKindal(uint32_t nowMs);

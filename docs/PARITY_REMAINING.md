@@ -25,8 +25,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Stratholme small scripts - Unstable Corpse (Dark Plague, Explosion), Reanimated Corpse (feigns death at a lethal blow, Full Heal after
    10 s, once), Spectral Projection (Projection Leech), Vectus's students (the room, Marduk and Vectus turn hostile; a transformed
    student's last death breaks the group), Ghost Hunting (Restless Soul, Freed Soul, Spectral / Ghostly Citizen with Haunting Phantoms
-   and emote replies), the plagued Supply Crates and the player's Scarlet cannon. Not ported: the Vectus gambit event that casts the
-   student transform (boss_vectus, not in this list); the 48949 student's despawn-and-respawn on the transform; the crates have no
+   and emote replies), the plagued Supply Crates and the player's Scarlet cannon. DONE 2027-01-01 (parity/r3-rest): the Vectus gambit (boss_vectus: Dawn's Gambit trap 177304 found within 100 yd, deleted 2 s later, 12 s after
+   that Marduk and every student within 100 yd turn hostile, the students cast 18115 on themselves and leave their group, Vectus yells 6883;
+   `ONLY_EKDUNGEONS`). Not ported: the 48949 student's despawn-and-respawn on the transform; the crates have no
    spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
    fights when a test makes it hostile.
    dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
@@ -35,7 +36,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
    (Argent Dawn craft tree and Handbook), `mob_qiraji_mindslayer` (spell list and Mana Burn on death); extractor key bug fixed
    (`add_boss_script_casts.py` patches the pack). Not done: the slimes' UpdateEntry (only the look changes), Omarion's hello laugh,
-   the spirit's summoner visual 28383; the extractor's other re-keyed scripts reach their creatures only at the next full pack rebuild.
+   the spirit's summoner visual 28383; the extractor's other re-keyed scripts: DONE 2027-01-01 (parity/r3-rest): `add_boss_script_casts.py` now gives the timed casts of the nine
+   re-keyed scripts (npc_watchman_doomgrip, npc_death_talon, npc_solenor, npc_simone_seductress, npc_twilight_corrupter; boss_arlokk and
+   npc_reste_mana are fully the engine's port, ward_zumrah is a totem, npc_pallid_horror has no creature in the pack) to the shipped pack,
+   with `tools/offline_data/test_add_boss_script_casts.py`; their aggro / death lines (EventAI texts) still arrive only with a full rebuild.
    STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
    `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
    AQ mobs and the quest NPCs and objects marked GAP in the triage table.
@@ -43,8 +47,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
-   whelp, Jubjub, Pat's Hellfire guy. NOT done: Jinxed Hoodoo Pile (the engine
-   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, the escorts'
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: Nagmara, Annora, Mission Possible mobs, the escorts'
    leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
    DONE 2027-01-01 (Silithus worker; offline_mobs_silithus.cpp, test ONLY_MOBS, pack patch add_mobs_data.py + add_script_texts.py):
    Geologist Larksbane (15183: "The Calling" turned in, three Glyphed Crystal Prisms, his 26 timed lines with Baristolth's answer, flags
@@ -54,6 +57,17 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    well, let's go!") are one option; the Hunter-Killer waits for arrival at each point instead of upstream's distance timer; Merok has no
    script upstream either (commented out); the prisms' Use does nothing (no spell); Krug's script_texts ride in the pack as broadcast
    texts 1780131-1780139. Nothing has run on a Vita.
+   DONE 2026-12-31 (r2 world scripts; `offline_world_scripts.cpp`, tests ONLY_MOBS, pack spells 17743/24178 + texts
+   5774/9502): Lazy Peons (sleep aura, Awaken Peon credit for 5441, walk to the lumber pile, work 2 min, back to
+   sleep), Mushgog (Spore Cloud / Roots / Thorn Volley timers, Invocation pull, Enrage, Griniblix's yell, 1-in-6 Black
+   Lotus) and the Jinxed Hoodoo Pile (Will of Hakkar on a player within 5 yd, zone combat, dies when the charm ends;
+   the earlier refusal root-caused: `canAttack` checked the attacker's own not-selectable/immune flags as well as the
+   target's, so the pile could not cast on anyone - a script's cast now checks only the target's targetability
+   (`canCastOn`, as upstream), while `canAttack` stays symmetric so a scripted out-of-reach boss's generic AI
+   stays quiet, and
+   24178 was also missing from the pack; the dump has no spawn of 15047, so it is tested by summoning it). Not
+   modelled: a mind-controlled player
+   keeps their own hands (a charmed companion turns, as with the other boss mind controls).
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
@@ -219,10 +233,10 @@ Each line says what is missing and where the detail lives.
    `spirit_of_naxxramas_ai`, `spell_anchor`, `go_anub_door`, `go_sapphiron_birth`, `go_suppression`); Scholomance ghosts
    (`mob_restless_soul`, `mob_freed_soul`, `mobs_spectral_ghostly_citizen`, `npc_spectral_projection`); Silithus / AQ
    (`mob_qiraji_mindslayer`, `mob_HiveRegal_HunterKiller`, `npc_resonating_Crystal`, `go_silithyste`, `go_scarab_gong`,
-   `npc_creeping_doom`, `npc_aqwar_ch_attack`); quest and town NPCs (`LazyPeons`, `TotemGlebe`, `mob_annora`,
+   `npc_creeping_doom`, `npc_aqwar_ch_attack`); quest and town NPCs (`TotemGlebe`, `mob_annora`,
    `mob_yenniku`, `npc_Balinda`-class, `npc_cannonball_runner`, `npc_death_talon_Captain` / `Seether`, `npc_enraged_foulweald`,
    `npc_goblin_bomb_dispenser`, `npc_goblin_land_mine`, `npc_gnomish_battle_chicken`, `npc_henze_faulk`, `npc_narm_faulk`,
-   `npc_jinxed_voodoo_pile`, `npc_mission_possible_but_not_probable`, `npc_oozeling_jubjub`, `npc_pats_hellfire_guy`,
+   `npc_mission_possible_but_not_probable`, `npc_oozeling_jubjub`, `npc_pats_hellfire_guy`,
    `npc_screecher_spirit`, `npc_shahram`, `npc_threshwackonator`, `npc_steam_tonk`, `npc_tonk_mine`, `npc_caravan_mule`,
    `npc_guard_didier`, `npc_emerald_dragon_whelp`, `mob_craftsman_omarion`, `dark_touched_warriorAI`); objects
    (`go_beached_quest`, `go_bells`, `go_containment_coffer`, `go_corrupted_plant`, `go_dusty_rug`, `go_forged_seal` /
@@ -267,6 +281,11 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the
     player and companions (LiquidType 21's SpellId, the only liquid entry that has one; the converted liquid data
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
+    Checked against vMaNGOS 2027-01-01 (parity/r3-rest): the core never tests a map - the liquid ENTRY 21 carries the spell
+    (GridMap.cpp, Player::UpdateTerainEnvironmentFlags), and the vmap extractor gives it to slime in the WMO with root id 4489 (per the
+    converter's `wmoLiquidKind`); the map 533 gate stands for that as long as Naxxramas is the only slime of that WMO (not checkable
+    here: no client data). Real difference fixed: the core's environmental timer hurts in slime like lava (DAMAGE_LAVA) unless the entry
+    has a spell, so slime outside Naxxramas now burns like lava (player and companions).
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction

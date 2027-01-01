@@ -1665,7 +1665,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             else return 10;                                      // BAD_TARGETS
         }
         if (!target->alive()) return 101;                        // TARGETS_DEAD
-        if (!positive && caster.objType != 5 && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
+        if (!positive && caster.objType != 5 && (target == &caster || !canCastOn(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
         if (positive && caster.objType != 5 && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id) && s.targetA[0] != T_DUELVSPLAYER && !(s.aura[0] == 1 || s.aura[1] == 1 || s.aura[2] == 1)) target = &caster;   // (Mind Vision looks through an enemy)   // a heal with an enemy selected (an object's spell keeps its given user target: remainders 19)
         // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)

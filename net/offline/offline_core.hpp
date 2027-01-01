@@ -1804,6 +1804,9 @@ public:
             // remainders 54: Loatheb's eye stalks (boss_loatheb WhackAStalk: six slots, twenty spots)
             struct Stalk { uint64_t guid = 0; uint32_t at = 0; int idx = -1; int state = 0; uint32_t born = 0; } stalks[6];
             bool stalksInit = false;
+            // parity r2: per-creature script state (the maggots, fissure, spirit, slimes, warriors): [0] next timer, [1] last colour spell / flags, [2] state
+            std::unordered_map<uint64_t, std::array<uint32_t, 3>> trash;
+            std::unordered_map<uint64_t, uint64_t> spiritPortal;   // spirit guid -> its portal
         } naxx;
         int theldren = 0;   // BRD's The Challenge: 1 the banner is down (DATA_THELDREN IN_PROGRESS), 2 done
         std::vector<uint64_t> ringAdds;
@@ -2460,6 +2463,11 @@ public:
     Entity* naxxNotTank(Entity& boss);
     void naxxZone(Entity& boss);
     void tickNaxx2(uint32_t nowMs);
+    void tickNaxxTrash(uint32_t nowMs);   // parity r2: the maggots, the Shadow Fissure, the Spirit, the plague slimes, the Dark Touched Warriors
+    void anubDoorFirstUse(Entity& go, uint32_t nowMs);   // go_anub_door
+    // mob_craftsman_omarion (instance_naxxramas.cpp): what the gossip tree asks of the player, and what a pick does
+    bool omarionCraftOption(uint16_t skill, uint32_t learnSpell, uint32_t knowSpell, uint8_t minRank, uint32_t nowMs);   // LearnCraftIfCan
+    bool omarionBook(uint32_t nowMs);   // the Handbook (22719), once
     bool runesDoused() const;
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);

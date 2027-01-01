@@ -384,7 +384,10 @@ bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     return data_ && data_->hostile(a.faction, b.faction);
 }
 
-bool World::canAttack(const Entity& a0, const Entity& b0) const {
+bool World::canAttack(const Entity& a, const Entity& b) const { return canAttackImpl(a, b, true); }
+bool World::canCastOn(const Entity& a, const Entity& b) const { return canAttackImpl(a, b, false); }
+
+bool World::canAttackImpl(const Entity& a0, const Entity& b0, bool attackerTargetable) const {
     if (a0.petKind == 4 || b0.petKind == 4) return false; // cosmetic companions never fight
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
     if (b0.hidden) return false;                  // batch I: an invisible trigger is nobody's target
@@ -399,7 +402,7 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
         const bool ta = turned(sa), tb = turned(sb);
         if (ta || tb) return (sa.self || sa.bot) && (sb.self || sb.bot) && ta != tb && a0.alive() && b0.alive();
     }
-    if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
+    if (unitImmune(a0, b0) || (attackerTargetable && unitImmune(b0, a0))) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a0, b0)) return true;
     const Entity& a = sideOf(a0);
     const Entity& b = sideOf(b0);
@@ -2870,6 +2873,7 @@ void World::step(uint32_t nowMs) {
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         tickDragons(now_);   // parity scripts: the Dragons of Nightmare (offline_dragons.cpp)
         tickMobs(now_);      // parity scripts: quest NPCs and objects (offline_mobs.cpp)
+        tickWorldScripts(now_);   // parity scripts: Lazy Peons, Mushgog, Jinxed Hoodoo Pile (offline_world_scripts.cpp)
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

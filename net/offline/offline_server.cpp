@@ -1465,7 +1465,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[(size_t)slot]);
-        it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(entry, pr.equipCharges[(size_t)slot]));
+        it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(entry)), (uint32_t)world_.itemChargesLeft(entry, pr.equipCharges[(size_t)slot]));
         if (pr.equipBound & (1u << slot) || world_.itemBound(entry, 0)) it.set(UF::ITEM_FIELD_FLAGS, 0x1);   // ITEM_FLAG_BINDED
         setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
@@ -1531,7 +1531,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
-            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(pr.bag[i].entry, pr.bag[i].spellCharges));
+            it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(pr.bag[i].entry)), (uint32_t)world_.itemChargesLeft(pr.bag[i].entry, pr.bag[i].spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((pr.bag[i].flags & kBagUnlocked) ? 0x4u : 0u) |   // (batch C: ITEM_FLAG_UNLOCKED)
                    (world_.itemBound(pr.bag[i].entry, pr.bag[i].flags) ? 0x1u : 0u));   // ITEM_FLAG_BINDED ("Soulbound")
             setEnchantFields(it, pr.bag[i].ench, data_);
@@ -1614,7 +1614,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bankBagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
-            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(bi.entry, bi.spellCharges));
+            it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(bi.entry)), (uint32_t)world_.itemChargesLeft(bi.entry, bi.spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((bi.flags & kBagUnlocked) ? 0x4u : 0u) | (world_.itemBound(bi.entry, bi.flags) ? 0x1u : 0u));
             setEnchantFields(it, bi.ench, data_);
             if (const uint32_t md = world_.maxDurability(bi.entry)) {
@@ -1758,7 +1758,7 @@ bool OfflineSession::vendorItemVisible(const Entity& npc, const VendorGoods& g) 
     return !g.condition || world_.conditionMet(g.condition, world_.player(), &npc);
 }
 
-void OfflineSession::sendListInventory(uint64_t npc) {
+void OfflineSession::sendListInventory(uint64_t npc, uint32_t menuType) {
     const Entity* e = world_.entity(npc);
     if (!e || !data_) return;
     Writer w;
@@ -1766,11 +1766,28 @@ void OfflineSession::sendListInventory(uint64_t npc) {
     auto it = data_->vendors.find(e->entry);
     if (it == data_->vendors.end()) { w.u8(0); w.u8(0); send(SMSG_LIST_INVENTORY, w.b); return; }
     const auto& goods = it->second;
+    // OnGossipSelect's vendor menu type: the option's action_menu picks the npc_vendor list (1),
+    // the npc_vendor_template list (2) or both (3, the default) - "seasonal fare" beside "goods".
+    // A pack without VNDK does not say which list a good is on, so everything shows, as before.
+    const auto kinds = data_->vendorKind.find(e->entry);
+    // upstream lists the npc_vendor goods first, then the template ones (the pack merges by slot)
+    std::vector<size_t> order(goods.size());
+    for (size_t i = 0; i < goods.size(); ++i) order[i] = i;
+    if (kinds != data_->vendorKind.end())
+        std::stable_partition(order.begin(), order.end(), [&](size_t i) {
+            const auto k = kinds->second.find(goods[i].item);
+            return k == kinds->second.end() || (k->second & 1);
+        });
     Writer rows;
     uint8_t n = 0;
-    for (size_t i = 0; i < goods.size() && n < 255; ++i) {
+    for (size_t oi = 0; oi < order.size() && n < 255; ++oi) {
+        const size_t i = order[oi];
         const ItemTemplate* t = data_->item(goods[i].item);
         if (!t || !vendorItemVisible(*e, goods[i])) continue;
+        if (menuType != 3 && kinds != data_->vendorKind.end()) {
+            const auto k = kinds->second.find(goods[i].item);
+            if (k != kinds->second.end() && !(k->second & menuType)) continue;
+        }
         ++n;
         rows.u32(n);                             // slot (visible row, from 1)
         rows.u32(goods[i].item);
@@ -1857,6 +1874,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
+            const std::string code = r.left() ? r.cstr() : std::string();   // a coded option's entry (GossipSelectOption)
+            if (r.bad) return;
             if (opt >= 32000 && opt < 32016 && npc == windStoneGuid_) {   // Kalimdor audit: a wind stone's summon
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
                 Entity* st = world_.gameObject(npc);
@@ -1903,11 +1922,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt >= 10000 && opt < 30000 && !v && npc == dbGossipNpc_) {   // 13b: an object's gossip option
                 Entity* g = world_.gameObject(npc);
-                if (g && std::hypot(g->x - p->x, g->y - p->y) < 15.0f) goGossipSelect(npc, *g, opt - 10000, nowMs);
+                if (g && std::hypot(g->x - p->x, g->y - p->y) < 15.0f) goGossipSelect(npc, *g, opt - 10000, nowMs, code);
                 return;
             }
             if (opt >= 10000 && opt < 30000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
-                if (Entity* mv = world_.entity(npc)) dbGossipSelect(npc, *mv, opt - 10000, nowMs);
+                if (Entity* mv = world_.entity(npc)) dbGossipSelect(npc, *mv, opt - 10000, nowMs, code);
                 return;
             }
             if (!innkeeper) {
@@ -2546,9 +2565,22 @@ namespace {
 constexpr uint32_t kGossipOptGossip = 1, kGossipOptQuest = 2, kGossipOptVendor = 3, kGossipOptTrainer = 5, kGossipOptBanker = 9, kGossipOptUnlearn = 16;
 }  // namespace
 
+uint32_t OfflineSession::npcGossipTextOf(const Entity& v) const {
+    if (!data_ || v.summoned || v.objType != 3) return 0;
+    const uint32_t idx = (uint32_t)(v.guid & 0xFFFFFF);
+    if (idx < 1 || idx > data_->spawnExtra.size()) return 0;
+    const auto it = data_->npcGossipText.find(data_->spawnExtra[idx - 1].guid);
+    return it == data_->npcGossipText.end() ? 0 : it->second;
+}
+
 bool OfflineSession::dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs) {
     const uint32_t menu = world_.gossipMenuOf(v);
-    if (!menu || !data_ || !v.alive() || world_.escortActive(v.guid)) return false;
+    if (!data_ || !v.alive() || world_.escortActive(v.guid)) return false;
+    // No menu of its own: upstream prepares menu 0 (the default options) with the npc_gossip
+    // greeting. Only take that over when the pack carries menu 0 / an npc_gossip row and the
+    // creature can gossip at all - otherwise the built-in service paths below handle it.
+    if (!menu && !(v.npcFlags & 0x1u)) return false;
+    if (!menu && !data_->gossipOptions.count(0) && !npcGossipTextOf(v)) return false;
     return dbGossipSend(npc, v, menu, false, nowMs);
 }
 
@@ -2595,7 +2627,13 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
             default: return false;
         }
     };
-    if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
+    // PrepareGossipMenu: the default menu with no option rows of its own falls back to menu 0's
+    // options; a menu with rows never gains menu-0 services it does not list
+    const bool ownMenu = !force || menu == world_.gossipMenuOf(v);
+    const auto menuOpts = data_->gossipOptions.find(menu);
+    const bool menu0Fallback = ownMenu && (menuOpts == data_->gossipOptions.end() || menuOpts->second.empty());
+    const uint32_t optMenu = menu0Fallback && data_->gossipOptions.count(0) ? 0 : menu;
+    if (auto it = data_->gossipOptions.find(optMenu); it != data_->gossipOptions.end())
         for (const GossipOptionDef& o : it->second) {
             if (!(v.npcFlags & o.npcFlag)) continue;   // PrepareGossipMenu: a 0-flag option never shows
             if (o.optionId == 2) {   // questgiver: condition gates the quest entries, option itself unshown
@@ -2607,11 +2645,10 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
             opts.push_back(&o);
             hasChat = hasChat || o.optionId == kGossipOptGossip;
         }
-    if (!force && opts.empty()) return false;
-    // The pack has no menu-0 default options, so a combo NPC whose DB menu lacks a service option would
-    // lose that service: append the missing flag services (generic text, as the hardcoded menus used)
+    // A pack without menu 0: the flag services stand in for it, but only where menu 0 would
+    // have been used (the menu has no rows) - generic text, as the hardcoded menus used
     dbGossipSynthetic_.clear();
-    if (!force || menu == world_.gossipMenuOf(v)) {   // the NPC's own menu, not a submenu
+    if (menu0Fallback && !data_->gossipOptions.count(0)) {
         auto have = [&](uint32_t id) { for (const GossipOptionDef* o : opts) if (o->optionId == id) return true; return false; };
         auto addSynthetic = [&](uint32_t id, uint8_t icon, const char* text) {
             GossipOptionDef o; o.optionId = id; o.icon = icon; o.text = text; o.actionMenu = -1;
@@ -2645,15 +2682,29 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
             (!world_.questsEndedBy(v.entry, false).empty() || !world_.questsOfferedBy(v.entry, false).empty());
         if (direct && !questsListed) return false;
     }
-    // GetGossipTextId: the fitting row with the highest condition id; an unconditional row only
-    // wins when no conditional row matched
+    // GetGossipTextId: a menu's fitting row with the highest condition id (an unconditional row
+    // only wins when no conditional row matched); menu 0 has no rows of its own, so its greeting
+    // is the spawn's npc_gossip text, and with neither the default greeting stands
     uint32_t text = 0, script = 0;
     int32_t bestCond = -1;
-    if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
-        for (const GossipMenuRow& m : it->second) {
-            if (m.condition && !world_.conditionMet(m.condition, p, &v)) continue;
-            if ((int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; script = m.script; }
-        }
+    if (menu) {
+        if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
+            for (const GossipMenuRow& m : it->second) {
+                if (m.condition && !world_.conditionMet(m.condition, p, &v)) continue;
+                if ((int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; script = m.script; }
+            }
+    } else {
+        text = npcGossipTextOf(v);
+    }
+    if (!force && opts.empty()) {
+        // SendPreparedGossip still shows a menu that only greets (its text, and its quests);
+        // with no text of its own the built-in paths below do better. A quest giver that cannot
+        // gossip goes straight to its quest window upstream, vendor flag aside.
+        if (!text || !data_->npcTexts.count(text)) return false;
+        const bool questsListed = questGate && (v.npcFlags & 0x2u) &&
+            (!world_.questsEndedBy(v.entry, false).empty() || !world_.questsOfferedBy(v.entry, false).empty());
+        if (!(v.npcFlags & 0x1u) && questsListed && !(v.npcFlags & 0x4u)) return false;
+    }
     if (opts.size() > 15) opts.resize(15);
     dbGossipNpc_ = npc;
     dbGossipMenu_ = menu;
@@ -2669,7 +2720,7 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         w.cstr(text.empty() ? std::string("...") : text);
     }
     // quests only on the default menu (not submenus), gated by the questgiver option's condition
-    if (!force && questGate) writeGossipQuests(w, v, false);
+    if (ownMenu && questGate) writeGossipQuests(w, v, false);
     else w.u32(0);
     send(SMSG_GOSSIP_MESSAGE, w.b);
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
@@ -2767,19 +2818,22 @@ bool OfflineSession::omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs) {
     return false;
 }
 
-bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) {
+bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs, const std::string& code) {
     if (opt >= dbGossipOpts_.size() || !v.alive()) return false;
     const GossipOptionDef o = *dbGossipOpts_[opt];   // copy: a submenu send rebuilds the snapshot
     Entity* p = world_.player();
     if (!p) return false;
     auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
-    // Player::OnGossipSelect: a coded option without its code is refused (the client sends none yet);
-    // box_money is not charged - vMaNGOS's loader ignores it and 1.12 has no confirmation field
-    if (o.boxCoded) { close(); errorLine("That requires a code.", nowMs); return true; }
+    // HandleGossipSelectOptionOpcode: a coded option picked without its code is refused in
+    // silence (the menu stays up); with a code it proceeds - a C++ script would be handed the
+    // code upstream, a database option just runs. box_money is not charged: the loader ignores
+    // it and 1.12 has no confirmation field.
+    if (o.boxCoded && code.empty()) return true;
     const uint32_t script = o.script;
     auto runScript = [&] { if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs); };
     switch (o.optionId) {
-        case kGossipOptVendor: case 15: close(); runScript(); sendListInventory(npc); return true;
+        case kGossipOptVendor: case 15:   // the action menu is the vendor menu type (1/2, else both)
+            close(); runScript(); sendListInventory(npc, o.actionMenu > 0 ? (uint32_t)o.actionMenu : 3); return true;
         case kGossipOptTrainer: close(); runScript(); sendTrainerList(npc, v); return true;
         case kGossipOptUnlearn: runScript(); sendTalentResetMenu(npc); return true;
         case kGossipOptBanker: close(); runScript(); showBank(npc); return true;
@@ -2889,12 +2943,12 @@ bool OfflineSession::goGossipSend(uint64_t guid, Entity& go, uint32_t menu, uint
     return true;
 }
 
-bool OfflineSession::goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) {
+bool OfflineSession::goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs, const std::string& code) {
     if (opt >= dbGossipOpts_.size()) return false;
     const GossipOptionDef o = *dbGossipOpts_[opt];
     Entity* p = world_.player();
     if (!p) return false;
-    if (o.boxCoded) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); return true; }
+    if (o.boxCoded && code.empty()) return true;   // refused in silence, as the creature path
     if (auto pi = data_->gossipPoi.find(((uint64_t)o.menu << 32) | o.id); pi != data_->gossipPoi.end()) sendGossipPoi(pi->second);
     if (o.actionMenu > 0) goGossipSend(guid, go, (uint32_t)o.actionMenu, nowMs);
     else if (o.actionMenu < 0) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); world_.questCredit(go.entry, go.guid); }

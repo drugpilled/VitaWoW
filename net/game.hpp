@@ -980,7 +980,7 @@ public:
     // ---- gossip (stage 5.10)
     GossipMenu gossip;
     void talkTo(uint64_t npc, uint32_t nowMs);         // CMSG_GOSSIP_HELLO
-    void selectGossip(size_t optionIndex, uint32_t nowMs);   // CMSG_GOSSIP_SELECT_OPTION
+    void selectGossip(size_t optionIndex, uint32_t nowMs, const std::string& code = "");   // CMSG_GOSSIP_SELECT_OPTION (+ a coded option's entry)
     void selectGossipQuest(size_t questIndex, uint32_t nowMs);   // a quest of the menu (stage 5.14)
     void closeGossip() { gossip = GossipMenu(); }      // 1.12 has no close packet: the window is client-side
     uint32_t gossipMenus = 0;

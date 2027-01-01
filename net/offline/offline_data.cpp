@@ -91,7 +91,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("CEQI"): case fourcc("CSTF"): case fourcc("SSTG"): case fourcc("CHSP"): case fourcc("PTRN"): case fourcc("DOOR"): case fourcc("LGRP"): case fourcc("LCND"):
         case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
         case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
-        case fourcc("VEND"): case fourcc("INHB"): case fourcc("COLH"):
+        case fourcc("VEND"): case fourcc("INHB"): case fourcc("COLH"): case fourcc("VNDK"):
             return true;
         default: return false;
     }
@@ -1070,6 +1070,16 @@ bool readGossip(Bin& b, WorldData& w) {
         for (int k = 0; k < 8; ++k) { t.broadcast[k] = b.u32(); t.prob[k] = b.f32(); }
         if (!b.bad) w.npcTexts[id] = t;
     }
+    // parity r13: a trailing npc_gossip block (spawn guid -> npc_text id), the greeting of a
+    // creature with no gossip menu of its own; older packs end here and carry none
+    if (!b.bad && b.remaining() >= 4) {
+        n = b.u32();
+        if (b.bad || n > 200000 || !b.plausible(n, 8)) return false;
+        for (uint32_t i = 0; i < n && !b.bad; ++i) {
+            const uint32_t guid = b.u32(), text = b.u32();
+            if (!b.bad && guid && text) w.npcGossipText[guid] = text;
+        }
+    }
     return !b.bad;
 }
 
@@ -1309,7 +1319,8 @@ bool readGroups(Bin& b, WorldData& w) {
         m.leader = b.u32();
         const uint32_t member = b.u32();
         m.dist = b.f32(); m.angle = b.f32(); m.flags = b.u32();
-        if (!b.bad) { w.groups[member] = m; if (m.leader) w.groupLeaders.insert(m.leader); }
+        if (!b.bad) { w.groups[member] = m; if (m.leader) { w.groupLeaders.insert(m.leader);
+            if (m.flags & 0x001u) w.formationLeaders.insert(m.leader); } }   // OPTION_FORMATION_MOVE
     }
     return !b.bad;
 }
@@ -2144,6 +2155,22 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
             case fourcc("HOST"): ok = readHostility(b, out); break;
             case fourcc("VEND"): ok = readVendors(b, out); break;
+            case fourcc("VNDK"): {   // parity r13: which list each good is on (1 npc_vendor, 2 npc_vendor_template, 3 both)
+                const uint32_t n = b.u32();
+                if (b.bad || n > 16384) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t entry = b.u32();
+                    const uint16_t count = b.u16();
+                    if (b.bad || count > 255 || !b.plausible(count, 5)) { ok = false; break; }
+                    for (uint16_t k = 0; k < count && !b.bad; ++k) {
+                        const uint32_t item = b.u32();
+                        const uint8_t kind = b.u8();
+                        if (!b.bad && item && kind && kind <= 3) out.vendorKind[entry][item] = kind;
+                    }
+                }
+                ok = ok && !b.bad;
+                break;
+            }
             default: break;   // forward compatibility: unknown sections are skipped
         }
         if (!ok) { err = "malformed section"; return false; }

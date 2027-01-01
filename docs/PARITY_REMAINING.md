@@ -441,14 +441,26 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     are the only nested instances in Vanilla.)
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
-17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
-    battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
+17. Gossip and quest windows (Q6): battlemaster options (accepted with the battlegrounds), condition types
+    cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
     cant-path reads the chase unreachable clock, last-waypoint the last point reached (escort point ids where the pack
     carries them, else the 1-based path index - WPS2 keeps no point ids), instance-script covers Blackwing Lair's
     scepter, Zul'Gurub's Thekal brothers and the Temple of Ahn'Qiraj encounter-DONE rows and no longer fails open;
-    Thekal's 10 s waits stay with the hand port's timer, as conditionMet carries no clock),
-    the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
-    combat / ghost checks (needs a click-range check on the device).
+    Thekal's 10 s waits stay with the hand port's timer, as conditionMet carries no clock).
+    Menu-0 defaults, `npc_gossip`, the has-flag field set, gender for NPC targets, vendor menu types and
+    coded-option entry DONE 2027-01-01 (parity/r13-gossip, test ONLY_GOSSIP): a default menu with no option
+    rows falls back to menu 0 (PrepareGossipMenu) and a menu with rows no longer gains synthetic services it
+    does not list; a text-only menu now greets with its own text and quests instead of the generic greeting
+    (305 such creature menus in the pack); gender reads the target (the pack's rows swap, so the NPC - female
+    exactly when FGEN names the entry; a gender-2 "none" model reads male, the pack carries no third value);
+    has-flag answers every update field the sim keeps (field <= OBJECT_FIELD_ENTRY always false, as upstream;
+    fields the sim does not keep read false); a vendor option's action menu is its menu type (1 normal /
+    2 template - the ten "seasonal fare" menus), and a coded option asks for its entry on the keyboard,
+    refused in silence without one (no coded options in the shipped pack). Waiting on the next pack rebuild
+    (exporter done, engine reads them, shipped pack predates them): menu 0's own rows and `npc_gossip`
+    greetings in GOSP, and the VNDK vendor-kind section - until then synthetic flag services stand in for
+    menu 0 and vendor lists show both lists merged (with VNDK, normal goods list first, as upstream).
+    Still open: interaction distance and combat / ghost checks (needs a click-range check on the device).
 18. Pets (P1-P4): Eyes of the Beast control depth done 2027-01-01
     (section 1 item 14, test ONLY_R7EOTB; walk-state following and the release-time grid dismiss not modelled,
     named there); charmed-creature PetAI
@@ -473,11 +485,23 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime
     restrictions, which belong to the skipped navmesh work.
-21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
-    creatures pin their grid) is not modelled; the pack has no such field.
-22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
-    them), item honor-rank and weapon-proficiency checks not in the pack, aura 191 / positive-aura DR exemption ("Not done:
-    positive/passive auras still exempt", F9), Charge path details owned by the skipped navmesh.
+21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock is modelled for what the pack carries
+    (r14, test ONLY_R14SPELL): a formation member or leader (OPTION_FORMATION_MOVE, group-wide) and a
+    CREATURE_STATIC_FLAG_LARGE_AOI creature are active objects as in Creature::AddToWorld / LoadFromDB - kept in
+    the pool however far the player goes, and their grid does not unload under them. The pool is fixed where a
+    server's grids are not (the pack holds ~1600 formation spawns and ~1700 large-AOI ones), so under pool
+    pressure the farthest pinned creatures go back to the list first and form up again on the player's return;
+    a dead pinned creature still leaves by the corpse/respawn rules. Still bundle work, no pack field: SPAWN_FLAG_ACTIVE
+    itself, the gigantic/infinite-AOI extra flags, game-object active flags (large/infinite), and the 200 yd
+    large-AOI visibility distance (activation stays 100/130 yd).
+22. `Spell` details the rows still carry: item honor-rank and weapon-proficiency checks not in the pack, Charge path
+    details owned by the skipped navmesh. Closed r14 (test ONLY_R14SPELL): one stored charge counter per item is
+    the same counter upstream's per-slot counters would move - no pack item has two charged slots (2911 charged
+    items) and none is stackable and multi-charge; the wire field now goes out at the charged slot's own index
+    (the four deprecated bloodstones charge from slot 1). Aura 191 / positive-aura DR: the F9 note was stale -
+    positive/passive DR closed with section 1 item 17, no passive pack spell has a diminishing mechanic, and
+    aura 191 (the Silithyst flag speed limit, 29894/29895, cap 7) caps run and swim in Unit::UpdateSpeed order
+    as upstream; the flag spells themselves arrive with the accepted Silithus outdoor-PvP gap.
 23. Weather: indoor muffling of rain sound has no usable indoor signal.
 24. Social aggro (`callAssistance`): stock vMaNGOS values are used; Microbot's realm config is unknown, so parity with that
     particular server cannot be confirmed from here. Compare on the server by pulling one of two neighbouring creatures.

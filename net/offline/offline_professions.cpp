@@ -1018,11 +1018,23 @@ std::string World::itemUseRequirement(uint32_t entry) const {
     return {};
 }
 
+int World::itemChargeSlot(uint32_t entry) const {
+    const ItemStats* is = data_ ? data_->itemStat(entry) : nullptr;
+    if (!is) return 0;
+    for (int i = 0; i < 5; ++i)
+        if (is->spells[i].spell && is->spells[i].charges) return i;
+    return 0;
+}
 int32_t World::itemTemplateCharges(uint32_t entry) const {
     const ItemStats* is = data_ ? data_->itemStat(entry) : nullptr;
     if (!is) return 0;
     // Spell::TakeCastItem walks every spell slot, not just the on-use one: an expendable (negative) slot anywhere
     // makes the item used up, so it governs our one stored counter; else the on-use slot, else any charged slot.
+    // r14: upstream stores one counter per slot (ITEM_FIELD_SPELL_CHARGES + i, Item::GetSpellCharges) and
+    // TakeCastItem / CheckItems walk them all, but no item in the shipped pack has more than one charged
+    // slot (2911 charged items checked, test ONLY_R14SPELL), and none is both stackable and multi-charge
+    // (the one case where upstream's stackable skip would differ), so the one stored counter is the same
+    // counter upstream would move. The wire field still goes out at the charged slot's own index.
     int32_t any = 0;
     for (const ItemSpell& sp : is->spells) {
         if (!sp.spell || !sp.charges) continue;

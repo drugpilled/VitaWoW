@@ -58,7 +58,7 @@ void World::mobsQuestAccepted(uint32_t id, Entity* giver, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- quest rewarded
 void World::mobsQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs) {
-    (void)id;
+    mobsWildQuestRewarded(id, ender, nowMs);   // (Nagmara's Potion of Love)
     if (!ender || ender->objType != 5 || !player_) return;
     if (ender->entry == GO_DUSTY_RUG) {   // QuestRewarded_go_dusty_rug: StartEvent (only when it is not running)
         MobAux& a = mobs_[ender->guid];
@@ -102,6 +102,7 @@ bool World::mobsObject(Entity& go, uint32_t nowMs) {
 void World::mobsSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
     if (target.objType != 3 || !target.alive()) return;
     mobsMiscSpellHit(target, spell, nowMs);   // (the Totem of Glebe)
+    mobsWildSpellHit(target, spell, nowMs);   // (Mission: Possible But Not Probable)
     if ((target.entry == NPC_HENZE || target.entry == NPC_NARM) && spell == SPELL_SYMBOL_OF_LIFE) {
         MobAux& a = mobs_[target.guid];
         if (a.stage == 1 && target.standState) {   // SpellHit: up, the dynamic dead flag off, its line, once
@@ -134,12 +135,14 @@ void World::mobsTalked(Entity& e, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- gossip: Threshwackonator's key
 const char* World::mobsGossipText(const Entity& e) const {
+    if (const char* t = mobsWildGossipText(e)) return t;   // (Nagmara's Potion of Love)
     if (e.entry == NPC_THRESH && e.alive() && questInLog(2078) && !questComplete(2078) && !const_cast<World*>(this)->followerOf(e.guid))
         return "[PH] Insert key";
     return nullptr;
 }
 
 bool World::mobsGossipSelect(Entity& e, uint32_t nowMs) {
+    if (mobsWildGossipText(e)) return mobsWildGossipSelect(e, nowMs);   // (Nagmara)
     if (!mobsGossipText(e) || !player_) return false;
     FollowerRun f;
     f.npc = e.guid; f.quest = 2078; f.kind = F_THRESH; f.target = 0; f.reach = 0; f.followDist = 2.5f;
@@ -208,6 +211,7 @@ void World::tickMobs(uint32_t nowMs) {
     tickMobPets(nowMs);
     tickMobsEpl(nowMs);
     tickMobsMisc(nowMs);
+    tickMobsWild(nowMs);
     tickMobsSilithus(nowMs);
     // creatures
     for (Entity& e : pool_) {

@@ -402,6 +402,8 @@ static int mobsTests(const WorldData& data) {
             if (gr) gr->despawnMs = h.now + 1;
         }
         p->x = oldX; p->y = oldY; p->z = oldZ;   // (the next sections stand where they did)
+        p->dead = false; p->hp = (int32_t)p->maxHp;   // (the fight with Krug can leave the player dead: the next sections need them alive)
+        w.clearAurasForTest(*p);
     }
     {   printf("\n== Durotar: Lazy Peons sleep, wake, work, sleep again ==\n");
         for (uint32_t e : {10556u, 11447u, 15047u, 14395u}) CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
@@ -632,6 +634,69 @@ static int mobsTests(const WorldData& data) {
             if (ann) ann->despawnMs = h.now + 1;
             sc1->despawnMs = h.now + 1; sc2->despawnMs = h.now + 1;
         }
+    }
+    {   printf("\n== round 3: Mission: Possible ==\n");
+        for (uint32_t e : {9500u, 9503u, 7288u, 7307u, 7308u, 7310u})
+            CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        for (uint32_t sp : {14928u, 15064u, 10265u, 10266u, 10267u, 10268u})
+            CHECK(data.spellInfo(sp) != nullptr, "spell %u is in the pack", sp);
+        for (uint32_t t : {5000u, 5001u, 5002u, 5003u}) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+
+        // Mission: Possible But Not Probable: a rogue's Garrote / Ambush / Rupture / Eviscerate gives the mob its extra spell
+        struct Mp { uint32_t mob, rogue, extra; };
+        for (const Mp& m : {Mp{7310, 703, 10265}, Mp{7310, 8676, 10265}, Mp{7308, 1943, 10266}, Mp{7307, 2098, 10267}, Mp{7288, 8676, 10268}}) {
+            Entity* mob = w.summonCreature(m.mob, p->x + 12, p->y, p->z, 0, 0, h.now);
+            const SpellInfo* rs = data.spellInfo(m.rogue);
+            if (!mob || !rs) { CHECK(false, "mob %u / rogue spell %u exist", m.mob, m.rogue); continue; }
+            const uint64_t g = mob->guid;
+            w.mobsSpellHit(*mob, *w.player(), m.rogue, h.now);
+            h.run(200); keepAlive();
+            mob = w.entity(g);
+            const bool casting = mob && ((w.hasAuraFrom(*mob, m.extra)) || (w.spellStateIf(*mob) && w.spellStateIf(*mob)->castSpell == m.extra) || mob->hp < mob->maxHp);
+            CHECK(casting, "mob %u answers rogue spell %u with spell %u", m.mob, m.rogue, m.extra);
+            if (mob) mob->despawnMs = h.now + 1;
+        }
+        {   Entity* mob = w.summonCreature(7307, p->x + 12, p->y, p->z, 0, 0, h.now);
+            if (mob) {   // Garrote does nothing to the Lookout
+                const uint64_t g = mob->guid;
+                w.mobsSpellHit(*mob, *w.player(), 703, h.now);
+                h.run(200); keepAlive();
+                mob = w.entity(g);
+                CHECK(mob && !w.hasAuraFrom(*mob, 10267) && !(w.spellStateIf(*mob) && w.spellStateIf(*mob)->castSpell == 10267), "the Lookout does not answer a Garrote");
+                if (mob) mob->despawnMs = h.now + 1;
+            }
+        }
+    }
+    {   printf("\n== round 3: Nagmara and Rocknot ==\n");
+        removeSave("/tmp/w3d_offline_spells/mobs_b.w3d");
+        Entity* pp = w.player();
+        const float sx = pp->x, sy = pp->y, sz = pp->z;
+        pp->x = 885.0f; pp->y = -190.0f; pp->z = -43.4f;
+        Entity* nag = w.summonCreature(9500, 880.0f, -186.0f, -43.4f, 0, 0, h.now);
+        Entity* rock = w.summonCreature(9503, 891.198f, -197.924f, -43.62f, 0, 0, h.now);
+        CHECK(nag && rock, "Nagmara and Rocknot");
+        if (nag && rock) {
+            const uint64_t gn = nag->guid, gr = rock->guid;
+            nag->npcFlags |= 3; rock->npcFlags |= 2;
+            CHECK(w.mobsGossipText(*nag) == nullptr, "no potion gossip before quest 4201");
+            w.questsDone_.push_back(4201); std::sort(w.questsDone_.begin(), w.questsDone_.end());
+            CHECK(w.mobsGossipText(*nag) != nullptr, "after quest 4201 Nagmara offers the potion");
+            CHECK(w.mobsGossipSelect(*nag, h.now), "choosing it starts the event");
+            nag = w.entity(gn); rock = w.entity(gr);
+            CHECK(nag && !(nag->npcFlags & 3) && rock && !(rock->npcFlags & 2), "her gossip and quest flags and his quest flag are off");
+            CHECK(w.nagmara_.phase == 1, "phase 1: she goes to him");
+            CHECK(w.mobsGossipText(*nag) == nullptr, "no second start");
+            h.run(20000); keepAlive();
+            CHECK(w.nagmara_.phase >= 3 || w.nagmara_.walking || w.nagmara_.done, "she reached him, spoke and gave the potion (phase %d)", (int)w.nagmara_.phase);
+            h.run(120000); keepAlive();
+            nag = w.entity(gn); rock = w.entity(gr);
+            CHECK(w.nagmara_.done && w.nagmara_.phase == 5, "they walked to the stair and kiss (phase %d, done %d)", (int)w.nagmara_.phase, (int)w.nagmara_.done);
+            if (rock) CHECK(std::hypot(rock->x - 880.825f, rock->y + 221.389f) < 3.0f, "Rocknot stands under the stair (%.1f %.1f)", rock->x, rock->y);
+            if (nag) CHECK(std::hypot(nag->x - 878.18f, nag->y + 222.07f) < 3.0f, "and Nagmara beside him (%.1f %.1f)", nag->x, nag->y);
+            if (nag) nag->despawnMs = h.now + 1;
+            if (rock) rock->despawnMs = h.now + 1;
+        }
+        w.setPosition(*w.player(), sx, sy, sz, 0);
     }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;

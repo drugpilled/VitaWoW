@@ -343,6 +343,13 @@ SCOURGE_TEXTS = {8436, 12109, 12112, 12176, 12180, 12198, 12199, 12200, 12201, 1
 # npc_argent_emissary's menu bodies + the champions' menu 7230 greetings (npc_text ids; GOSP carries them)
 SCOURGE_NPC_TEXTS = {8434, 8471, 8480, 8481, 8482, 8483, 8484, 8486, 8525, 8526, 8527, 8551, 8554, 8555,
                      8573, 8593, 8594}
+# Stage 6: event 17's Argent Dawn quest set - the emissaries/messenger (stage 4) plus the recruiters and
+# scouts who send you to Light's Hope, the Keeper of the Rolls and Commander Helleran there, the crystal
+# lieutenants, and the quartermaster/outfitter whose Necrotic Rune turn-ins run while the invasion does
+# (event 99 stands them again once it is beaten). The rest of event 17 (the static invasion minions at the
+# zones' edges, the other lieutenants, the Mouth duplicates, the tents/crates) stays dropped: the camps
+# spawn their own minions, and the six low-level quests that set served are cut.
+SCOURGE_EVENT17 = {16241, 16255, 16281, 16285, 16359, 16361, 16478, 16494, 16786, 16787}
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 # parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
 MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
@@ -522,10 +529,10 @@ def drop_event_spawns(tables):
         except (TypeError, ValueError):
             pass
     # The Scourge Invasion's spawns the core runs itself (offline_scourge.cpp): the attacked zones (90-95),
-    # the victory-tier Argent Dawn (96-99), and event 17's emissaries only (16285 / 16359 - the rest of
-    # event 17 is the cut low-level quests' set). Dropped below like the other disabled events', but the
-    # rows are kept aside for the SCIN section (build_scourge; add_scourge_invasion.py patches a shipped
-    # pack the same way).
+    # the victory-tier Argent Dawn (96-99), and event 17's Argent Dawn quest set (SCOURGE_EVENT17 - the
+    # rest of event 17 is the cut low-level quests' set). Dropped below like the other disabled events',
+    # but the rows are kept aside for the SCIN section (build_scourge; add_scourge_invasion.py patches a
+    # shipped pack the same way).
     scourge = []
     for ev_table, sp_table, is_go in (("game_event_creature", "creature", 0),
                                       ("game_event_gameobject", "gameobject", 1)):
@@ -535,7 +542,7 @@ def drop_event_spawns(tables):
             if ev not in (17, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99):
                 continue
             sp = spawns.get(int(num(g(r, "guid"))))
-            if sp and (ev != 17 or int(num(g(sp, "id", "entry"))) in (16285, 16359)):
+            if sp and (ev != 17 or int(num(g(sp, "id", "entry"))) in SCOURGE_EVENT17):
                 scourge.append((ev, is_go, sp))
     drop_event_spawns.scourge = scourge
     gates = {}
@@ -560,8 +567,8 @@ def drop_event_spawns(tables):
 
 
 def build_scourge(tables, sec):
-    """SCIN: the Scourge Invasion's spawns (events 90-95 attacked zones, 17's emissaries, 96-99 the Argent
-    Dawn tiers; kept aside by drop_event_spawns): u32 n, n x {u16 event, u8 is_go, u8 map, u32 guid,
+    """SCIN: the Scourge Invasion's spawns (events 90-95 attacked zones, 17's Argent Dawn quest set, 96-99
+    the Argent Dawn tiers; kept aside by drop_event_spawns): u32 n, n x {u16 event, u8 is_go, u8 map, u32 guid,
     u32 entry, f32 x, y, z, o, f32 rot[4]}. The core materializes a camp only while its zone is under
     attack and an Argent spawn only while its tier stands (offline_scourge.cpp); the templates ride along
     through the engine's own NPC_/summon scans and the gameobject set below."""
@@ -2655,6 +2662,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     spawned.update(EK_SUMMONS)   # (Eastern Kingdoms dungeons: their summons give and take quests, and count as kills)
     spawned.update(ESCORT_PORT_SUMMONED_GIVERS)   # Rigger Gizelton: summoned by Cork's script, he gives Gizelton Caravan (5943)
     spawned.add(14524)   # pack4: Vartrus the Ancient, summoned by at_irontree_wood - he takes The Ancient Leaf (7632) and gives its follow-ups
+    # Scourge Invasion stage 6: event 17's quest set stands only while the invasion runs (SCIN, materialized
+    # for a level 60 character), the Shadow of Doom is summoned by the cultists' ritual and the necrotic
+    # crystals are left by the city attacks - their quests (9153/9085, the turn-ins, the crystal quests)
+    # are completable, so their givers/enders and the Shadow kill objective count as spawned.
+    spawned.update(SCOURGE_EVENT17)
+    spawned.update((16143, 16431, 16531))
     spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
     # spawned (Kodo Roundup's tamed kodos ...)

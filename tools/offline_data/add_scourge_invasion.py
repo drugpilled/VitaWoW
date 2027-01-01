@@ -1,11 +1,12 @@
 """Add the Scourge Invasion's spawns to an existing world pack, from a vMaNGOS world dump, without
-rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1 and 4):
+rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1, 4 and 6):
 
 * SCIN: the creature and gameobject spawns of game events 90-95 (the six attacked zones: Winterspring, Tanaris,
   Azshara, the Blasted Lands, the Eastern Plaguelands, the Burning Steppes) - the Necropolis objects and their
   health/proxy/relay helpers, the summoning circles (a Necrotic Shard each), the minion finders and the camp
-  doodads - plus stage 4's Argent Dawn: event 17's emissaries only (16285 Argent Emissary, 16359 Argent
-  Messenger; the rest of event 17 is the cut low-level quests' set), the victory-tier champions of events
+  doodads - plus the Argent Dawn: event 17's quest set (the emissaries/messenger, the recruiters and scouts,
+  the Keeper of the Rolls, Commander Helleran, the crystal lieutenants and the quartermaster/outfitter; the
+  rest of event 17 is the cut low-level quests' set), the victory-tier champions of events
   96/97/98 and event 99's quartermasters/outfitters and banners. The exporter drops these spawns (the event
   is disabled in the database and hardcoded in the core: HardcodedEvents::ScourgeInvasionEvent starts a zone,
   the script in src/scripts/world/scourge_invasion.cpp runs it), so they ride in their own section and
@@ -14,7 +15,8 @@ rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1 
 * The creature templates those spawns need that the pack lacks (16995 Mouth of Kel'Thuzad, 16398 Necropolis
   Proxy, 16386 Necropolis Relay, stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom, stage 3's
   city-attack 16394 Pallid Horror / 16382 Patchwork Terror / 16383 Flameshocker, stage 4's Argent Dawn
-  16285 / 16359 / 16384 / 16395 / 16433 / 16434 / 16435 / 16436 / 16786 / 16787; built the way
+  16285 / 16359 / 16384 / 16395 / 16433 / 16434 / 16435 / 16436 / 16786 / 16787 and stage 6's quest set
+  16241 / 16255 / 16281 / 16361 / 16478 / 16494; built the way
   add_creatures.py builds one) and the gameobject templates of the SCIN objects (the Necropolises, circles,
   undead fires, skull piles, Argent Dawn banners). The cultist's gossip menu/option/script, its 8-runes
   condition, the Necrotic Rune item and the Shadow's loot ride in a full export (the engine names the
@@ -24,8 +26,16 @@ rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1 
 * GOSP (stage 4): the champions' gossip menu 7230 (its rows, options and menu-of entries) and the npc_text
   rows of the emissary gossip tree and that menu, appended if the pack lacks them. Their gossip scripts
   (72301-72303, the Mark of the Dawn casts), conditions (7200-7202) and spells/items already ride in a full
-  export (SCR2/COND carry every script/condition); equipment comes from add_equipment.py, CAI1 records from
-  add_creature_ai.py --ids 16285 16359 16384 16395 16433 16434 16435 16436 16786 16787.
+  export (SCR2/COND carry every script/condition); their CEQP equipment rows are merged in below, and
+  CAI1 records come from add_creature_ai.py --ids 16241 16255 16281 16285 16359 16361 16384 16395 16433
+  16434 16435 16436 16478 16494 16786 16787.
+* The event quests (stage 6): QST3 records for the 24 quests in QUESTS below, their QRXP rows and QMAL
+  reward letters (the Keeper's letter after 9154, the thank-you letters after the front-line letters), and
+  the front-line letter drops on the Flameshocker's loot table (the camp minions' tables already carry
+  them; the Flameshocker's was truncated at the exporter's cap before these quests were admitted, so a
+  rebuild keeps them as quest items). Their items, reputation rows (QREP carries every quest) and the
+  letters' start_quest rows already ride in a full export. Quest 9303 has no quest_template row in the
+  dump and 9319 is Midsummer's, so neither is here.
 
 The spells and broadcast texts the engine casts/says by number come with the existing scripts:
     python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28313 28314 28319 28320 28321 28323 28326 28329 28330 28344 28345 28346 28349 28351 28364 28365 28366 28367 28373 28386 28395 28424 28449 28681 28699 29826 30088 30089 30090 31315
@@ -41,13 +51,21 @@ import export_world_sql as ews
 from export_offline_data import Bin, read_pack, write_pack
 from add_creatures import crea_ids
 from add_objects import parse_gobj, write_gobj
+from merge_quests import quest_records
 
 g, num = ews.g, ews.num
 ZONE_EVENTS = (90, 91, 92, 93, 94, 95)   # Winterspring, Tanaris, Azshara, Blasted Lands, E. Plaguelands, Burning Steppes
 ARGENT_EVENTS = (96, 97, 98, 99)         # 50 / 100 / 150 victories, invasions done (HandleDefendedZones)
-EMISSARIES = (16285, 16359)              # event 17's Argent Emissary / Messenger (the rest of 17 is cut)
+# event 17's Argent Dawn quest set (the rest of 17 is the cut low-level quests' set): emissary, messenger,
+# recruiter, scout, Keeper of the Rolls, Commander Helleran, Lieutenants Orrin/Rukag, quartermaster, outfitter
+EVENT17 = (16241, 16255, 16281, 16285, 16359, 16361, 16478, 16494, 16786, 16787)
 CREATURES = (16995, 16398, 16386, 16230, 16143, 16394, 16382, 16383,   # Mouth, Proxy, Relay, Cultist, Shadow, Pallid, Patchwork, Flameshocker
-             16285, 16359, 16384, 16395, 16433, 16434, 16435, 16436, 16786, 16787)   # stage 4's Argent Dawn
+             16285, 16359, 16384, 16395, 16433, 16434, 16435, 16436, 16786, 16787,   # stage 4's Argent Dawn
+             16241, 16255, 16281, 16361, 16478, 16494)   # stage 6's quest givers/enders
+# stage 6: the event quests (zone -368 plus the quartermasters'/outfitters' rune turn-ins)
+QUESTS = (9085, 9094, 9153, 9154, 9247, 9292, 9295, 9299, 9300, 9301, 9302, 9304, 9310, 9317, 9318,
+          9320, 9321, 9333, 9334, 9335, 9336, 9337, 9341, 9343)
+LETTER_ITEMS = (22970, 22972, 22973, 22974, 22975, 22977)   # the front-line letters the minions drop (1%)
 CHAMPIONS = (16384, 16395, 16433, 16434, 16435, 16436)   # gossip menu 7230
 NPC_TEXTS = (8434, 8471, 8480, 8481, 8482, 8483, 8484, 8486, 8525, 8526, 8527, 8551, 8554, 8555, 8573, 8593, 8594)
 
@@ -63,7 +81,7 @@ def scourge_rows(tables):
             if ev not in ZONE_EVENTS + ARGENT_EVENTS + (17,):
                 continue
             s = spawns.get(int(num(g(r, "guid"))))
-            if not s or (ev == 17 and int(num(g(s, "id", "entry"))) not in EMISSARIES):
+            if not s or (ev == 17 and int(num(g(s, "id", "entry"))) not in EVENT17):
                 continue
             rot = [num(g(s, f"rotation{i}")) for i in range(4)] if is_go else [0.0] * 4
             rows.append((ev, is_go, int(num(g(s, "map"))), int(num(g(s, "guid"))),
@@ -355,6 +373,198 @@ def add_gossip(sec, tables):
     return added
 
 
+def quest_record(q, prev, givers, enders):
+    """One QST3 record, laid out as export_world_sql.py writes them for a kept quest."""
+    b = Bin()
+    special = int(num(g(q, "SpecialFlags")))
+    b.u32(int(num(g(q, "entry"))))
+    b.u16(max(1, int(num(g(q, "QuestLevel")))))
+    b.u16(int(num(g(q, "MinLevel"))))
+    b.u32(int(num(g(q, "RequiredRaces"))))
+    b.u32(int(num(g(q, "RequiredClasses"))))
+    b.u8((1 if special & 1 else 0) | (2 if special & 2 else 0))
+    reward = str(g(q, "OfferRewardText", default="") or "")
+    for text in (str(g(q, "Title", default="")), str(g(q, "Details", default="")),
+                 str(g(q, "Objectives", default="")), str(g(q, "RequestItemsText", default="")),
+                 reward, str(g(q, "EndText", default=""))):
+        ews.long_s(b, text)
+    b.u8(len(prev))
+    for v in prev:
+        b.i32(v)
+    b.u32(int(num(g(q, "NextQuestInChain"))))
+    for entries in (givers, enders):
+        b.u8(len(entries))
+        for e in entries:
+            b.u32(e)
+    for i in (1, 2, 3, 4):
+        c, n = int(num(g(q, f"ReqCreatureOrGOId{i}"))), int(num(g(q, f"ReqCreatureOrGOCount{i}")))
+        if c < 0 and n:
+            b.u32(0x80000000 | -c); b.u16(min(n, 63))
+        elif c and n:
+            b.u32(c); b.u16(min(n, 63))
+        else:
+            b.u32(0); b.u16(0)
+        it, ic = int(num(g(q, f"ReqItemId{i}"))), int(num(g(q, f"ReqItemCount{i}")))
+        b.u32(it if it and ic else 0); b.u16(min(ic, 65535) if it and ic else 0)
+        b.s(str(g(q, f"ObjectiveText{i}", default="") or ""))
+    b.u32(int(num(g(q, "SrcItemId")))); b.u16(int(num(g(q, "SrcItemCount"))))
+    for k in ("RewChoiceItemId", "RewItemId"):
+        for i in range(1, 7 if k == "RewChoiceItemId" else 5):
+            b.u32(int(num(g(q, f"{k}{i}")))); b.u16(int(num(g(q, f"{k.replace('Id', 'Count')}{i}"))))
+    b.i32(int(num(g(q, "RewOrReqMoney"))))
+    b.u32(int(num(g(q, "RewMoneyMaxLevel"))))
+    b.u8(0); b.u8(0)   # object givers / enders: none of these quests has any
+    return bytes(b.b)
+
+
+def add_quests(sec, tables):
+    """Stage 6: the event quests' QST3 records, QRXP rows and QMAL reward letters, appended if absent,
+    plus the front-line letters on the Flameshocker's loot table. Returns what was added."""
+    added = []
+    qrows = ews.newest_patch(tables.get("quest_template", []), ("entry",))
+    next_of = {}
+    for qid, q in qrows.items():
+        nq = int(num(g(q, "NextQuestId")))
+        if nq:
+            next_of.setdefault(abs(nq), []).append(qid if nq > 0 else -qid)
+    def relations(table, qid):
+        return sorted({int(num(g(r, "id"))) for r in tables.get(table, [])
+                       if int(num(g(r, "quest"))) == qid})[:16]
+    have = {qid for qid, _ in quest_records(sec["QST3"])}
+    want = [qid for qid in QUESTS if qid not in have]
+    for qid in want:
+        if qid not in qrows:
+            print(f"quest {qid}: not in the dump, skipped")
+            continue
+        q = qrows[qid]
+        prev = ([int(num(g(q, "PrevQuestId")))] if int(num(g(q, "PrevQuestId"))) else []) + next_of.get(qid, [])
+        sec["QST3"] = (struct.pack("<I", struct.unpack_from("<I", sec["QST3"], 0)[0] + 1) + sec["QST3"][4:] +
+                       quest_record(q, prev[:8], relations("creature_questrelation", qid),
+                                    relations("creature_involvedrelation", qid)))
+        added.append(f"quest {qid}")
+    # QRXP: the experience rows a full export writes for every quest with RewXP
+    xp_rows = [struct.unpack_from("<II", sec["QRXP"], 4 + 8 * i)
+               for i in range(struct.unpack_from("<I", sec["QRXP"], 0)[0])]
+    for qid in QUESTS:
+        xp = int(num(g(qrows.get(qid, {}), "RewXP", default=0)))
+        if xp and qid not in {r[0] for r in xp_rows}:
+            xp_rows.append((qid, xp))
+            added.append(f"QRXP {qid}")
+    sec["QRXP"] = struct.pack("<I", len(xp_rows)) + b"".join(struct.pack("<II", *r) for r in xp_rows)
+    # QMAL: u32 n {quest, template, delay, money}, u32 n templates {template, u8 n, items}
+    b = sec["QMAL"]
+    n = struct.unpack_from("<I", b, 0)[0]
+    mail = [struct.unpack_from("<IIII", b, 4 + 16 * i) for i in range(n)]
+    p = 4 + 16 * n
+    templates = {}
+    template_count = struct.unpack_from("<I", b, p)[0]
+    p += 4
+    for _ in range(template_count):
+        start = p
+        tpl = struct.unpack_from("<I", b, p)[0]
+        p += 5 + 9 * b[p + 4]
+        templates[tpl] = b[start:p]
+    assert p == len(b), "QMAL layout changed: update add_scourge_invasion.py"
+    mail_loot = {}
+    for r in tables.get("mail_loot_template", []):
+        mail_loot.setdefault(int(num(g(r, "entry"))), []).append(r)
+    for qid in QUESTS:
+        q = qrows.get(qid, {})
+        tpl = int(num(g(q, "RewMailTemplateId", default=0)))
+        if not tpl:
+            continue
+        if qid not in {m[0] for m in mail}:
+            mail.append((qid, tpl, max(0, int(num(g(q, "RewMailDelaySecs", default=0)))),
+                         max(0, int(num(g(q, "RewMailMoney", default=0))))))
+            added.append(f"QMAL {qid}")
+        if tpl not in templates:
+            rows = [r for r in mail_loot.get(tpl, [])
+                    if int(num(g(r, "patch_min", default=0))) <= 10 <= int(num(g(r, "patch_max", default=10)))]
+            t = Bin()
+            t.u32(tpl); t.u8(min(8, len(rows)))
+            for r in rows[:8]:
+                t.u32(int(num(g(r, "item"))))
+                t.u16(max(1, min(10000, int(round(num(g(r, "ChanceOrQuestChance")) * 100)))))
+                t.u8(min(255, max(1, int(num(g(r, "mincountOrRef", default=1))))))
+                t.u8(min(255, max(1, int(num(g(r, "maxcount", default=1))))))
+                t.u8(0)
+            templates[tpl] = bytes(t.b)
+            added.append(f"mail template {tpl}")
+    out = Bin()
+    out.u32(len(mail))
+    for m in mail:
+        for v in m:
+            out.u32(v)
+    out.u32(len(templates))
+    for raw in templates.values():   # pack order first, new templates appended
+        out.b += raw
+    sec["QMAL"] = bytes(out.b)
+    # the Flameshocker's loot table: the front-line letters at their dumped 1% (the camp minions carry them)
+    kept, p = [], 4
+    for _ in range(struct.unpack_from("<I", sec["LOOT"], 0)[0]):
+        start = p
+        lid = struct.unpack_from("<I", sec["LOOT"], p)[0]
+        count = struct.unpack_from("<H", sec["LOOT"], p + 12)[0]
+        p += 14 + 10 * count
+        raw = sec["LOOT"][start:p]
+        if lid == 16383:
+            have_items = {struct.unpack_from("<I", raw, 14 + 10 * i)[0] for i in range(count)}
+            extra = [it for it in LETTER_ITEMS if it not in have_items]
+            if extra:
+                raw = (raw[:12] + struct.pack("<H", count + len(extra)) + raw[14:] +
+                       b"".join(struct.pack("<IHHH", it, 100, 1, 1) for it in extra))
+                added.append(f"Flameshocker letters +{len(extra)}")
+        kept.append(raw)
+    sec["LOOT"] = struct.pack("<I", len(kept)) + b"".join(kept)
+    return added
+
+
+def add_equipment(sec, tables):
+    """CEQP rows for this script's creatures only (their weapons), merged into the pack's section byte
+    for byte elsewhere - a whole-section rebuild (add_equipment.py) also rewrites unrelated rows the
+    shipped pack carries from an older dump. Returns what was added."""
+    def parse(b):
+        p, templates = 4, {}
+        for _ in range(struct.unpack_from("<I", b, 0)[0]):
+            start = p
+            eid = struct.unpack_from("<I", b, p)[0]
+            p += 5 + 38 * b[p + 4]
+            templates[eid] = b[start:p]
+        by_creature = {}
+        count = struct.unpack_from("<I", b, p)[0]
+        p += 4
+        for _ in range(count):
+            e, eq = struct.unpack_from("<II", b, p)
+            p += 8
+            by_creature[e] = eq
+        return templates, by_creature, b[p:]   # the by-spawn tail, kept as it is
+    templates, by_creature, tail = parse(sec["CEQP"])
+    fresh = {}
+    ews.build_equipment(tables, set(CREATURES), set(), fresh, {})
+    fresh_templates, fresh_by_creature, _ = parse(fresh["CEQP"])
+    added = []
+    for e in CREATURES:
+        eq = fresh_by_creature.get(e)
+        if not eq:
+            continue
+        if eq not in templates and eq in fresh_templates:
+            templates[eq] = fresh_templates[eq]
+            added.append(f"equipment {eq}")
+        if e not in by_creature:
+            by_creature[e] = eq
+            added.append(f"equipment-of {e}")
+    out = Bin()
+    out.u32(len(templates))
+    for raw in templates.values():
+        out.b += raw
+    out.u32(len(by_creature))
+    for e, eq in by_creature.items():
+        out.u32(e); out.u32(eq)
+    out.b += tail
+    sec["CEQP"] = bytes(out.b)
+    return added
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pack")
@@ -374,6 +584,8 @@ def main():
     loot = add_loot_tables(sec, tables)
     go = add_go_templates(sec, tables, {r[4] for r in rows if r[1]})
     gossip = add_gossip(sec, tables)
+    quests = add_quests(sec, tables)
+    equipment = add_equipment(sec, tables)
     write_pack(a.out, sec, compress=compressed)
     _, back = read_pack(a.out)
     missing = [k for k in sec if k not in back]
@@ -383,7 +595,7 @@ def main():
     assert back["SCIN"] == sec["SCIN"], "SCIN round trip"
     assert back["GOSP"] == sec["GOSP"], "GOSP round trip"
     print(f"{a.out}: SCIN {len(rows)} spawns, creature templates +{crea}, loot tables +{loot}, "
-          f"gameobject templates +{go}, gossip +{gossip}")
+          f"gameobject templates +{go}, gossip +{gossip}, quests +{quests}, equipment +{equipment}")
     return 0
 
 

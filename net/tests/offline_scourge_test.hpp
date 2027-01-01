@@ -1,4 +1,4 @@
-// Parity scripts: the Scourge Invasion stages 1-4 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// Parity scripts: the Scourge Invasion stages 1-4 and 6 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp). ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
 // Included by offline_spells_test.cpp after its Harness / CHECK helpers.
 #pragma once
@@ -9,9 +9,9 @@
 static int scourgeTests(const WorldData& data) {
     std::string err;
     printf("\n== the Scourge Invasion: the pack ==\n");
-    CHECK(data.scourgeSpawns.size() == 2515, "SCIN carries the zones and the Argent Dawn (%zu)", data.scourgeSpawns.size());
+    CHECK(data.scourgeSpawns.size() == 2536, "SCIN carries the zones and the Argent Dawn (%zu)", data.scourgeSpawns.size());
     int perEvent[6] = {0, 0, 0, 0, 0, 0};
-    int argentEvent[5] = {0, 0, 0, 0, 0};   // 17 emissaries, 96 / 97 / 98 victory tiers, 99 done
+    int argentEvent[5] = {0, 0, 0, 0, 0};   // 17 quest set, 96 / 97 / 98 victory tiers, 99 done
     for (const auto& sp : data.scourgeSpawns) {
         if (sp.event >= 90 && sp.event <= 95) ++perEvent[sp.event - 90];
         if (sp.event == 17) ++argentEvent[0];
@@ -20,13 +20,16 @@ static int scourgeTests(const WorldData& data) {
     CHECK(perEvent[0] == 510 && perEvent[1] == 540 && perEvent[2] == 360 && perEvent[3] == 359 &&
           perEvent[4] == 350 && perEvent[5] == 353,
           "per zone (%d %d %d %d %d %d)", perEvent[0], perEvent[1], perEvent[2], perEvent[3], perEvent[4], perEvent[5]);
-    CHECK(argentEvent[0] == 8 && argentEvent[1] == 7 && argentEvent[2] == 7 && argentEvent[3] == 7 &&
+    CHECK(argentEvent[0] == 29 && argentEvent[1] == 7 && argentEvent[2] == 7 && argentEvent[3] == 7 &&
           argentEvent[4] == 14,
           "Argent spawns per event (%d %d %d %d %d)", argentEvent[0], argentEvent[1], argentEvent[2],
           argentEvent[3], argentEvent[4]);
     for (const auto& sp : data.scourgeSpawns)
         if (sp.event == 17)
-            CHECK(sp.entry == 16285 || sp.entry == 16359, "event 17 carries only emissaries (%u)", sp.entry);
+            CHECK(sp.entry == 16241 || sp.entry == 16255 || sp.entry == 16281 || sp.entry == 16285 ||
+                  sp.entry == 16359 || sp.entry == 16361 || sp.entry == 16478 || sp.entry == 16494 ||
+                  sp.entry == 16786 || sp.entry == 16787,
+                  "event 17 carries only the Argent Dawn quest set (%u)", sp.entry);
     for (uint32_t e : {16995u, 16398u, 16386u, 16401u, 16421u, 16136u, 16172u, 16356u, 16299u, 16141u, 16298u,
                        14697u, 16380u, 16379u})
         CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
@@ -104,6 +107,77 @@ static int scourgeTests(const WorldData& data) {
         for (uint32_t c : {7200u, 7201u, 7202u}) {
             auto cd = data.conditions.find(c);
             CHECK(cd != data.conditions.end() && cd->second.type == 16, "condition %u is source-entry", c);
+        }
+    }
+
+    // stage 6: the event quests and their Argent Dawn givers/enders
+    for (uint32_t e : {16241u, 16255u, 16281u, 16361u, 16478u, 16494u})
+        CHECK(data.creature(e) != nullptr, "quest NPC %u is in the pack", e);
+    for (uint32_t e : {16241u, 16255u, 16281u, 16361u})
+        CHECK(data.creatureEquipment.count(e) != 0, "quest NPC %u carries his equipment", e);
+    {
+        const uint32_t kQuests[] = {9085, 9094, 9153, 9154, 9247, 9292, 9295, 9299, 9300, 9301, 9302, 9304,
+                                    9310, 9317, 9318, 9320, 9321, 9333, 9334, 9335, 9336, 9337, 9341, 9343};
+        for (uint32_t q : kQuests)
+            CHECK(data.quest(q) != nullptr, "event quest %u is in the pack", q);
+        CHECK(data.quest(9303) == nullptr, "quest 9303 has no row in the dump, so it is not invented");
+        const QuestDef* under = data.quest(9153);
+        CHECK(under && under->givers == std::vector<uint32_t>{16361} &&
+              under->enders == std::vector<uint32_t>{16361} && under->reqItem[0] == 22484 &&
+              under->reqItemCount[0] == 10 && under->choiceItem[0] == 23123 && under->choiceCount[0] == 2,
+              "Under the Shadow: Helleran, ten runes, the oil/stone choice");
+        const QuestDef* shadows = data.quest(9085);
+        CHECK(shadows && shadows->prev == std::vector<int32_t>{9153} && shadows->killEntry[0] == 16143 &&
+              shadows->killCount[0] == 1, "Shadows of Doom follows it and wants a Shadow of Doom");
+        const QuestDef* gloves = data.quest(9094);
+        CHECK(gloves && (gloves->flags & kQuestRepeatable) && gloves->prev == std::vector<int32_t>{9153} &&
+              gloves->givers == std::vector<uint32_t>{16786} && gloves->reqItemCount[0] == 30 &&
+              gloves->races == 77, "the gloves turn-in is repeatable, Alliance, thirty runes");
+        const QuestDef* tabard = data.quest(9343);
+        CHECK(tabard && tabard->givers == std::vector<uint32_t>{16787} && tabard->rewItem[0] == 22999 &&
+              tabard->races == 178, "the Horde tabard comes from the Outfitter");
+        const QuestDef* chapel = data.quest(9154);
+        CHECK(chapel && chapel->enders == std::vector<uint32_t>{16281} && chapel->srcItem == 22595,
+              "Light's Hope Chapel ends at the Keeper with its announcement");
+        const QuestDef* crystal = data.quest(9292);
+        CHECK(crystal && crystal->givers == std::vector<uint32_t>{16431} &&
+              crystal->enders == std::vector<uint32_t>{16478}, "the cracked crystal quest runs crystal to Orrin");
+        // the letters begin their quests, and the Keeper's answers come by mail
+        for (auto [quest, item] : {std::pair{9247u, 22723u}, {9295u, 22977u}, {9299u, 22972u}, {9300u, 22974u},
+                                   {9301u, 22970u}, {9302u, 22973u}, {9304u, 22975u}}) {
+            auto it = data.questStartItem.find(quest);
+            CHECK(it != data.questStartItem.end() && it->second == item,
+                  "item %u begins quest %u", item, quest);
+            const QuestDef* q = data.quest(quest);
+            CHECK(q && q->enders == std::vector<uint32_t>{16281}, "quest %u ends at the Keeper", quest);
+        }
+        auto mail = data.questMail.find(9154);
+        CHECK(mail != data.questMail.end() && mail->second.mailTemplate == 171,
+              "Light's Hope Chapel mails the Keeper's letter");
+        auto mailLoot = data.mailLoot.find(171);
+        CHECK(mailLoot != data.mailLoot.end() && mailLoot->second.size() == 1 &&
+              mailLoot->second[0].item == 22723, "and the letter is in that mail");
+        for (uint32_t q : {9295u, 9299u, 9300u, 9301u, 9302u, 9304u}) {
+            auto m = data.questMail.find(q);
+            CHECK(m != data.questMail.end() && m->second.delaySecs == 21600,
+                  "quest %u's thank-you letter comes six hours later", q);
+        }
+        // every reward / required item the quests name is in the pack
+        for (uint32_t qid : kQuests) {
+            const QuestDef* q = data.quest(qid);
+            if (!q) continue;
+            for (uint32_t it : q->reqItem) if (it) CHECK(data.item(it) != nullptr, "quest %u item %u", qid, it);
+            for (uint32_t it : q->choiceItem) if (it) CHECK(data.item(it) != nullptr, "quest %u choice %u", qid, it);
+            for (uint32_t it : q->rewItem) if (it) CHECK(data.item(it) != nullptr, "quest %u reward %u", qid, it);
+            if (q->srcItem) CHECK(data.item(q->srcItem) != nullptr, "quest %u source %u", qid, q->srcItem);
+        }
+        // the front-line letters drop from the camp minions and the Flameshockers alike, at 1%
+        for (uint32_t lid : {16141u, 16298u, 16299u, 16383u}) {
+            const LootTable* lt = data.lootTable(lid);
+            int letters = 0;
+            if (lt) for (const LootItem& li : lt->items)
+                if (li.item >= 22970 && li.item <= 22977 && li.chance == 100) ++letters;
+            CHECK(letters == 6, "loot %u carries the six front-line letters (%d)", lid, letters);
         }
     }
 
@@ -433,6 +507,40 @@ static int scourgeTests(const WorldData& data) {
     w.player()->level = 60;
     h.run(2500);
     CHECK(count(w, 16285) >= 1, "at 60 he stands again");
+
+    // stage 6: the Argent Dawn quest set stands while the invasion runs
+    printf("\n== the event quests ==\n");
+    auto offered = [&](uint32_t entry, uint32_t quest) {
+        const auto v = w.questsOfferedBy(entry, false);
+        return std::find(v.begin(), v.end(), quest) != v.end();
+    };
+    goArgent(17, 16361);
+    CHECK(count(w, 16361) >= 1, "Commander Helleran stands at Light's Hope");
+    goArgent(17, 16281);
+    CHECK(count(w, 16281) >= 1, "the Keeper of the Rolls stands beside him");
+    goArgent(17, 16241);
+    CHECK(count(w, 16241) >= 1, "an Argent Recruiter stands in the capital");
+    CHECK(offered(16241, 9154) && offered(16255, 9154), "recruiters and scouts send you to Light's Hope");
+    goArgent(17, 16786);
+    CHECK(count(w, 16786) >= 1, "the Quartermaster stands while the invasion runs, not only after it");
+    CHECK(offered(16361, 9153) && !offered(16361, 9085),
+          "Helleran offers Under the Shadow, and Shadows of Doom only after it");
+    CHECK(!offered(16786, 9317), "the rune turn-ins wait for Under the Shadow too");
+    CHECK(w.acceptQuest(9153, h.now), "Under the Shadow is taken");
+    CHECK(!w.questComplete(9153), "and is not complete without the runes");
+    w.addItemToPlayerForTest(22484, 10, h.now);
+    w.refreshQuestItems();
+    CHECK(w.questComplete(9153), "ten Necrotic Runes complete it");
+    w.setQuestState({}, {9153});
+    CHECK(offered(16361, 9085), "with it done, Helleran offers Shadows of Doom");
+    CHECK(offered(16786, 9317) && offered(16786, 9094) && offered(16786, 9341),
+          "and the Quartermaster opens his turn-ins");
+    CHECK(w.questBlock(*data.quest(9334)) == World::QuestRace,
+          "the Outfitter's Horde turn-in is not for a human");
+    CHECK(offered(16431, 9292), "the cracked crystal offers its quest");
+    CHECK(w.questBlock(*data.quest(9310)) == World::QuestRace,
+          "the faint crystal's quest is the Horde's, as dumped");
+    w.setQuestState({}, {});
 
     printf("\n== the champions at 50, 100 and 150 victories ==\n");
     auto championMark = [&](uint32_t entry, uint32_t wantText, uint32_t wantItem, const char* what) {

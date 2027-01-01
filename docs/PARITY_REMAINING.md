@@ -149,7 +149,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    (branch parity/r15-scourge, test ONLY_SCOURGE; detail and what remains in section 3, item 10), stage 2 (Cultist
    Engineers and the Shadow of Doom ritual) built 2027-01-01 (branch parity/r18-scourge2), stage 3 (city attacks)
    and stage 4 (Argent Dawn emissaries and champions) built 2027-01-01 (branches parity/r19-scourge3,
-   parity/r20-scourge4).
+   parity/r20-scourge4), stage 6 (the event quests) built 2027-01-01 (branch parity/r22-scourge6).
 9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
    + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
    left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
@@ -430,11 +430,21 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     zone attacks stop and clear, no new city attack, the emissaries leave. The world-state counts (2219 battles
     won, 2279-2284 remaining) are substituted into the emissary's npc texts server-side, since this client has no
     world-state layer; the invaded map icons (2259-2264) and the storm weather over an attacked zone are not
-    modelled. Spawns ride in SCIN like the camps (2515 rows) and materialize near a level 60 player. Still
-    Outstanding (later stages): the instance bosses of event 81, minion combat abilities beyond their EventAI,
-    and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295, 9299-9304, 9310, 9341, 9343 and the Argent Dawn
-    turn-ins 9094, 9317-9321, 9333-9337, the quartermasters'/outfitters' included), which need that machinery
-    (and pack rows) to be completable.
+    modelled. Spawns ride in SCIN like the camps (2536 rows) and materialize near a level 60 player. Stage 6
+    DONE 2027-01-01 (branch parity/r22-scourge6, test ONLY_SCOURGE): the event quests - event 17's whole
+    Argent Dawn quest set stands while the invasion runs (recruiters/scouts, the Keeper of the Rolls and
+    Commander Helleran at Light's Hope, the crystal lieutenants, and the quartermaster/outfitter, whom event
+    99 stands again once beaten so their turn-ins outlive the invasion), and the pack carries the 24 quests
+    (9085, 9094, 9153, 9154, 9247, 9292, 9295, 9299-9302, 9304, 9310, 9317, 9318, 9320, 9321, 9333-9337, 9341,
+    9343): Under the Shadow opens Shadows of Doom and the repeatable rune turn-ins, Light's Hope Chapel is
+    answered by the Keeper's mailed letter, the city-attack crystals give their quests to the lieutenants,
+    and the front-line letters the minions (and now the Flameshockers, whose loot table had been truncated
+    before these quests were admitted) drop are carried to the Keeper for a mailed thank-you. No
+    game_event_quest rows gate them upstream; the givers' presence is the gate, level 60 only here. Quest
+    9303 has no quest_template row in the dump and 9319 is Midsummer's (already in the pack), so neither is
+    an invasion quest. The rest of event 17 (static zone-edge minions, the other lieutenants, Mouth
+    duplicates, tents/crates) stays dropped with the cut low-level set. Still Outstanding (later stages):
+    the instance bosses of event 81 and minion combat abilities beyond their EventAI.
 11. iCoke promotion vouchers (8021-8026, 9273, 9353), test quests (7681, 7682, 8274), "Anthion's Parting Words" 9030 (a stray
     duplicate; the 16 real ones are in): no giver spawns in the dump, nothing to do.
 

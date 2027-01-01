@@ -1,4 +1,4 @@
-// offline_scourge.cpp - the Scourge Invasion, stages 1-4 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// offline_scourge.cpp - the Scourge Invasion, stages 1-4 and 6 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp/.h; docs/PARITY_REMAINING.md section 3 item 10).
 //
 // What runs here: the six attacked zones (Winterspring, Tanaris, Azshara, the Blasted Lands, the Eastern
@@ -52,8 +52,20 @@
 // then Crusader/Cleric, then Champion/Priest), whose database gossip menu 7230 hands out a Mark of the Dawn
 // (the Lesser / plain / Greater spell its condition picks by entry - the database's pairing, kept as-is).
 // At 150 the invasions are done (event 99): the zone and city attacks stop, the emissaries leave, and the
-// Argent Quartermasters/Outfitters and their banners stand in the capitals (their turn-in quests are the
-// later quest stage). Argent spawns materialize near the player like the camps.
+// Argent Quartermasters/Outfitters and their banners stand in the capitals. Argent spawns materialize near
+// the player like the camps.
+//
+// Stage 6: the event quests. Event 17's whole Argent Dawn quest set stands while the invasion runs (the
+// recruiters/scouts in the capitals, the Keeper of the Rolls and Commander Helleran at Light's Hope, the
+// crystal lieutenants, and the quartermaster/outfitter - event 99 stands the last two again once beaten,
+// so their turn-ins outlive the invasion, as upstream). The quests themselves are database rows the pack
+// now carries: Under the Shadow (9153, ten Necrotic Runes to Helleran) opens Shadows of Doom (9085, kill
+// a Shadow of Doom) and the repeatable rune turn-ins (gloves, tabard, oils, stones, potions); the
+// recruiters' Light's Hope Chapel (9154) is answered by the Keeper's mailed letter (9247); the necrotic
+// crystals the city attacks leave give their quests (9292/9310) to the lieutenants; and the front-line
+// letters the minions drop (9295, 9299-9302, 9304) are carried to the Keeper, who mails a thank-you back.
+// No game_event_quest rows gate them upstream - the givers' presence is the gate, and here that presence
+// is level 60 only, like the rest of the event. Quest 9303 has no row in the dump; 9319 is Midsummer's.
 //
 // In-house, and said so in the PR: camps materialize within ~130 yd of the player and go away beyond ~170
 // (upstream's active objects keep them up zone-wide; a shard's health is session state, its stage persists);
@@ -66,8 +78,8 @@
 // attack likewise materializes when the player comes within 250 yd of a summoning spot (upstream's Pallid
 // walks the city whether anyone watches; here it then stays up until slain, and leaving the map or dropping
 // below 60 dismisses it unharmed, the attack still due), and its extra Flameshockers pick from the defenders
-// actually materialized near the player. Not in this stage: the instance bosses, minion combat abilities
-// beyond EventAI and the event quests - the item stays Outstanding for those.
+// actually materialized near the player. Not in this stage: the instance bosses and minion combat
+// abilities beyond EventAI - the item stays Outstanding for those.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -97,7 +109,11 @@ constexpr uint32_t NPC_ARGENT_EMISSARY = 16285, NPC_ARGENT_MESSENGER = 16359;
 constexpr uint32_t NPC_ARGENT_DAWN_INITIATE = 16384, NPC_ARGENT_DAWN_PALADIN = 16395;    // event 96 (50 victories)
 constexpr uint32_t NPC_ARGENT_DAWN_CLERIC = 16435, NPC_ARGENT_DAWN_CRUSADER = 16433;     // event 97 (100)
 constexpr uint32_t NPC_ARGENT_DAWN_PRIEST = 16436, NPC_ARGENT_DAWN_CHAMPION = 16434;     // event 98 (150)
-constexpr uint32_t NPC_ARGENT_QUARTERMASTER = 16786, NPC_ARGENT_OUTFITTER = 16787;       // event 99 (done)
+constexpr uint32_t NPC_ARGENT_QUARTERMASTER = 16786, NPC_ARGENT_OUTFITTER = 16787;       // events 17 and 99
+// stage 6: event 17's quest givers/enders (the exporter keeps their templates by these constants)
+constexpr uint32_t NPC_ARGENT_RECRUITER = 16241, NPC_ARGENT_SCOUT = 16255;
+constexpr uint32_t NPC_KEEPER_OF_THE_ROLLS = 16281, NPC_COMMANDER_HELLERAN = 16361;
+constexpr uint32_t NPC_LIEUTENANT_ORRIN = 16478, NPC_LIEUTENANT_RUKAG = 16494;
 constexpr uint32_t ITEM_NECROTIC_RUNE = 22484;
 constexpr uint32_t GO_NECROPOLIS_TINY = 181154, GO_NECROPOLIS_SMALL = 181373, GO_NECROPOLIS_MEDIUM = 181374,
                    GO_NECROPOLIS_BIG = 181215, GO_NECROPOLIS_HUGE = 181223, GO_SUMMON_CIRCLE = 181136,
@@ -210,8 +226,8 @@ uint32_t World::scourgeBattlesWonText() {
     return roll == 1 ? 8551 : roll == 2 ? 8554 : 8555;
 }
 
-// Stage 4 materialization, like the camps: an Argent spawn stands while its event is the current one
-// (17 emissaries until the invasions are done, the tier event, 99 once done), the player is level 60 and
+// Stage 4/6 materialization, like the camps: an Argent spawn stands while its event is the current one
+// (17's quest set until the invasions are done, the tier event, 99 once done), the player is level 60 and
 // near; it goes away beyond the vanish radius, on another map, or when its tier is superseded.
 void World::scourgeArgentMaterialize(uint32_t nowMs) {
     if (!data_ || !player_) return;

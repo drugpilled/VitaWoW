@@ -3049,7 +3049,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through a script move
         if (!e.used || !e.alive()) return;
         if (leashAndCallChecks()) return;   // parity audit N3 (remainders 13): leash_range/CallForHelp run through a script move too
-        if (b.scriptMove == 1) {
+        if (b.scriptMove == 1 && b.scriptHasZ && std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY)) <= 0.5f && std::fabs(b.scriptZ - e.z) > 0.01f) {
+            // MovePoint straight up / down (Ayamiss's 20 yd climb): a timed move at the creature's speed, the client told the
+            // end height (it was one jump)
+            const float step = std::max(0.1f, e.speed) * (float)diff / 1000.0f;
+            if (std::fabs(b.scriptZ - e.z) <= step) { e.z = b.scriptZ; e.moving = false; e.vertMove = false; b.scriptMove = 2; }
+            else { e.z += b.scriptZ > e.z ? step : -step; e.moving = true; e.vertMove = true; e.vertDestZ = b.scriptZ; }
+        }
+        else if (b.scriptMove == 1) {
             const float d0 = std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY));
             moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f);
             if (b.scriptHasZ) {   // MovePoint to a height: climb / sink as it goes (a flyer, scriptFly set: no ground snap)

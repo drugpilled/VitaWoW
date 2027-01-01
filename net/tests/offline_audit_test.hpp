@@ -81,6 +81,8 @@ static int parityAuditTests(const WorldData& data) {
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
+    if (getenv("ONLY_REM36")) return parityAuditTestsRem36(data);
+    if (getenv("ONLY_REM31")) return parityAuditTestsRem31(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
@@ -10799,7 +10801,10 @@ static int parityAuditTestsRem31(const WorldData& data) {
             const float z0 = a->z;
             CHECK(!a->scriptFly, "Ayamiss starts at her spot, not yet flying");
             w.kd_.ayaRelocAt = h.now; safe(500);
-            CHECK(a->scriptFly && a->z > z0 + 19.0f && a->z < z0 + 21.0f, "Ayamiss rises 20 yd and flies (%.1f -> %.1f)", (double)z0, (double)a->z);
+            CHECK(a->scriptFly && a->z > z0 + 0.5f && a->z < z0 + 19.0f && a->vertMove, "Ayamiss climbs as a timed move, not one jump (%.1f -> %.1f)", (double)z0, (double)a->z);
+            w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaSprayAt = h.now + 600000;   // (nothing else fires during the climb)
+            safe(1250);
+            CHECK(a->scriptFly && a->z > z0 + 19.0f && a->z < z0 + 21.0f && !a->vertMove, "Ayamiss rises 20 yd and flies (%.1f -> %.1f)", (double)z0, (double)a->z);
             w.kd_.ayaZ = z0;
         }
         CHECK(!listed(*a, 25748) && !listed(*a, 25852) && !listed(*a, 3391) && !listed(*a, 25749),
@@ -11450,12 +11455,21 @@ static int parityAuditTestsRem36(const WorldData& data) {
         w.applyDamage(*p, *ar, 1000, 0, 0, h.now);
         safe(1000);
         CHECK(ar->victim != 0 && w.ek_.arlAggro, "the gong summons Arlokk and she fights");
+        { bool onList = false; for (int i = 0; i < ar->threatCount; ++i) onList = onList || ar->threat[i].who == p->guid;
+          CHECK(onList, "SetInCombatWithZone: the player is on her threat list"); }
         CHECK(w.ek_.arlVanishAt > h.now + 20000, "vanish seeded at 35 s");
         w.ek_.arlPainAt = w.ek_.arlBackAt = h.now + 600000;
         w.ek_.arlMarkAt = h.now; w.ek_.arlSummonAt = h.now;
         safe(1500);
         CHECK(w.ek_.arlMarked != 0 && w.entity(w.ek_.arlMarked) && (w.entity(w.ek_.arlMarked)->self || w.entity(w.ek_.arlMarked)->bot), "Mark of Arlokk picks a player");
         CHECK(count(15101) >= 2, "two prowlers answer (%d)", count(15101));
+        { bool timed = false, inCombat = false;   // TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 15000
+          for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first)) { timed = timed || pr->despawnMs != 0; inCombat = inCombat || pr->victim != 0 || pr->threatCount > 0; }
+          CHECK(timed, "the prowlers carry a despawn clock");
+          if (inCombat) { const uint32_t before = [&]{ for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first); pr && (pr->victim || pr->threatCount)) return pr->despawnMs; return 0u; }();
+                          safe(3000);
+                          uint32_t after = 0; for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first); pr && (pr->victim || pr->threatCount)) { after = pr->despawnMs; break; }
+                          CHECK(after == 0 || after > before, "and it is held back while they fight"); } }
         w.ek_.arlSummonAt = h.now + 600000;
         w.ek_.arlVanishAt = h.now;
         safe(1000);
@@ -11555,8 +11569,10 @@ static int parityAuditTestsRem36(const WorldData& data) {
             jd->victim = jd->target = p->guid;
             w.ek_.jinBanishAt = h.now;
             safe(1000);
-            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
-                if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
+            World::Teleport tp;   // spell 24466 (TELEPORT_UNITS_FACE_CASTER to spell_target_position): the player is sent through the teleport
+            if (w.takeTeleport(&tp) && tp.map == 309 && std::abs(tp.x - (-11582.9f)) < 5.0f && std::abs(tp.y - (-1251.15f)) < 5.0f) banished = true;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);   // (a companion is put there directly)
+                if (x && x->used && x->alive() && x->bot && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
         }
         CHECK(banished, "Banish sends a player to the skeleton room");
     } else CHECK(false, "Jin'do is there");

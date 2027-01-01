@@ -3174,10 +3174,10 @@ public:
     void dragonDied(Entity& e, uint32_t nowMs);
     void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
     bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
-    // parity scripts: the Scourge Invasion, stage 1 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
+    // parity scripts: the Scourge Invasion, stages 1-2 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
     // + scripts/world/scourge_invasion.cpp): the six attacked zones in rotation for a level 60 character, their
-    // Necropolises and Necrotic Shard camps. City attacks, Cultist Engineers / Shadow of Doom, the Argent Dawn
-    // and the event quests are later stages (docs/PARITY_REMAINING.md section 3 item 10).
+    // Necropolises and Necrotic Shard camps, and the Cultist Engineers / Shadow of Doom at a damaged shard.
+    // City attacks, the Argent Dawn and the event quests are later stages (docs/PARITY_REMAINING.md item 10).
     struct ScourgeCamp {
         int zone = -1, necro = -1;                       // indices into scourgeZones_ / its necropolises
         int circle = -1, relay = -1, proxy = -1;         // indices into data_->scourgeSpawns
@@ -3191,6 +3191,12 @@ public:
         std::unordered_map<uint64_t, int> minions;       // minion guid -> finder index
         uint32_t nextSpawnMs = 0, communiqueMs = 0;
         int32_t shardHp = -1;                            // session only (-1: full / not seen yet)
+        // stage 2: the Cultist Engineers at a damaged shard and their Shadow of Doom
+        std::vector<uint64_t> cultistGuids, shieldGuids;
+        uint64_t shadowGuid = 0;
+        bool cultistsUp = false;
+        uint32_t buttressMs = 0, channelMs = 0;          // the hourly refill/re-summon, the channel start
+        uint32_t shadowAttackMs = 0, shadowMindflayMs = 0, shadowFearMs = 0;
     };
     struct ScourgeNecro {
         int zone = -1, go = -1, npc = -1, health = -1;   // spawn indices
@@ -3215,7 +3221,11 @@ public:
     uint32_t scourgeRemaining(int zone) const;
     uint32_t scourgeVictories() const;
     bool scourgeDamageGate(const Entity& src, const Entity& dst) const;   // true: the blow does nothing
+    void scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs);  // gossip script 7166: 8 runes -> Shadow of Doom
+    void scourgeDied(Entity& e, uint32_t nowMs);                          // a Cultist Engineer / Shadow of Doom died
 private:
+    void scourgeSummonCultists(int zone, int camp, uint32_t nowMs);
+    void scourgeClearCultists(ScourgeCamp& c, uint32_t nowMs);            // cultists + their shields go
     void scourgeStartZone(int zone, uint32_t nowMs, int64_t unixNow, bool resumed);
     void scourgeZoneWon(int zone, uint32_t nowMs, int64_t unixNow);
     void scourgeCampDied(int zone, int camp, uint32_t nowMs, int64_t unixNow);

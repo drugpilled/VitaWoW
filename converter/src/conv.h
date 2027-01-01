@@ -378,6 +378,8 @@ struct ConvStats {
     size_t fxModels = 0, fxEmitters = 0, fxGlows = 0;   // stage 5.32
     size_t fxAnimated = 0, fxEmittersDropped = 0, fxParticleOnly = 0;   // 5.35f: emitters without a rate or a life                                // stage 5.35: effect models with baked bone animation
     size_t creatureModelsOk = 0, creatureModelsFailed = 0, displaysOk = 0, displaysFailed = 0, creatureTris = 0;
+    size_t transportCollTris = 0;
+    std::unordered_set<uint32_t> transportCollIds;   // OWMO ids written for transport models' collision (revision 31)
     std::unordered_set<uint32_t> variationChangedModels;   // CMDL ids whose baked animation variation is not the lowest (revision 24)
     size_t creatureSeqs = 0, creatureKeyBytes = 0, creaturePalettes = 0, creatureBones = 0;
     size_t creatureSrcVerts = 0, creatureLossyVerts = 0;
@@ -734,6 +736,7 @@ int convertUpdateNav(const std::string& packs, const AllOptions& ao, uint32_t fr
 int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 26 small reconvert: Azeroth grass only, as map<ID>u-grass.w3dp + commonu-grass.w3dp update overlays
 int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 27 small reconvert: every map's grass, as map<ID>u-plants.w3dp + commonu-plants.w3dp update overlays
 int convertUpdateWater(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 28 small reconvert: the water's colours over the day, as the commonu-water.w3dp update overlay
+int convertUpdateTransports(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 31 small reconvert: ship / zeppelin / tram decks and walls, as the commonu-transports.w3dp update overlay
 int convertUpdateSpells(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 29 small reconvert: the spell effects, as the commonu-spells.w3dp update overlay
 int  printPackInfo(const std::string& path);   // validator, returns 0 if pack is sound
 

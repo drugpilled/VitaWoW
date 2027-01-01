@@ -8,7 +8,7 @@ lighting-check.cmd      Undercity lighting check: a minute, throwaway output, wr
 updates/  the five newest small-update scripts, each named for the data revision it updates to
 updates/update-texts-r29-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 updates/update-grass-r26-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy BOTH next to common.w3dp; needs exactly revision 25 data)
-updates/update-plants-r27-vita.cmd  SMALL reconvert revision 26 -> 27: the right plants in every zone (map*u-plants.w3dp for each map + commonu-plants.w3dp, copy ALL next to common.w3dp; needs exactly revision 26 data)
+updates/update-transports-r31-vita.cmd  SMALL reconvert revision 30 -> 31: ships, zeppelins and the Deeprun Tram get solid decks on every level, walls and rails (commonu-transports.w3dp, copy it next to common.w3dp; needs exactly revision 30 data)
 updates/update-water-r28-vita.cmd  SMALL reconvert revision 27 -> 28: the water's own colours over the day and its opacity (commonu-water.w3dp, copy it next to common.w3dp; needs exactly revision 27 data)
 updates/update-spells-r29-vita.cmd  SMALL reconvert revision 28 -> 29: the spell effects that were missing (commonu-spells.w3dp, copy it next to common.w3dp; needs exactly revision 28 data)
 make-dungeon-visibility.cmd

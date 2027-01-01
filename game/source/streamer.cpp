@@ -243,6 +243,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 slots.push_back({mapBase + "u-plants.w3dp", W3D_UPDATE_PLANTS, true, false});
                 slots.push_back({std::string(dir) + "commonu-plants.w3dp", W3D_UPDATE_PLANTS, false, false});
                 slots.push_back({std::string(dir) + "commonu-spells.w3dp", W3D_UPDATE_SPELLS, false, false});
+                slots.push_back({std::string(dir) + "commonu-transports.w3dp", W3D_UPDATE_TRANSPORTS, false, false});
                 slots.push_back({std::string(dir) + "commonu-water.w3dp", W3D_UPDATE_WATER, false, false});
                 slots.push_back({std::string(dir) + "commonu-creatures.w3dp", W3D_UPDATE_CREATURES, false, false});
                 slots.push_back({mapBase + "u.w3dp", W3D_UPDATE_NONE, true, true});
@@ -338,7 +339,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             // step from the same conversion; half a pair applies and credits nothing.
             struct Group { uint32_t category; std::vector<const Cand*> files; uint32_t from, to; };
             std::vector<Group> groups;
-            for (uint32_t category : {W3D_UPDATE_NAV, W3D_UPDATE_SPELLS, W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
+            for (uint32_t category : {W3D_UPDATE_TRANSPORTS, W3D_UPDATE_NAV, W3D_UPDATE_SPELLS, W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
                 std::vector<const Cand*> chosen;
                 for (bool mapSlot : {true, false}) {
                     const Cand* best = nullptr;

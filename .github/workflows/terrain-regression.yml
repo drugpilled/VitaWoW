@@ -94,6 +94,10 @@ jobs:
           /tmp/collision_pack_test /tmp/terrain-synthetic/legacy.w3dp --no-ground
           /tmp/terrain-converter/w3dconv --info /tmp/terrain-synthetic/wmo.w3dp
           python3 converter/tests/check_pack_info.py /tmp/terrain-converter/w3dconv /tmp/pack-info
+      - name: Test the decks and walls of ships, converter to client
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -I common converter/tests/transport_coll_filter_test.cpp -o /tmp/transport_coll_filter_test && /tmp/transport_coll_filter_test
+          bash game/tests/run_transport_coll.sh /tmp/terrain-converter
       - name: Test the spell effects, converter to client
         run: bash game/tests/run_spellfx.sh /tmp/terrain-converter
       - name: Test the sky's and the water's colours, converter to client

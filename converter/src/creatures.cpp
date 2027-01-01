@@ -1,4 +1,5 @@
 #include "../../common/w3d_transport_deck.h"
+#include "../../common/w3d_transport_coll.h"
 // Creatures: CreatureDisplayInfo -> CDSP entries, their M2 models -> CMDL entries.
 //
 // DBC columns are the vanilla 1.12 ones from WoWee Data/expansions/classic/dbc_layouts.json:
@@ -71,6 +72,12 @@ struct ModelInfo {
     TransportDeck deck;
     TransportDeck tramDeck;
     bool tramDeckCorrected = false;
+    // Data revision 31: the model's own collision mesh (decks at every level, rails, cabin walls) for the moving frame.
+    // Filled for transports only; the result says why a model has none (no mesh, a bare box, too big).
+    std::vector<float> coll;
+    W3dTransportCollResult collResult = W3D_TCOLL_NONE;
+    std::vector<float> collWalls;   // the same mesh, wall faces only (a tram: its floor is the corrected deck)
+    W3dTransportCollResult collWallsResult = W3D_TCOLL_NONE;
 };
 
 // The deck of a ship: the horizontal level with the most flat area (the main deck), and the extent of the triangles on
@@ -535,6 +542,41 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             if (mi.deckOk) std::printf("  Deeprun Tram deck: z %.3f x %.3f..%.3f y %.3f..%.3f area %.3f (%s)\n", selectedDeck.z, selectedDeck.x0, selectedDeck.x1, selectedDeck.y0, selectedDeck.y1, selectedDeck.area, selectedDeck.fromMesh ? "render mesh" : "collision mesh");
             else std::fprintf(stderr, "  Deeprun Tram: display 3831 has no usable boarding deck\n");
         }
+        // Zeppelins already work (walls and lower decks as shipped before revision 31): their data is left exactly as it was.
+        std::string mdxLow = mdx;
+        for (char& ch : mdxLow) ch = (char)std::tolower((unsigned char)ch);
+        const bool zeppelin = mdxLow.find("zeppelin") != std::string::npos;
+        if (isT && zeppelin) {
+            std::printf("  transport collision display %u: %s: zeppelin, left as it was\n", gdi.u32(r, 0), mdx.c_str());
+        } else if (isT) {   // revision 31: the model's collision mesh rides with the transport (an OWMO entry without parts)
+            const bool wallsOnly = tram && mi.tramDeckCorrected;   // the corrected deck is this tram's floor
+            const std::vector<float>& tc = wallsOnly ? mi.collWalls : mi.coll;
+            const W3dTransportCollResult tr = wallsOnly ? mi.collWallsResult : mi.collResult;
+            if (tr == W3D_TCOLL_OK) {
+                W3dObjWmoHeader h{};
+                h.collTriCount = (uint32_t)(tc.size() / 9);
+                float r2 = 0;
+                for (int k = 0; k < 3; ++k) { h.bmin[k] = 1e9f; h.bmax[k] = -1e9f; }
+                for (size_t i = 0; i + 2 < tc.size(); i += 3) {
+                    for (int k = 0; k < 3; ++k) { h.bmin[k] = std::min(h.bmin[k], tc[i + k]); h.bmax[k] = std::max(h.bmax[k], tc[i + k]); }
+                    r2 = std::max(r2, tc[i] * tc[i] + tc[i + 1] * tc[i + 1]);   // (objcoll's reach is in the plane)
+                }
+                h.radius = std::sqrt(r2) + 0.05f;
+                Blob cb;
+                cb.put(h);
+                for (float f : tc) cb.put(f);
+                if (pack.add(W3D_ENTRY_OBJWMO, id, std::move(cb.data))) {
+                    st.transportCollTris += tc.size() / 9;
+                    st.transportCollIds.insert(id);
+                    std::printf("  transport collision display %u: %s, %zu triangles%s\n", gdi.u32(r, 0), mdx.c_str(), tc.size() / 9,
+                                wallsOnly ? " (walls only: the corrected deck is the floor)" : "");
+                }
+            } else {
+                std::printf("  transport collision display %u: %s: none (%s), the deck rectangle stays\n", gdi.u32(r, 0), mdx.c_str(),
+                            tr == W3D_TCOLL_NONE ? "no collision mesh" : tr == W3D_TCOLL_COARSE ? "collision is a bare box"
+                            : tr == W3D_TCOLL_TOOBIG ? "collision too big for an object" : "no wall faces");
+            }
+        }
         if (mi.deckOk && isT) {
             transportDecks()[gdi.u32(r, 0)] = selectedDeck;
             ++st.transportDecks;
@@ -637,6 +679,8 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
         if (o.transports) {
             mi.deckOk = findDeck(m, mi.deck);
             if (mi.deckOk) mi.tramDeckCorrected=measureTramDeck(m,mi.deck,mi.tramDeck);
+            mi.collResult = w3d_transport_collision(m.collisionVertices, m.collisionIndices, false, mi.coll);
+            mi.collWallsResult = w3d_transport_collision(m.collisionVertices, m.collisionIndices, true, mi.collWalls);
         }
         auto fixedTex = [&](const std::string& f, bool alpha) {
             uint32_t id = addTextureFromGame(pack, data, f, o.creatureTex, o.texFormat, alpha, o.verbose);

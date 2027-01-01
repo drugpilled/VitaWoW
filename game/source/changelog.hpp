@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Solid ships and trams", "Ships and the Deeprun Tram now have walls, rails and several decks you can walk on: the lower decks and cabin roofs hold you, and you can no longer walk through the sides. Reconvert needed: run the update script update-transports-r31-vita.cmd."},
     {"Scourge Invasion removed", "The Scourge Invasion event that briefly appeared has been taken back out. Necropolises, necrotic shards and the Argent Dawn invasion camps will no longer appear. No reconvert needed."},
     {"Rank gear and object rules", "Gear that needs an honor rank now says so and cannot be worn, used or bought without the rank, fist weapons fight on your Unarmed skill as they should, and some doors and objects now wait for the creature or mechanism that guards them. Herbs, ore and chests in a shared spot also come back at varied times and favour the spots they should, and in Zul'Gurub Thekal's brothers now stay down while they feign instead of vanishing. No reconvert needed."},
     {"Edge of Madness, once each", "In Zul'Gurub, the Edge of Madness bosses no longer throw every spell twice - Gri'lek, Hazza'rah and Wushoolay fight with their proper abilities once each, Gri'lek still picks a victim and roots them when he grows, and Hazza'rah's illusions and Renataki's vanish now end properly when you wipe instead of carrying on. No reconvert needed."},
     {"Patrols keep walking", "Patrols that walk in formation, and the great world bosses, now keep to their rounds even when you ride far away and come back later, instead of starting over from where they stand. No reconvert needed."},
-    {"NPCs greet you in their own words", "Talking to a quest giver who has a greeting of their own now shows that greeting with their quests, instead of a plain hello. A conversation choice that asks for a password can now be answered: picking it brings up the keyboard to type the word in. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

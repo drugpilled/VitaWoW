@@ -86,7 +86,7 @@ static bool creatureIsNew(const PackIndex& index) {
 
 static void clearOverlays(const std::string& dir) {
     for (const char* f : {"/commonu.w3dp", "/commonu-creatures.w3dp", "/commonu-grass.w3dp",
-                          "/map0u.w3dp", "/map0u-grass.w3dp", "/commonu-plants.w3dp", "/map0u-plants.w3dp", "/commonu-water.w3dp", "/commonu-spells.w3dp"})
+                          "/map0u.w3dp", "/map0u-grass.w3dp", "/commonu-plants.w3dp", "/map0u-plants.w3dp", "/commonu-water.w3dp", "/commonu-spells.w3dp", "/commonu-transports.w3dp"})
         std::remove((dir + f).c_str());
 }
 static W3dPackInfo stamped(uint32_t category, uint32_t from, uint32_t to, uint32_t mapId = 0) {
@@ -426,6 +426,30 @@ int main(int argc, char** argv) {
         check("another map's walking map is ignored",
               index.dataRevision == W3D_UPDATE_NAV_FROM_REVISION && !index.find(W3D_ENTRY_NAV, tile));
         std::remove((dir + "/map0u-nav.w3dp").c_str());
+    }
+    {   // The transports step (30 -> 31): one common file, OWMO entries only, chained after the walking map.
+        const W3dPackInfo tr = stamped(W3D_UPDATE_TRANSPORTS, W3D_UPDATE_TRANSPORTS_FROM_REVISION, W3D_UPDATE_TRANSPORTS_TO_REVISION);
+        const uint32_t ship = 0x80000000u | 3015u;
+        const std::string opened = dir + "/map0.w3dp";
+        PackIndex index;
+        clearOverlays(dir);
+        writeSet(dir, W3D_UPDATE_TRANSPORTS_FROM_REVISION, false);
+        writePack(dir + "/commonu-transports.w3dp", tr, {{W3D_ENTRY_OBJWMO, ship, "ship collision"}});
+        check("transports open", index.open(opened.c_str(), err, sizeof err));
+        check("transports apply and credit their revision",
+              index.dataRevision == W3D_UPDATE_TRANSPORTS_TO_REVISION && index.find(W3D_ENTRY_OBJWMO, ship) && index.warnings.empty());
+        writePack(dir + "/commonu-transports.w3dp", tr, {{W3D_ENTRY_OBJWMO, ship, "ship collision"}, {W3D_ENTRY_MODEL, 77, "model"}});
+        check("transports with a model open", index.open(opened.c_str(), err, sizeof err));
+        check("transports may not replace a model",
+              index.dataRevision == W3D_UPDATE_TRANSPORTS_FROM_REVISION && !index.find(W3D_ENTRY_OBJWMO, ship) &&
+              index.warnings.find("commonu-transports") != std::string::npos);
+        writeSet(dir, W3D_UPDATE_TRANSPORTS_FROM_REVISION - 1, false);
+        writePack(dir + "/commonu-transports.w3dp", tr, {{W3D_ENTRY_OBJWMO, ship, "ship collision"}});
+        check("transports on older data open", index.open(opened.c_str(), err, sizeof err));
+        check("transports on older data are ignored and named, the reconvert notice stays",
+              index.dataRevision == W3D_UPDATE_TRANSPORTS_FROM_REVISION - 1 && index.needsReconversion() && !index.find(W3D_ENTRY_OBJWMO, ship) &&
+              index.warnings.find("needs revision 30") != std::string::npos);
+        clearOverlays(dir);
     }
     {   // The old over-claiming creature file (from 23, stamped current) is refused by name on
         // every base: it must not suppress the notice on revision-25 data either.

@@ -712,7 +712,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     // here also a scripted follower trailing an NPC (Umi's Yeti), whose "owner" is not
     // who it follows. Distance is IsWithinDistInMap's: 3D centre less both bounding radii.
     if (p.petKind != 3 && !p.petFollowGuid && !(p.tramRide && p.tramRide == owner->tramRide) &&
-        !hasAuraTypeRaw(*owner, 128)) {   // SPELL_AURA_MOD_POSSESS_PET
+        !hasAuraTypeRaw(p, 128)) {   // SPELL_AURA_MOD_POSSESS_PET: the aura is on the pet (spell 1002, target pet), not the owner
         const float dx = p.x - owner->x, dy = p.y - owner->y, dz = p.z - owner->z;
         if (std::sqrt(dx * dx + dy * dy + dz * dz) - p.boundingRadius - owner->boundingRadius > 120.0f) {
             if (p.petKind == 1) {
@@ -766,8 +766,19 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (disabled != p.petDisabled) { p.petDisabled = disabled; petDirty_ = true; }
     if (disabled && p.victim) { stopAttack(p, nowMs); p.victim = 0; }
     // remainders 24 (P4): a possessed pet (Eyes of the Beast) is the owner's to move -
-    // PetAI does not run it, and the follow catch-up must not teleport it back mid-possession
-    if (p.petKind == 1 && hasAuraTypeRaw(*owner, 128)) { p.moving = false; return; }
+    // PetAI does not run it, and the follow catch-up must not teleport it back mid-possession.
+    // PetAI::UpdateAI's possessed part still runs: _needToStop drops a victim that is no
+    // longer a valid attack target, and the melee swing itself is tickEntity's, so a victim
+    // the owner steers into reach is still hit. No autocast, no taunt switch, no return
+    // movement, no target of its own while possessed.
+    if (p.petKind == 1 && hasAuraTypeRaw(p, 128)) {
+        p.moving = false;
+        if (p.victim) {
+            Entity* v = entity(p.victim);
+            if (!v || !v->alive() || !canAttack(p, *v)) { stopAttack(p, nowMs); p.petCommandAttack = false; }
+        }
+        return;
+    }
     // the target: the owner's command, or (defensive) whoever attacks the owner or the pet, or (aggressive) anything near
     Entity* t = p.victim ? entity(p.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(p, *t))) { t = nullptr; p.victim = 0; }

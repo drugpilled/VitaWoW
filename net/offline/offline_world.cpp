@@ -2640,7 +2640,10 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
 }
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
-    if (e.guid == steered_ && e.alive()) return;   // the client moves it (Unit::Possess: its AI is off while the player holds it)
+    // the client moves it (Unit::Possess: its AI is off while the player holds it) - a
+    // possessed pet still goes through tickPet, whose possessed branch is PetAI::UpdateAI's
+    // player-controlled part (far-despawn exemption, _needToStop, care/happiness, corpse)
+    if (e.guid == steered_ && e.alive() && !e.petOwner) return;
     if (e.petOwner) {
         if (e.tramRide && !e.victim) { e.moving = false; return; }   // T2: a ship/tram passenger is carried, not pathed
         e.tramRide = 0;

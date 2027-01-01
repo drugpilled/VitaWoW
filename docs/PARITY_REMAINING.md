@@ -146,8 +146,25 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     creatures do not fight or follow through it; a cast is finished standing still; autocast follows the pet
     classification and ally set; charm end clears every attacker's threat (not only the current swinger's),
     interrupts its cast, and dismiss/abandon uncharms; attack/stay/follow orders keep HandlePetCommand's
-    semantics (shared with real pets, which gain the same stay/returning rules). STILL OPEN: default autocast
-    states per demon spell, Eyes of the Beast control depth (section 3 item 18), a charmed creature's PvP flag
+    semantics (shared with real pets, which gain the same stay/returning rules). Eyes of the Beast control
+    depth DONE 2027-01-01 (branch parity/r7-eyes-of-the-beast, test ONLY_R7EOTB; spell 1002 compared against
+    HandleModPossessPet/ModPossessPet, PetAI::UpdateAI's possessed part, Spell::CheckCast's MOD_POSSESS_PET
+    case and HandlePetCommand): the possess aura sits on the pet, and the far-despawn exemption and PetAI
+    suppression now read it there (they read the owner, so neither ever fired on a real cast; the old test
+    faked the aura on the owner); no pet is SPELL_FAILED_NO_PET instead of a channel at nothing, and not
+    while charmed / holding another creature / the pet held by another; possession sets UNIT_FLAG_POSSESSED,
+    stops the pet and clears its return movement (command state and stay spot stand), its victim stands and
+    is still melee-swung in reach, with no autocast, taunt switch, return movement or target of its own;
+    a Follow order while possessed changes only the command state; cancelling the buff or the channel, or
+    the channel ending early under damage pushback, ends possession at once (the pet aura goes with the
+    channel). Already matching: steering and camera (PLAYER_FARSIGHT + client control), 30 s channel with
+    pushback on damage to the hunter, manual pet-bar spells and attack orders while possessed, far steering
+    with no range break, release on aura end / pet or hunter death. Not modelled: the pet's walk/run state
+    following the hunter's (ModPossessPet SetWalk - the client drives the steered unit at the character's
+    speed either way here), and upstream's release-time grid-distance dismiss (HandleSetActiveMoverOpcode
+    removes a pet left beyond grid activation; the 120 yd far-despawn takes it on the next tick instead).
+    STILL OPEN: default autocast
+    states per demon spell, a charmed creature's PvP flag
     clearing and warlock-demon pet number/name timestamp (no PvP flag or pet-number field for it here), dummy
     summon-possessed auras (126/6272/11403) not stripped on charm, positive autocast's enemy-target case
     (GetAttackerForHelper), and pet stay's 5 yd pick radius (charmed uses melee reach, pets still 5 yd).
@@ -329,7 +346,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
-18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI
+18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth done 2027-01-01
+    (section 1 item 14, test ONLY_R7EOTB; walk-state following and the release-time grid dismiss not modelled,
+    named there); charmed-creature PetAI
     parity done 2027-01-01 except the leftovers named in section 1 item 14 (PvP flag, demon pet number, dummy
     auras, positive-autocast enemy target, pet stay radius). Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots

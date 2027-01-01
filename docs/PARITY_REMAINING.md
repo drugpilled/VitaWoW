@@ -458,11 +458,23 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime
     restrictions, which belong to the skipped navmesh work.
-21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
-    creatures pin their grid) is not modelled; the pack has no such field.
-22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
-    them), item honor-rank and weapon-proficiency checks not in the pack, aura 191 / positive-aura DR exemption ("Not done:
-    positive/passive auras still exempt", F9), Charge path details owned by the skipped navmesh.
+21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock is modelled for what the pack carries
+    (r14, test ONLY_R14SPELL): a formation member or leader (OPTION_FORMATION_MOVE, group-wide) and a
+    CREATURE_STATIC_FLAG_LARGE_AOI creature are active objects as in Creature::AddToWorld / LoadFromDB - kept in
+    the pool however far the player goes, and their grid does not unload under them. The pool is fixed where a
+    server's grids are not (the pack holds ~1600 formation spawns and ~1700 large-AOI ones), so under pool
+    pressure the farthest pinned creatures go back to the list first and form up again on the player's return;
+    a dead pinned creature still leaves by the corpse/respawn rules. Still bundle work, no pack field: SPAWN_FLAG_ACTIVE
+    itself, the gigantic/infinite-AOI extra flags, game-object active flags (large/infinite), and the 200 yd
+    large-AOI visibility distance (activation stays 100/130 yd).
+22. `Spell` details the rows still carry: item honor-rank and weapon-proficiency checks not in the pack, Charge path
+    details owned by the skipped navmesh. Closed r14 (test ONLY_R14SPELL): one stored charge counter per item is
+    the same counter upstream's per-slot counters would move - no pack item has two charged slots (2911 charged
+    items) and none is stackable and multi-charge; the wire field now goes out at the charged slot's own index
+    (the four deprecated bloodstones charge from slot 1). Aura 191 / positive-aura DR: the F9 note was stale -
+    positive/passive DR closed with section 1 item 17, no passive pack spell has a diminishing mechanic, and
+    aura 191 (the Silithyst flag speed limit, 29894/29895, cap 7) caps run and swim in Unit::UpdateSpeed order
+    as upstream; the flag spells themselves arrive with the accepted Silithus outdoor-PvP gap.
 23. Weather: indoor muffling of rain sound has no usable indoor signal.
 24. Social aggro (`callAssistance`): stock vMaNGOS values are used; Microbot's realm config is unknown, so parity with that
     particular server cannot be confirmed from here. Compare on the server by pulling one of two neighbouring creatures.

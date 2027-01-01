@@ -77,11 +77,13 @@ static int parityAuditTestsG03(const WorldData& data);
 static int parityAuditTestsG03b(const WorldData& data);
 static int parityAuditTestsR4Charmed(const WorldData& data);
 static int parityAuditTestsR7Eotb(const WorldData& data);
+static int parityAuditTestsR14(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_R4CHARMED")) return parityAuditTestsR4Charmed(data);
     if (getenv("ONLY_R7EOTB")) return parityAuditTestsR7Eotb(data);
+    if (getenv("ONLY_R14SPELL")) return parityAuditTestsR14(data);
     if (getenv("ONLY_REM24")) return parityAuditTestsRem24(data);
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
@@ -156,6 +158,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem57(data)) return 1;
     if (parityAuditTestsR4Charmed(data)) return 1;
     if (parityAuditTestsR7Eotb(data)) return 1;
+    if (parityAuditTestsR14(data)) return 1;
     if (parityAuditTestsG03(data)) return 1;
     if (parityAuditTestsG03b(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -15439,5 +15442,124 @@ static int parityAuditTestsR7Eotb(const WorldData& data) {
     h.run(600);
     CHECK(w.steered() == 0 && !w.hasAuraTypeRaw(*pet, 128), "channel end (pushback) ends possession");
     pet->victim = foe->victim = 0;
+    return fails ? 1 : 0;
+}
+
+// r14: item 21/22 leftovers - per-slot item charges, aura 191, the active-object unload lock
+static int parityAuditTestsR14(const WorldData& data) {
+    std::string err;
+    printf("\n== r14 charges / aura 191 / active-object lock ==\n");
+    // (a) one stored charge counter per item vs upstream's per-slot counters
+    // (Item::GetSpellCharges(i), Spell::TakeCastItem / CheckItems walking every slot):
+    // the pack makes them the same counter - no item carries two charged slots, and
+    // none is both stackable and multi-charge (upstream skips storing the decrement
+    // for a stackable item, which would otherwise differ)
+    int chargedItems = 0, multiCharged = 0, stackableMulti = 0;
+    for (const auto& [entry, is] : data.itemStats) {
+        int n = 0;
+        for (const ItemSpell& sp : is.spells) if (sp.spell && sp.charges) ++n;
+        if (n) ++chargedItems;
+        if (n > 1) ++multiCharged;
+        const ItemTemplate* it = data.item(entry);
+        if (it && it->maxStack > 1)
+            for (const ItemSpell& sp : is.spells)
+                if (sp.spell && (sp.charges > 1 || sp.charges < -1)) ++stackableMulti;
+    }
+    CHECK(chargedItems > 2000 && multiCharged == 0,
+          "no pack item mixes charge slots (%d charged items, %d with two charged slots)", chargedItems, multiCharged);
+    CHECK(stackableMulti == 0, "no pack item is stackable and multi-charge (%d)", stackableMulti);
+    // (b) no passive spell in the pack carries a diminishing-returns mechanic on an
+    // aura effect, so the AddAura paths (passives) having no group cannot matter;
+    // the positive-cast side is the remainders-17 block in the F9 test above
+    int passiveDr = 0;
+    for (const SpellInfo& si : data.spellInfos) {
+        if (!(si.attributes & 0x40u)) continue;   // SPELL_ATTR_PASSIVE
+        bool auraEff = false;
+        for (int k = 0; k < 3; ++k) auraEff = auraEff || si.effect[k] == 6 || si.effect[k] == 35 || si.effect[k] == 119;
+        if (!auraEff) continue;
+        for (uint32_t mech : {12u, 10u, 17u, 7u, 5u, 1u, 9u, 3u, 13u, 14u, 30u, 18u, 24u}) {
+            if (si.mechanic == mech) ++passiveDr;
+            for (int k = 0; k < 3; ++k) if (si.effMechanic[k] == mech) ++passiveDr;
+        }
+    }
+    CHECK(passiveDr == 0, "no passive pack spell has a diminishing mechanic (%d)", passiveDr);
+    const SpellInfo* flag = data.spellInfo(29894);   // Sillithus Flag, Alliance, and speed limit (DND)
+    CHECK(flag && flag->aura[1] == 191 && flag->basePoints[1] + (int32_t)flag->dieSides[1] == 7,
+          "the Silithyst flag spell caps speed at 7 by aura 191");
+    removeSave("/tmp/w3d_offline_spells/audit_r14.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Pinner"; ci.race = 1; ci.cls = 4;   // rogue (Sprint)
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_r14.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+    p->level = 60; p->hp = p->maxHp = 1000000;
+    // the charged slot's own index: the deprecated bloodstones charge from slot 1,
+    // the Manual Crowd Pummeler from slot 0 (ITEM_FIELD_SPELL_CHARGES + slot)
+    CHECK(w.itemChargeSlot(5230) == 1 && w.itemChargeSlot(9449) == 0,
+          "charge slot index (bloodstone %d, pummeler %d)", w.itemChargeSlot(5230), w.itemChargeSlot(9449));
+    // aura 191 (USE_NORMAL_MOVEMENT_SPEED): Unit::UpdateSpeed caps run at amount/7
+    // and swim at amount/4.722, after the speed bonuses and before the slow
+    const SpellInfo* sprint = data.spellInfo(2983);   // Sprint: +70 % run speed
+    CHECK(sprint && sprint->aura[0] == 31, "Sprint is in the pack");
+    if (sprint && flag) {
+        w.castSpell(*p, 2983, p->guid, nullptr, h.now, true, 0); h.run(100);
+        const float sprinting = w.spellState(*p).speedMult;
+        CHECK(sprinting > 1.4f, "Sprint speeds the run (x%.2f)", sprinting);
+        w.castSpell(*p, 29894, p->guid, nullptr, h.now, true, 0); h.run(100);
+        CHECK(w.spellState(*p).speedMult <= 1.01f,
+              "aura 191 caps the sprint at normal speed (x%.2f)", w.spellState(*p).speedMult);
+        w.clearAurasForTest(*p);
+    }
+    auto teleport = [&](float x, float y, float z) {
+        p->x = x; p->y = y; p->z = z; p->o = 0;
+        h.gs.mover.reset(x, y, z, 0, h.now);
+        h.run(3000);
+    };
+    auto calm = [&](Entity* e) { if (e) { e->faction = 35; e->victim = e->target = 0; } };
+    // (c) a formation pins its grid: the Caer Darrow Horseman leader (spawn guid 130)
+    // and his formation member (guid 153, flags formation|aggro|evade) stay in the
+    // world when the player leaves; a plain Caer Darrow Citizen beside them does not
+    teleport(1120.6f, -2594.7f, 59.6f);
+    Entity* leader = findNear(w, 11281, 1120.6f, -2594.7f);
+    Entity* member = findNear(w, 11281, 1200.2f, -2591.8f);
+    Entity* citizen = findNear(w, 11277, 1098.6f, -2589.8f);
+    CHECK(leader && member && leader != member, "the horseman formation is up");
+    CHECK(citizen, "a citizen beside them");
+    if (leader && member && citizen) {
+        CHECK(leader->activePinned && member->activePinned, "formation leader and member are active objects");
+        CHECK(!citizen->activePinned, "the citizen is not");
+        const uint64_t leaderGuid = leader->guid, memberGuid = member->guid, citizenGuid = citizen->guid;
+        calm(leader); calm(member); calm(citizen);
+        teleport(3120.6f, -2594.7f, 60.0f);   // 2000 yd east: far past the vanish distance
+        CHECK(w.entity(leaderGuid) && w.entity(memberGuid),
+              "the formation stays loaded with the player gone (the unload lock)");
+        CHECK(!w.entity(citizenGuid), "the citizen unloaded as usual");
+    }
+    // a large-AOI creature pins its grid the same way (Ysondre, CREATURE_STATIC_FLAG_LARGE_AOI)
+    teleport(852.9f, -3978.9f, 145.9f);
+    Entity* ysondre = findNear(w, 14887, 852.9f, -3978.9f);
+    CHECK(ysondre && ysondre->activePinned, "Ysondre is an active object");
+    if (ysondre) {
+        const uint64_t yg = ysondre->guid;
+        calm(ysondre);
+        teleport(2852.9f, -3978.9f, 146.0f);
+        CHECK(w.entity(yg), "Ysondre stays loaded with the player gone");
+    }
+    // the pool bound: pinned creatures beyond the cap go back to the list, farthest
+    // first, so nearby spawns and summons always have room
+    int summoned = 0;
+    for (int i = 0; i < 220; ++i) {
+        Entity* k = w.summonCreature(6, p->x + 500.0f, p->y, p->z, 0, 600000, h.now);   // a kobold
+        if (!k) break;
+        k->activePinned = true; calm(k);
+        ++summoned;
+    }
+    CHECK(summoned > 150, "pinned kobolds summoned (%d)", summoned);
+    h.run(2000);
+    int pinnedLeft = 0;
+    for (int i = 0; i < kMaxEntities; ++i) {
+        Entity* e = w.byIndex(i);
+        if (e && e->used && e->entry == 6 && e->activePinned && e->summoned) ++pinnedLeft;
+    }
+    CHECK(pinnedLeft < summoned - 10, "pool pressure evicts far pinned creatures (%d of %d left)", pinnedLeft, summoned);
     return fails ? 1 : 0;
 }

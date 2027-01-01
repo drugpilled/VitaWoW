@@ -1465,7 +1465,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[(size_t)slot]);
-        it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(entry, pr.equipCharges[(size_t)slot]));
+        it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(entry)), (uint32_t)world_.itemChargesLeft(entry, pr.equipCharges[(size_t)slot]));
         if (pr.equipBound & (1u << slot) || world_.itemBound(entry, 0)) it.set(UF::ITEM_FIELD_FLAGS, 0x1);   // ITEM_FLAG_BINDED
         setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
@@ -1531,7 +1531,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
-            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(pr.bag[i].entry, pr.bag[i].spellCharges));
+            it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(pr.bag[i].entry)), (uint32_t)world_.itemChargesLeft(pr.bag[i].entry, pr.bag[i].spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((pr.bag[i].flags & kBagUnlocked) ? 0x4u : 0u) |   // (batch C: ITEM_FLAG_UNLOCKED)
                    (world_.itemBound(pr.bag[i].entry, pr.bag[i].flags) ? 0x1u : 0u));   // ITEM_FLAG_BINDED ("Soulbound")
             setEnchantFields(it, pr.bag[i].ench, data_);
@@ -1614,7 +1614,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bankBagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
-            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(bi.entry, bi.spellCharges));
+            it.set((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + world_.itemChargeSlot(bi.entry)), (uint32_t)world_.itemChargesLeft(bi.entry, bi.spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((bi.flags & kBagUnlocked) ? 0x4u : 0u) | (world_.itemBound(bi.entry, bi.flags) ? 0x1u : 0u));
             setEnchantFields(it, bi.ench, data_);
             if (const uint32_t md = world_.maxDurability(bi.entry)) {

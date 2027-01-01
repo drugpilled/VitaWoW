@@ -249,6 +249,25 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     if (!e.used) return;
     e.objType = 3;
     e.entry = t->entry;
+    // r14 (item 21): an active object by group or template pins its grid upstream -
+    // Creature::AddToWorld sets SetActiveObjectState(true) for a formation group
+    // (IsFormation: OPTION_FORMATION_MOVE, group-wide through m_options, the leader
+    // included), and LoadFromDB does the same for CREATURE_STATIC_FLAG_LARGE_AOI
+    // (Visibility.ForceActiveObjects defaults on). The pack carries both (creature_groups
+    // flags, CSTF static flags), so the creature is kept in the pool however far the
+    // player goes; updateActivation bounds the total against the fixed pool. What the
+    // pack does not carry stays bundle work: SPAWN_FLAG_ACTIVE itself, the gigantic /
+    // infinite AOI extra flags, and game-object active flags.
+    // (a real spawn only: a summon's index is synthetic, and upstream sets the
+    // large-AOI active state on database load, not on summon)
+    if (index >= 0 && (size_t)index < data_->spawnExtra.size() &&
+        (data_->staticFlags1(t->entry) & 0x80000000u)) e.activePinned = true;   // CREATURE_STATIC_FLAG_LARGE_AOI
+    else if (index >= 0 && (size_t)index < data_->spawnExtra.size()) {
+        const uint32_t sg = data_->spawnExtra[(size_t)index].guid;
+        if (sg && data_->formationLeaders.count(sg)) e.activePinned = true;   // it leads a formation
+        else if (auto gm = data_->groups.find(sg); gm != data_->groups.end() && data_->formationLeaders.count(gm->second.leader))
+            e.activePinned = true;   // a member of one (its own row need not carry the formation bit)
+    }
     e.hidden = s.hidden != 0;   // batch I: an invisible trigger
     e.level = (uint8_t)std::max<uint16_t>(1, t->minLevel);
     e.hp = (int32_t)t->hp;
@@ -2966,6 +2985,13 @@ void World::updateGridResidency(uint32_t nowMs) {
         } else if (neverUnload || nearGrid) {
             g.nextCheckMs = nowMs + delay;
             ++it;
+        } else if ([&] {   // r14: an active object in the grid locks it (ObjectGridLoader's unload lock)
+                       for (const Entity& e : pool_)
+                           if (e.used && e.activePinned && !e.dead && gridOf(e.x) == gx && gridOf(e.y) == gy) return true;
+                       return false;
+                   }()) {
+            g.nextCheckMs = nowMs + delay;
+            ++it;
         } else {
             it = gridResidency_.erase(it);   // the grid unloads: its script-loaded creatures go with it
         }
@@ -3004,6 +3030,33 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
     const float px = player_->x, py = player_->y;
 
     // 1. creatures far from the player (and not chasing anyone) leave the pool; a dead one keeps its respawn time
+    // r14: a pinned active object (formation / large AOI) stays however far, as its grid
+    // would upstream - but the pool is fixed (kMaxEntities) where a server's grids are
+    // not, and the pack holds ~1600 formation spawns and ~1700 large-AOI ones, so under
+    // pool pressure the farthest pinned creatures go back to the list first (they form
+    // up again when the player next comes near). Script keepFar is never evicted.
+    constexpr int kPinnedPoolCap = kMaxEntities - kSummonReserve - 32;
+    std::unordered_set<uint64_t> evictPinned;
+    {
+        int poolUsed = 0;
+        std::vector<std::pair<float, uint64_t>> farPinned;
+        for (const Entity& e : pool_) {
+            if (!e.used) continue;
+            ++poolUsed;
+            if (e.objType == 3 && e.activePinned && !e.dead && !e.keepFar && !e.victim) {
+                const float d = std::min(dist2d(e.x, e.y, px, py), dist2d(e.homeX, e.homeY, px, py));
+                if (d > kVanishDist) farPinned.push_back({d, e.guid});
+            }
+        }
+        if (poolUsed > kPinnedPoolCap) {
+            std::sort(farPinned.begin(), farPinned.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            for (const auto& [d, guid] : farPinned) {
+                if (poolUsed <= kPinnedPoolCap) break;
+                evictPinned.insert(guid);
+                --poolUsed;
+            }
+        }
+    }
     int used = 0;
     for (Entity& e : pool_) {
         if (!e.used) continue;
@@ -3017,6 +3070,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             if (d <= kVanishDist) continue;
             if (!e.dead && e.victim) continue;
             if (e.keepFar && !e.dead) continue;
+            if (e.activePinned && !e.dead && !evictPinned.count(e.guid)) continue;   // r14: the active-object lock
             if (e.loadedByDbScript && gridResidentAt(e.homeX, e.homeY)) continue;   // until its grid's unload timer runs out
             if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         }

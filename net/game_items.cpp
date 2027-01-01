@@ -379,7 +379,9 @@ std::vector<InvItem> GameSession::inventory() const {
             it.durability = o->field(UF::ITEM_FIELD_DURABILITY);
             it.maxDurability = o->field(UF::ITEM_FIELD_MAXDURABILITY);
             it.randomProp = o->field(UF::ITEM_FIELD_RANDOM_PROPERTIES_ID);
-            it.spellCharges = (int32_t)o->field(UF::ITEM_FIELD_SPELL_CHARGES);
+            it.spellCharges = 0;   // ITEM_FIELD_SPELL_CHARGES + slot: the charged slot's own counter (r14)
+            for (int k = 0; k < 5 && !it.spellCharges; ++k)
+                it.spellCharges = (int32_t)o->field((uint16_t)(UF::ITEM_FIELD_SPELL_CHARGES + k));
             // 7.16: item enchantments (a lure on the pole, an oil on a weapon): id, time left, charges
             for (int k = 0; k < (int)UF::ITEM_FIELD_ENCHANTMENT_COUNT; ++k) {
                 const uint16_t base = (uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + UF::ITEM_FIELD_ENCHANTMENT_STRIDE * k);

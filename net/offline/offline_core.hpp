@@ -2484,8 +2484,7 @@ public:
         std::unordered_map<uint64_t, ZgTrash> zgTrash;
         // remainders 57: Edge of Madness (instance_zulgurub TYPE_RANDOM_BOSS)
         uint64_t zgMadGuid = 0;
-        uint32_t zgMadAt[4] = {};
-        bool zgMadAggro = false;
+        bool zgMadAggro = false, zgMadAvatar = false;   // Gri'lek's fixate latch, once per Avatar
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)

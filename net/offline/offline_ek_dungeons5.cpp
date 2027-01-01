@@ -131,7 +131,7 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
         instanceDone_[kMapZG].push_back(e.entry);   // scripted lockout (he is summoned, not a plain spawn kill)
         scriptedBossDied_.push_back(e.entry);
         if (ek_.zgMadGuid == e.guid) ek_.zgMadGuid = 0;
-        ek_.zgMadAggro = false;
+        ek_.zgMadAggro = ek_.zgMadAvatar = false;
         for (Entity& ill : pool_)
             if (ill.used && ill.objType == 3 && ill.entry == NPC_NIGHTMARE_ILLUSION && ill.alive()) ill.despawnMs = nowMs + 1;
     }
@@ -915,7 +915,10 @@ void World::tickMandokir(uint32_t nowMs) {
 // while he is vanished; the encounter is silent upstream, so no lines. The
 // reset-while-invisible and SPAWNING-flag slips are not reproduced.
 void World::tickRenataki(uint32_t nowMs) {
-    Entity* r = nearestOfEntry(NPC_RENATAKI, player_->x, player_->y, 300.0f);
+    Entity* r = ek_.zgMadGuid ? entity(ek_.zgMadGuid) : nullptr;
+    if (!r || !r->alive() || r->entry != NPC_RENATAKI)
+        r = nearestOfEntry(NPC_RENATAKI, kMadBrazierX, kMadBrazierY, 300.0f);
+    if (!r || !r->alive()) r = nearestOfEntry(NPC_RENATAKI, player_->x, player_->y, 300.0f);
     if (!r || !r->alive()) return;   // (remainders 57: summoned by the mojo, his rotation still runs)
     for (uint32_t s : {3391u, 8269u, 24337u, 24649u, 24698u}) kdStripExtracted(*r, s, nowMs);
     if (!ek_.renLight) {   // Red Lightning, once, before the pull
@@ -926,13 +929,17 @@ void World::tickRenataki(uint32_t nowMs) {
         if (r->maxHp && (int64_t)r->hp * 10 < (int64_t)r->maxHp * 3)
             aiTryCast(*r, r, 8269, 0x20u, 100, nowMs);   // Frenzy, even vanished
         if (nowMs < ek_.renVisibleAt) return;
-        // Ambush: behind a random attacker (the player, alone)
+        // Ambush: behind a random attacker still in the fight. A wipe while
+        // he is vanished (nobody living near him) resets him instead - he
+        // reappears where he stands and walks home, no Ambush on whoever
+        // runs back in (r16; upstream's timer only ticks with a victim).
         std::vector<Entity*> cand;
         for (int i = 0; i < r->threatCount; ++i)
-            if (Entity* t = entity(r->threat[i].who); t && t->alive()) cand.push_back(t);
-        Entity* t = cand.empty() ? (player_->alive() ? player_ : nullptr)
-                                 : cand[rng_.below((uint32_t)cand.size())];
+            if (Entity* t = entity(r->threat[i].who); t && t->alive() &&
+                std::hypot(t->x - r->x, t->y - r->y) < 60.0f) cand.push_back(t);
+        Entity* t = cand.empty() ? nullptr : cand[rng_.below((uint32_t)cand.size())];
         ek_.renInvisible = false;
+        if (!t) ek_.renAggro = false;
         r->hidden = false;
         r->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_SPAWNING);
         emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, (int32_t)r->unitFlags, 0, 0);
@@ -1001,26 +1008,32 @@ void World::tickRenataki(uint32_t nowMs) {
     }
 }
 
-// Edge of Madness (remainders 57). Upstream cannot be ported 1:1: its
-// SpawnRandomBoss is deactivated (an early return), GenerateRandomBoss picks
-// by a two-week rotation whose modulo only ever reaches three of the four
-// bosses, and SetData picks by game events 29-32 instead - three contradictory
-// fragments, and no spawn rows for 15082-15085 (their templates and loot are
-// in the shipped pack). Best-fit Vanilla behaviour, as directed: Gurubashi
-// Mojo Madness (19931, its Extinguish spell 24264) used at the Brazier of
-// Madness (180327) summons one of Gri'lek / Hazza'rah / Renataki /
-// Wushoolay at random, at the deactivated script's own spawn point, with the
-// green-ghost visual (25039, absent from the shipped pack, rides EK_SPELLS
-// for the bundle rebuild). One boss per lockout: his death is
-// TYPE_RANDOM_BOSS DONE. A wipe leaves him standing at the brazier to be
-// re-pulled, so the mojo is not wasted. Renataki's rotation is boss_renataki
-// (remainders 35); the other three have no upstream script, so theirs are
-// approximated from the spell cluster the pack carries for them (Avatar /
-// Entangling Roots 24646/24648, Chain Burn / Sleep / Summon Nightmare
-// Illusions / Earth Shock 24684/24664/24681/24685, Chain Lightning / Forked
-// Lightning / Lightning Cloud 24680/24682/24683) and the known Vanilla
-// fight: Gri'lek grows and fixates, Hazza'rah burns mana, sleeps the raid
-// and calls three illusions, Wushoolay throws lightning.
+// Edge of Madness (remainders 57, completed r16). Upstream cannot be ported
+// 1:1: its SpawnRandomBoss is deactivated (an early return),
+// GenerateRandomBoss picks by a two-week rotation whose modulo only ever
+// reaches three of the four bosses, and SetData picks by game events 29-32
+// instead - three contradictory fragments, and no spawn rows for
+// 15082-15085 (their templates and loot are in the shipped pack). Best-fit
+// Vanilla behaviour, as directed: Gurubashi Mojo Madness (19931, its
+// Extinguish spell 24264) used at the Brazier of Madness (180327) summons
+// one of Gri'lek / Hazza'rah / Renataki / Wushoolay at random, at the
+// deactivated script's own spawn point, with the green-ghost visual (25039,
+// in the shipped pack since the bundle rebuild). One boss per lockout: his
+// death is TYPE_RANDOM_BOSS DONE. A wipe leaves him standing at the brazier
+// to be re-pulled, so the mojo is not wasted. Renataki's rotation is
+// boss_renataki (remainders 35; he has no database AI). The other three
+// have no upstream script but their database EventAI and spell lists are in
+// the pack and are the Vanilla fight - Gri'lek: Red Lightning on spawn,
+// Avatar + Stun every 24-28 s, Ground Tremor 18-20 s, Entangling Roots
+// 10-15 s; Hazza'rah: Red Lightning, three Nightmare Illusions (24728 /
+// 24681 / 24729) every 20-25 s, Chain Burn 20-26 s, Sleep, Earth Shock
+// 9-15 s; Wushoolay: Red Lightning, Chain Lightning 15-19 s, Forked
+// Lightning 7-11 s, Lightning Cloud 12-15 s - so they run generically.
+// (Remainders 57 also hand-cast those spells on invented timers, so every
+// cast landed twice; r16 removes the hand copies.) What the database does
+// not carry is Gri'lek's fixate: when Avatar lands he roots a random
+// attacker and turns on him, threat wiped, once per Avatar. Hazza'rah's
+// illusions go when he resets, as they already did on his death.
 bool World::zgSummonMadness(uint32_t nowMs) {
     if (inst_.map != kMapZG || !player_ || !player_->alive()) return false;
     if (std::hypot(player_->x - kMadBrazierX, player_->y - kMadBrazierY) > 40.0f) return false;   // at the brazier
@@ -1035,7 +1048,7 @@ bool World::zgSummonMadness(uint32_t nowMs) {
     b->homeX = b->x; b->homeY = b->y; b->homeZ = b->z; b->homeO = b->o;
     b->keepFar = true;
     ek_.zgMadGuid = b->guid;
-    ek_.zgMadAggro = false;
+    ek_.zgMadAggro = ek_.zgMadAvatar = false;
     ek_.renAggro = ek_.renInvisible = ek_.renLight = false;   // Renataki's rotation seeds fresh
     if (data_ && data_->spellInfo(25039)) castSpell(*b, 25039, b->guid, nullptr, nowMs, true, 0);
     return true;
@@ -1045,77 +1058,35 @@ void World::tickMadness(uint32_t nowMs) {
     Entity* b = ek_.zgMadGuid ? entity(ek_.zgMadGuid) : nullptr;
     if (!b || !b->alive() || b->entry == NPC_RENATAKI) {   // Renataki runs in tickRenataki
         b = nullptr;
-        for (uint32_t entry : {NPC_GRILEK, NPC_HAZZARAH, NPC_WUSHOOLAY})
-            if (Entity* e = nearestOfEntry(entry, player_->x, player_->y, 300.0f); e && e->alive()) { b = e; break; }
+        for (uint32_t entry : {NPC_GRILEK, NPC_HAZZARAH, NPC_WUSHOOLAY}) {
+            Entity* e = nearestOfEntry(entry, kMadBrazierX, kMadBrazierY, 300.0f);
+            if (!e || !e->alive()) e = nearestOfEntry(entry, player_->x, player_->y, 300.0f);
+            if (e && e->alive()) { b = e; break; }
+        }
         if (!b) return;
-        if (ek_.zgMadGuid != b->guid) { ek_.zgMadGuid = b->guid; ek_.zgMadAggro = false; }
+        if (ek_.zgMadGuid != b->guid) { ek_.zgMadGuid = b->guid; ek_.zgMadAggro = ek_.zgMadAvatar = false; }
     }
-    if (!b->victim) { ek_.zgMadAggro = false; return; }   // Reset / evade: timers re-seed on the next pull
-    Entity* v = entity(b->victim);
-    if (!v || !v->alive()) return;
-    auto randomFoe = [&]() -> Entity* {
-        std::vector<Entity*> cand;
-        for (int i = 0; i < b->threatCount; ++i)
-            if (Entity* t = entity(b->threat[i].who); t && t->alive()) cand.push_back(t);
-        return cand.empty() ? v : cand[rng_.below((uint32_t)cand.size())];
-    };
-    if (!ek_.zgMadAggro) {
-        ek_.zgMadAggro = true;
-        if (b->entry == NPC_GRILEK) ek_.zgMadAt[0] = nowMs + 10000;                    // Avatar
-        else if (b->entry == NPC_HAZZARAH) {
-            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Burn
-            ek_.zgMadAt[1] = nowMs + 20000;   // Sleep
-            ek_.zgMadAt[2] = nowMs + 15000;   // Nightmare Illusions
-            ek_.zgMadAt[3] = nowMs + 6000;    // Earth Shock
-        } else {
-            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Lightning
-            ek_.zgMadAt[1] = nowMs + 12000;   // Forked Lightning
-            ek_.zgMadAt[2] = nowMs + 18000;   // Lightning Cloud
-        }
+    if (!b->victim && !brain(*b, nowMs).inCombat) {   // Reset / evade (not a momentary victim loss): illusions go
+        if (ek_.zgMadAggro && b->entry == NPC_HAZZARAH)
+            for (Entity& ill : pool_)
+                if (ill.used && ill.objType == 3 && ill.entry == NPC_NIGHTMARE_ILLUSION && ill.alive()) ill.despawnMs = nowMs + 1;
+        ek_.zgMadAggro = ek_.zgMadAvatar = false;
+        return;
     }
-    if (b->entry == NPC_GRILEK) {
-        if (nowMs >= ek_.zgMadAt[0]) {   // Avatar: he grows, roots and fixates a random attacker
-            ek_.zgMadAt[0] = nowMs + 25000 + rng_.below(10001);
-            castSpell(*b, 24646, b->guid, nullptr, nowMs, true, 0);
-            if (Entity* t = randomFoe()) {
-                aiTryCast(*b, t, 24648, 0, 100, nowMs);   // Entangling Roots on his prey
-                for (int i = 0; i < b->threatCount; ++i) b->threat[i].value = b->threat[i].temp = 0;
-                ekHostileTo(*b, *t);
-            }
-        }
-    } else if (b->entry == NPC_HAZZARAH) {
-        if (nowMs >= ek_.zgMadAt[0]) {   // Chain Burn: only while he has mana to burn with
-            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
-            if (b->power > 0) aiTryCast(*b, randomFoe(), 24684, 0, 100, nowMs);
-        }
-        if (nowMs >= ek_.zgMadAt[1]) {   // Sleep: the whole raid
-            ek_.zgMadAt[1] = nowMs + 20000 + rng_.below(10001);
-            aiTryCast(*b, b, 24664, 0, 100, nowMs);
-        }
-        if (nowMs >= ek_.zgMadAt[2]) {   // three Nightmare Illusions, one onto a random attacker each
-            ek_.zgMadAt[2] = nowMs + 25000 + rng_.below(10001);
-            for (int i = 0; i < 3; ++i)
-                if (Entity* ill = summonCreature(NPC_NIGHTMARE_ILLUSION, b->x + 3.0f * (float)(i - 1), b->y + 3.0f, b->z, b->o, 60000, nowMs))
-                    sendAt(*ill, *randomFoe());
-        }
-        if (nowMs >= ek_.zgMadAt[3]) {   // Earth Shock on his victim
-            ek_.zgMadAt[3] = nowMs + 10000 + rng_.below(5001);
-            aiTryCast(*b, v, 24685, 0, 100, nowMs);
-        }
-    } else {   // Wushoolay
-        if (nowMs >= ek_.zgMadAt[0]) {
-            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
-            aiTryCast(*b, randomFoe(), 24680, 0, 100, nowMs);   // Chain Lightning
-        }
-        if (nowMs >= ek_.zgMadAt[1]) {
-            ek_.zgMadAt[1] = nowMs + 12000 + rng_.below(6001);
-            aiTryCast(*b, v, 24682, 0, 100, nowMs);   // Forked Lightning
-        }
-        if (nowMs >= ek_.zgMadAt[2]) {
-            ek_.zgMadAt[2] = nowMs + 20000 + rng_.below(10001);
-            aiTryCast(*b, randomFoe(), 24683, 0, 100, nowMs);   // Lightning Cloud
-        }
-    }
+    if (!b->victim) return;
+    ek_.zgMadAggro = true;
+    if (b->entry != NPC_GRILEK) return;   // Hazza'rah / Wushoolay: database AI only
+    if (!hasAura(*b, 24646)) { ek_.zgMadAvatar = false; return; }   // Avatar not up (or gone)
+    if (ek_.zgMadAvatar) return;   // already fixated for this Avatar
+    ek_.zgMadAvatar = true;
+    std::vector<Entity*> cand;
+    for (int i = 0; i < b->threatCount; ++i)
+        if (Entity* t = entity(b->threat[i].who); t && t->alive()) cand.push_back(t);
+    Entity* t = cand.empty() ? entity(b->victim) : cand[rng_.below((uint32_t)cand.size())];
+    if (!t || !t->alive()) return;
+    aiTryCast(*b, t, 24648, 0, 100, nowMs);   // Entangling Roots on his prey
+    for (int i = 0; i < b->threatCount; ++i) b->threat[i].value = b->threat[i].temp = 0;
+    ekHostileTo(*b, *t);
 }
 
 // zulgurub_trash (remainders 51 D1): the scripted trash was only partly

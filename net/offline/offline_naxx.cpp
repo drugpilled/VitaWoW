@@ -667,19 +667,24 @@ void World::tickNaxx(uint32_t nowMs) {
     tickNaxx2(nowMs);
 }
 
-// ---------------------------------------------------------------- parity r2: the small scripts of the wings
+// ---------------------------------------------------------------- parity r2/r5: the small scripts of the wings
 // instance_naxxramas.cpp / boss_loatheb.cpp / boss_kelthuzad.cpp trash AIs: mob_rottingMaggotAI (Rotting / Diseased Maggot),
 // mob_shadow_fissureAI, mob_spiritOfNaxxramasAI (the portal; its Shadow Bolt Volley is the pack's spell list),
-// mob_naxxramasPlagueSlimeAI, mob_dark_touched_warriorAI
+// mob_naxxramasPlagueSlimeAI, mob_dark_touched_warriorAI, mob_naxxramasGarboyleAI (Stoneskin / Plagued Gargoyle),
+// mob_toxic_tunnelAI (the Toxic Tunnel)
 void World::tickNaxxTrash(uint32_t nowMs) {
     constexpr uint32_t NPC_ROT_MAGGOT = 16057, NPC_DIS_MAGGOT = 16056, NPC_FISSURE = 16129, NPC_SPIRIT = 16449, NPC_SHADE = 16164,
-                       NPC_PORTAL = 16420, NPC_DT_WARRIOR = 16156, NPC_STEED = 16067;
-    constexpr uint32_t SPELL_RETCHING_PLAGUE = 30079, SPELL_VOID_BLAST = 27812, SPELL_PORTAL_OF_SHADOWS = 28384, SPELL_STEALTH_DETECT = 18950;
+                       NPC_PORTAL = 16420, NPC_DT_WARRIOR = 16156, NPC_STEED = 16067, NPC_GARGOYLE = 16168, NPC_PLAGUED_GARGOYLE = 16446,
+                       NPC_TOXIC_TUNNEL = 16400;
+    constexpr uint32_t SPELL_RETCHING_PLAGUE = 30079, SPELL_VOID_BLAST = 27812, SPELL_PORTAL_OF_SHADOWS = 28384, SPELL_STEALTH_DETECT = 18950,
+                       SPELL_PORTAL_VISUAL = 28383, SPELL_STONEFORM = 29153, SPELL_STONESKIN = 28995, SPELL_ACID_VOLLEY = 29325,
+                       SPELL_TOXIC_AURA = 28370;
     auto& n = inst_.naxx;
     for (Entity& o : pool_) {
         if (!o.used || o.objType != 3 || o.petOwner) continue;
         if (o.entry != 16056 && o.entry != 16057 && o.entry != 16129 && o.entry != 16449 && o.entry != 16164 && o.entry != 16243 &&
-            o.entry != 16783 && o.entry != 16784 && o.entry != 16785 && o.entry != 16156) continue;
+            o.entry != 16783 && o.entry != 16784 && o.entry != 16785 && o.entry != 16156 && o.entry != NPC_GARGOYLE &&
+            o.entry != NPC_PLAGUED_GARGOYLE && o.entry != NPC_TOXIC_TUNNEL) continue;
         // (a creature's own tick makes its brain, whose spell timers roll random numbers: waiting for it here keeps the
         // boss fights' random stream where it was)
         Brain* bp = nullptr;
@@ -728,8 +733,10 @@ void World::tickNaxxTrash(uint32_t nowMs) {
                 if (!b.inCombat || !o.victim) { despawnPortal(); t[0] = 0; break; }   // Reset: the portal timer starts over
                 if (!t[0]) t[0] = nowMs + 5000;
                 if (t[0] != 1 && nowMs >= t[0] && !portal) {
-                    // summon the Portal of Shadows for a minute; it casts 28384 on itself (28383 is only the summoner's visual)
+                    // summon the Portal of Shadows for a minute; it casts 28384 on itself, and the Spirit
+                    // sends 28383's visual only (SendSpellGo: casting it here would summon a second portal)
                     if (Entity* p = summonCreature(NPC_PORTAL, o.x, o.y, o.z, 0, 60000, nowMs)) {
+                        emit(SimEvent::CastFinished, o.guid, o.guid, SPELL_PORTAL_VISUAL, 0, 0);
                         portal = p->guid;
                         castSpell(*p, SPELL_PORTAL_OF_SHADOWS, p->guid, nullptr, nowMs, true, 0);
                         t[0] = 1;   // once per fight (portalTimer = 0)
@@ -744,6 +751,11 @@ void World::tickNaxxTrash(uint32_t nowMs) {
                 auto mix = [&]() { uint64_t z = (o.guid ^ ((uint64_t)nowMs * 0x9E3779B97F4A7C15ull)) + 0x9E3779B97F4A7C15ull; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (uint32_t)((z ^ (z >> 31)) >> 16); };
                 auto changeColor = [&]() {
                     const uint32_t spell = 28987u + (mix() >> 7) % 4u;
+                    // ChangeColor: UpdateEntry(spell->EffectMiscValue[0]) first - the named slime's own
+                    // template (faction, damage, attack speed), health percent kept - then the old colour
+                    // aura off, the new one on (its transform is the look)
+                    if (const SpellInfo* si = data_ ? data_->spellInfo(spell) : nullptr; si && si->miscValue[0] > 0)
+                        updateCreatureEntry(o, (uint32_t)si->miscValue[0]);
                     if (t[1]) removeAurasOf(o, t[1], nowMs);
                     castSpell(o, spell, o.guid, nullptr, nowMs, true, 0);   // the look of the slime the spell names
                     t[1] = spell;
@@ -792,6 +804,89 @@ void World::tickNaxxTrash(uint32_t nowMs) {
                 cancelSpellCast(o, 35, nowMs);
                 break;
             }
+            case NPC_GARGOYLE: case NPC_PLAGUED_GARGOYLE: {   // mob_naxxramasGarboyleAI + spell_gargoyle_stoneform (29153)
+                if (!o.alive()) break;
+                auto& t = n.trash[o.guid];
+                Brain& b = *bp;
+                // (a hash of the guid, not rng_: the wing's gargoyles must not move the bosses' random stream)
+                auto mix = [&]() { uint64_t z = o.guid + 0x9E3779B97F4A7C15ull; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (uint32_t)((z ^ (z >> 31)) >> 16); };
+                const bool idleStoneskin = o.entry == NPC_GARGOYLE && !b.path && b.defaultMove != 2;   // IDLE_MOTION_TYPE, entry 16168 only
+                auto enterStoneform = [&]() {   // EnterStoneform + the aura script's apply (stand state, not selectable)
+                    if (!idleStoneskin || hasAuraFrom(o, SPELL_STONEFORM)) return;
+                    castSpell(o, SPELL_STONEFORM, o.guid, nullptr, nowMs, true, 0);
+                    setStandState(o, 10);   // MAX_UNIT_STAND_STATE
+                    if (!(o.unitFlags & FLAG_NOT_SELECTABLE)) {
+                        o.unitFlags |= FLAG_NOT_SELECTABLE;
+                        emit(SimEvent::UnitField, o.guid, 0, UF_FLAGS, (int32_t)o.unitFlags, 0, 0);
+                    }
+                };
+                if (!(t[1] & 1u)) {   // the constructor: Reset (Acid Volley in 2.8-6.5 s), stoneform, stealth detection
+                    t[1] |= 1u;
+                    t[0] = nowMs + 2800 + mix() % 3701u;
+                    enterStoneform();
+                    if (idleStoneskin) castSpell(o, SPELL_STEALTH_DETECT, o.guid, nullptr, nowMs, true, 0);
+                }
+                const bool fighting = b.inCombat && o.victim;
+                if (!fighting) {
+                    if (t[1] & 2u) {   // the fight ended: Reset's timer again, and JustReachedHome's stoneform
+                        t[1] &= ~2u;
+                        t[0] = nowMs + 2800 + mix() % 3701u;
+                        if (!b.evading) enterStoneform();
+                    }
+                    // MoveInLineOfSight in stoneform: a player within 17 yd in sight wakes it (not feigning,
+                    // not unattackable); the generic aggro range does not apply to a statue
+                    if (hasAuraFrom(o, SPELL_STONEFORM)) {
+                        o.aggroOverride = 0.1f;
+                        if (player_ && player_->alive() && !b.inCombat &&
+                            std::hypot(player_->x - o.x, player_->y - o.y) <= 17.0f && lineOfSight(o, *player_) &&
+                            !hasAuraTypeRaw(*player_, 66) && !hasAuraTypeRaw(*player_, 93))   // FEIGN_DEATH, MOD_UNATTACKABLE
+                            sendAt(o, *player_);   // AttackStart
+                    }
+                    break;
+                }
+                t[1] |= 2u;
+                if (hasAuraFrom(o, SPELL_STONEFORM)) {   // Aggro: the stoneform aura (and its script's flags) go
+                    removeAurasOf(o, SPELL_STONEFORM, nowMs);
+                    setStandState(o, 0);
+                    if (o.unitFlags & FLAG_NOT_SELECTABLE) {
+                        o.unitFlags &= ~FLAG_NOT_SELECTABLE;
+                        emit(SimEvent::UnitField, o.guid, 0, UF_FLAGS, (int32_t)o.unitFlags, 0, 0);
+                    }
+                    o.aggroOverride = 0;
+                }
+                // gargoyles cannot leave the plague wing (plagueWingEntrancePos, IsPointLeftOfLine)
+                if ((-13.13f) * (o.y - (-3481.36f)) - 13.19f * (o.x - 2971.66f) <= 0) { aiEnterEvade(o, b, nowMs); break; }
+                if (pctOf(o) < 30.0f && !busyCasting(o) && !hasAuraFrom(o, SPELL_STONESKIN)) {
+                    if (aiTryCast(o, &o, SPELL_STONESKIN, 0, 100, nowMs) == 0) {   // CAST_OK: cast again triggered, and the noise
+                        castSpell(o, SPELL_STONESKIN, o.guid, nullptr, nowMs, true, 0);
+                        aiSay(o, 10755, -1, nullptr);   // BCT_STRANGE_NOISE
+                    }
+                }
+                if (nowMs >= t[0] && !busyCasting(o)) {
+                    // Acid Volley every 8 s; the first gargoyle in the wing (db guid 88095) never does it
+                    if (ekIsSpawn(o, 88095) || aiTryCast(o, &o, SPELL_ACID_VOLLEY, 0, 100, nowMs) == 0)
+                        t[0] = nowMs + 8000;
+                }
+                break;
+            }
+            case NPC_TOXIC_TUNNEL: {   // mob_toxic_tunnelAI: it never attacks; its poison aura is kept up
+                if (!o.alive()) break;
+                auto& t = n.trash[o.guid];
+                Brain& b = *bp;
+                b.combatMovement = false; b.meleeAttack = false;   // AttackStart / MoveInLineOfSight do nothing
+                o.aggroOverride = 0.1f;
+                if (!t[0] || nowMs >= t[0]) {   // checktime: every 5 s, the aura (28370) back on if it fell off
+                    t[0] = nowMs + 5000;
+                    if (!hasAuraFrom(o, SPELL_TOXIC_AURA))
+                        castSpell(o, SPELL_TOXIC_AURA, o.guid, nullptr, nowMs, true, 0);
+                }
+                // EnterCombat (its aura hurt someone): evade 5 s later, dropping combat
+                if (b.inCombat || o.victim || o.threatCount) {
+                    if (!t[1]) t[1] = nowMs + 5000;
+                    else if (nowMs >= t[1]) { t[1] = 0; aiEnterEvade(o, b, nowMs); }
+                } else t[1] = 0;
+                break;
+            }
             default: break;
         }
     }
@@ -806,6 +901,22 @@ void World::anubDoorFirstUse(Entity& go, uint32_t nowMs) {
     }
     go.goFlags |= 0x10u;   // GO_FLAG_NO_INTERACT: the first use still opens it (the flag is read before OnUse), the next is refused
     (void)nowMs;
+}
+
+// go_sapphiron_birth (boss_sapphiron.cpp sapphiron_birthAI::OnUse): a living player uses the bones, the
+// encounter goes SPECIAL and Sapphiron is born SPAWN_ANIM_TIMER (22 s) later; the bones play their despawn
+// animation and go. The proximity start in tickNaxx2 stays as a fallback: the pack's template is a trap, so
+// whether the client offers a use cursor for it is a device question, and Sapphiron must not become
+// unreachable if it does not.
+bool World::sapphironBirthUse(Entity& go, uint32_t nowMs) {
+    auto& n = inst_.naxx;
+    if (!player_ || !player_->alive()) return false;
+    if (n.sapOn || n.sapBorn || n.sapBirthAt) return false;   // TYPE_SAPPHIRON is not NOT_STARTED any more
+    if (scriptedBossLocked(NPC_SAPPHIRON) || aqBossNear(NPC_SAPPHIRON, 400.0f)) return false;
+    n.sapBirthAt = nowMs + 22000;
+    if (go.goSpawn >= 0) objectGone(go, nowMs);   // SendObjectDeSpawnAnim: the bones assemble into him and are gone
+    else go.despawnMs = nowMs + 1;
+    return true;
 }
 
 // mob_craftsman_omarion: LearnCraftIfCan - Argent Dawn (529) at least minRank (6 Revered, 7 Exalted), 300 in the craft, not known yet

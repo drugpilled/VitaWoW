@@ -356,6 +356,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     // T5: GO_FLAG_NO_INTERACT refuses every type, not only doors
     if ((go.goFlags | t->flags) & 0x10u) return GoNeedsQuest;
     if (go.entry == 181126 && inst_.map == 533) anubDoorFirstUse(go, nowMs);   // go_anub_door: the greeting (and no second use)
+    if (go.entry == 181356 && inst_.map == 533 && sapphironBirthUse(go, nowMs)) return GoToggled;   // go_sapphiron_birth: OnUse
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
     if (go.goType == 5) return GoNothing;   // T5: generic objects grant no quest credit (GameObject::Use default refuses)
     // T5: CannotBeUsedUnderImmunity - chests always; door/button/questgiver/goober by their data flag

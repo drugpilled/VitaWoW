@@ -2714,6 +2714,7 @@ void OfflineSession::omarionHello(uint64_t npc) {
     if (world_.skillValue(165) >= 225) opts.push_back({kOmLeather, 12257});
     opts.push_back({kOmNoCraft, 12279});
     omarionMenu(npc, 8507, opts);
+    if (Entity* om = world_.entity(npc)) world_.creatureEmote(*om, 11);   // GossipHello: HandleEmote(EMOTE_ONESHOT_LAUGH)
 }
 
 bool OfflineSession::omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs) {

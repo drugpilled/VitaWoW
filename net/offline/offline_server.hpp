@@ -211,6 +211,7 @@ public:
     bool goGossipSelectForTest(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) { return goGossipSelect(guid, go, opt, nowMs); }
     bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) { return dbGossipSelect(npc, v, opt, nowMs); }
     bool omarionSelectForTest(uint64_t npc, uint32_t opt, uint32_t nowMs) { return omarionSelect(npc, opt, nowMs); }
+    void omarionHelloForTest(uint64_t npc) { omarionHello(npc); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
     AhMarket& ahMarketForTest() { return ahMarket_; }
 private:

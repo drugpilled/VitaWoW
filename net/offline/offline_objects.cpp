@@ -206,7 +206,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.hidden = t->neverSeen();
         if (fortuneChestHidden(t->entry)) e.hidden = true;   // (shown with its quest: OfflineSession::refreshObjectFlags)
         if (t->type == 6) {   // a database trap: its level, armed after its start delay (GameObject::Update GO_NOT_READY)
-            e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);
+            e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 60, 63);
             e.trapArmMs = nowMs + t->data[7] * 1000u;
         }
         if (!goEntryState_.empty()) {   // batch H: a door a boss's death left open
@@ -349,6 +349,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
     if (mobsUseBlocked(go)) return GoNothing;   // (parity scripts: OnUse answering true - the Deadmines lever with its door open)
+    if (mobsScriptUse(go, nowMs)) return GoToggled;   // (parity scripts: OnUse answering true - the Suppression Device, Herod's lever)
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...);
                                    // script hooks run first: scripts here do not toggle NO_INTERACT
                                    // on their objects (the Eternal Flames), as upstream scripts do

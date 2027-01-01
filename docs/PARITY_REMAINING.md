@@ -55,6 +55,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    script upstream either (commented out); the prisms' Use does nothing (no spell); Krug's script_texts ride in the pack as broadcast
    texts 1780131-1780139. Nothing has run on a Vita.
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
+   DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
+   already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
+   and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
+   `go_herod_lever` (toggles Herod's door 101854, which also still opens at his death) and `mob_annora` (invisible and
+   immune until the 7078 scorpions within 30 yd are dead, then walks out; her immune flags stay, as upstream never
+   clears them). Not ported: the Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`).
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

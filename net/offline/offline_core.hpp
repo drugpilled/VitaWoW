@@ -3140,6 +3140,7 @@ public:
     void tickMobsEpl(uint32_t nowMs);
     bool mobsMiscObject(Entity& go, uint32_t nowMs);                                                 // offline_mobs_misc.cpp
     bool mobsUseBlocked(const Entity& go) const;
+    bool mobsScriptUse(Entity& go, uint32_t nowMs);   // GameObjectAI::OnUse answering true (Suppression Device, Herod's lever)
     bool mobsTrapBlocked(const Entity& trap, const Entity& who) const;
     void mobsMiscSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
     void tickMobsMisc(uint32_t nowMs);

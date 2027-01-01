@@ -25,6 +25,13 @@ static int parityEscortTests(const WorldData& data) {
     {   const auto it = data.escorts.find(11016);
         CHECK(it != data.escorts.end() && !it->second.empty() && it->second.front().path.size() == 112 && it->second.front().actions.size() >= 10,
               "Captured Arko'narin has her 112 points and the script's actions"); }
+    {   // the Cork ambushers' EventAI (creature_ai_events 1297701 / 1297703 / 1297601, tools/offline_data/add_creature_ai.py)
+        const auto amb = data.eventAI.find(12977), way = data.eventAI.find(12976);
+        CHECK(amb != data.eventAI.end() && amb->second.size() == 2, "Kolkar Ambusher has its two events (Battle Stance on spawn, Heroic Strike)");
+        CHECK(way != data.eventAI.end() && way->second.size() == 1 && way->second[0].type == 2, "Kolkar Waylayer has its flee-at-15%% event");
+        CHECK(data.creatureAI.count(12977) && data.creatureAI.at(12977).aiName == 1 && data.creatureAI.count(12976) && data.creatureAI.at(12976).aiName == 1,
+              "both run EventAI");
+    }
     if (!q5943 || !data.creature(11626) || !data.escorts.count(2983)) { printf("  (this pack lacks the escorts: run add_escorts.py)\n"); return 1; }
 
     auto count = [&](World& w, uint32_t entry) { int n = 0; for (Entity& e : w.pool_) if (e.used && e.objType == 3 && e.entry == entry && e.alive()) ++n; return n; };
@@ -266,6 +273,7 @@ static int parityEscortTests(const WorldData& data) {
                             h.run(3000);
                             for (uint64_t g : w.cork_.caravan) if (Entity* m = w.entity(g)) m->hp = (int32_t)m->maxHp;
                             CHECK(std::hypot(c->x - px, c->y - py) < 4.0f, "the caravan stands while they live");
+
                         }
                         std::vector<uint64_t> es = w.cork_.enemies;
                         for (uint64_t g : es) if (Entity* m = w.entity(g); m && m->alive()) kill(h, w, *m);
@@ -275,6 +283,22 @@ static int parityEscortTests(const WorldData& data) {
                 h.run(250);
             }
             CHECK(ambushes >= 3, "three ambushes on the way (%d fights)", ambushes);
+            {   // the Kolkar ambushers' EventAI, on creatures of their own (the top route's ambushes use them)
+                keepPlayerNear(h, w, *w.entity(cg), 10.0f);
+                Entity* pl2 = w.player();
+                Entity* kam = w.summonCreature(12977, pl2->x + 6.0f, pl2->y, pl2->z, 0, 0, h.now);
+                Entity* kwl = w.summonCreature(12976, pl2->x - 6.0f, pl2->y, pl2->z, 0, 0, h.now);
+                h.run(1500);
+                CHECK(kam && w.hasAura(*kam, 7165), "a Kolkar Ambusher casts Battle Stance on spawn");
+                if (kwl) {
+                    kwl->hp = (int32_t)(kwl->maxHp / 10);
+                    kwl->victim = kwl->target = pl2->guid; w.addThreatForTest(*kwl, pl2->guid, 100);
+                    h.run(1000);
+                    CHECK(w.brain(*kwl, h.now).fleeUntilMs > h.now, "a Kolkar Waylayer below 15%% runs away");
+                } else CHECK(false, "Kolkar Waylayer summoned");
+                if (kam) kam->despawnMs = h.now + 1;
+                if (kwl) kwl->despawnMs = h.now + 1;
+            }
             CHECK(w.questComplete(5943), "Gizelton Caravan is complete when the caravan is past Mannoroc Coven");
             CHECK(w.cork_.rigger == false, "now it is Cork's turn to look for a bodyguard (Bodyguard for Hire)");
             // a kodo dies: the caravan is lost and the quest with it

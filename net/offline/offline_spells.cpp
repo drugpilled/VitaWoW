@@ -2221,6 +2221,9 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                 targets.push_back(st_);
                 if (ta == 46 && !dest) { scriptDest[0] = st_->x; scriptDest[1] = st_->y; scriptDest[2] = st_->z; dest = scriptDest; }
             }
+        } else if (ta == 17 && s.effect[k] == 2 && rad > 0 && data_->spellTargets.count(s.id)) {   // TARGET_LOCATION_DATABASE (Cannon Fire 17278): the area at its spell_target_position
+            const SpellTarget& stp = data_->spellTargets.at(s.id);
+            if (stp.map == inst_.map || !inst_.map) enemiesAround(stp.x, stp.y, rad);
         } else if (ta == T_PET) {   // parity pass: Mend Pet, Dismiss Pet, Health Funnel ...
             if (Entity* pet = petOf(caster)) targets.push_back(pet);
         } else {
@@ -3383,6 +3386,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     a.amount[k] = v;
     a.period[k] = s.amplitude[k];
     if (a.period[k]) a.period[k] = (uint32_t)std::max(1.0f, applySpellMod(caster, s, 19, (float)a.period[k]));   // SPELLMOD_ACTIVATION_TIME (Improved Fire Totems: the Fire Nova Totem's period)
+    if (s.id == 16336 && k == 0 && s.aura[k] == A_DUMMY) a.period[k] = 5000;   // HauntingPhantomsScript::OnBeforeApply: SetPeriodicTimer(5 s)
     a.nextTick[k] = a.period[k] ? nowMs + a.period[k] : 0;
     int32_t dur = data_->durationMs(s, caster.level);
     if (dur > 0 && curCombo_ && usesComboPoints(s)) {   // Unit::CalculateSpellDuration: the combo points stretch it up to the maximum (Rupture, Kidney Shot, Slice and Dice ...)
@@ -3908,6 +3912,16 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                     if (s && s->id == 13810 && caster && &e != caster) procEvent(*caster, &e, 0x200000u, 1u, s, 0, nowMs);
                     break;
                 }
+                case A_DUMMY:
+                    // HauntingPhantomsScript::OnPeriodicDummy (Haunting Phantoms 16336): 5 % a tick, half and half
+                    // a Spiteful Phantom (16334) or a Wrath Phantom (16335) at the victim
+                    if (a.spell == 16336 && k == 0 && rng_.below(100) < 5) {
+                        const uint32_t phantom = rng_.below(2) ? 16334 : 16335;
+                        ++drAuraTriggerDepth_;
+                        castSpell(e, phantom, e.guid, nullptr, nowMs, true);
+                        --drAuraTriggerDepth_;
+                    }
+                    break;
                 default:
                     break;
             }

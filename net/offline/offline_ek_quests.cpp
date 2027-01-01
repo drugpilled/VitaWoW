@@ -1448,6 +1448,7 @@ void World::tickTriage(uint32_t nowMs) {
 }
 
 void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    ghostSpellHit(target, caster, spell, nowMs);
     if (inst_.map == 189 && spell == 28441 && caster.self && target.objType == 3 && target.entry == 3976 && target.alive() &&
         instData(2) == 1 && !ek_.smAshStep) {   // instance_scarlet_monastery: SPELL_AB_EFFECT_000 on Mograine
         ek_.mograine = target.guid;

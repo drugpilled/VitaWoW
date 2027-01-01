@@ -10,6 +10,13 @@
 //     Ultimatum (45, 10, 5, 1 min) and his lines; the Baron dead in time - the cage opens, Dead Man's Plea is done and
 //     Ysida thanks you; too late - she dies. The Crimson Guardsman at the square's gate calls Timmy the Cruel when he
 //     falls; Grand Crusader Dathrohan turns into Balnazzar at 40 % and his death raises skeletons.
+//   The small scripts of both (scholo_trash.cpp, boss_vectus.cpp's student, stratholme.cpp, boss_cannon_master_willey.cpp's
+//     cannon): Unstable Corpse (Dark Plague on the pull, Explosion in death), Reanimated Corpse (Dark Plague; at a lethal
+//     blow it feigns death 10 s, Full Heal, once), Spectral Projection (Projection Leech feeds the caster 1000 and it is
+//     gone), Vectus's students (the room and both bosses turn hostile on the pull; a transformed one's last death breaks
+//     the group), the Ghost Hunting quest (Egan's Blaster tags a Restless Soul / Spectral or Ghostly Citizen, dead 5 s
+//     later; the soul leaves a Freed Soul who follows, a citizen leaves 0-4 Restless Souls; Citizens curse with Haunting
+//     Phantoms every 20 s and answer emotes), the plagued Supply Crates and the player's Scarlet cannon.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -117,6 +124,7 @@ void World::ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs) {
 }
 
 void World::ekObjectUse3(Entity& go, uint32_t nowMs) {
+    ghostObjectUse(go, nowMs);
     if (inst_.map == kMapScholo) {
         // go_viewing_room_door::OnUse: save the door open (the use itself proceeds as normal)
         if (go.entry == GO_VIEWING_ROOM_DOOR && instData(SC_VIEWING_DOOR) != DONE) setInstData(SC_VIEWING_DOOR, DONE, nowMs);
@@ -136,6 +144,7 @@ void World::ekObjectUse3(Entity& go, uint32_t nowMs) {
 
 void World::ekDied3(Entity& e, uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    ghostDied(e, nowMs);
     if (map == kMapScholo) {
         for (const ScholoBoss& b : kScholoBosses) if (e.entry == b.entry) setInstData(b.type, DONE, nowMs);
         if (e.entry == NPC_KIRTONOS) setInstData(SC_KIRTONOS, DONE, nowMs);   // remainders 46: gate opens, brazier spent
@@ -230,6 +239,7 @@ void World::ekDied3(Entity& e, uint32_t nowMs) {
 
 void World::ekTick3(uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    if (map == kMapScholo || map == kMapStrat) tickGhosts(nowMs);
     if (map == kMapScholo) { tickScholomance(nowMs); return; }
     if (map == kMapStrat) { tickStratholme(nowMs); return; }
     ekTick4(nowMs);
@@ -487,6 +497,249 @@ void World::tickStratholme(uint32_t nowMs) {
             d->hp = (int32_t)d->maxHp;   // (the transform spell restores him whole)
             ek_.dathSayAt = nowMs + 4000;
         }
+    }
+}
+
+
+// ---------------------------------------------------------------- the small scripts (parity r2)
+namespace {
+constexpr uint32_t NPC_UNSTABLE_CORPSE = 10480, NPC_REANIMATED_CORPSE = 10481, NPC_SPECTRAL_PROJECTION = 11263, NPC_STUDENT = 10475,
+                   NPC_MARDUK = 10433, NPC_VECTUS = 10432, NPC_RESTLESS_SOUL = 11122, NPC_FREED_SOUL = 11136,
+                   NPC_SPECTRAL_CITIZEN = 10384, NPC_GHOSTLY_CITIZEN = 10385;
+constexpr uint32_t SPELL_DARK_PLAGUE_AURA = 12038, SPELL_FULL_HEAL = 17683, SPELL_EXPLOSION = 17689, SPELL_PROJECTION_LEECH = 17652,
+                   SPELL_STUDENT_TRANSFORM = 18115, SPELL_EGAN_BLASTER = 17368, SPELL_SOUL_FREED = 17370, SPELL_HAUNTING_PHANTOM = 16336,
+                   SPELL_SLAP = 6754, SPELL_CANNON_FIRE = 17278;
+constexpr uint32_t QUEST_RESTLESS_SOUL = 5282;
+constexpr uint32_t CF_TRIGGERED_ = 0x2u, CF_AURA_NOT_PRESENT_ = 0x20u;
+constexpr uint32_t UF_FACTION = 35, UF_HEALTH_ = 22, UF_DYNAMIC_FLAGS = 143, UF_EMOTE_STATE = 148;
+constexpr uint32_t DYNFLAG_DEAD = 0x20;
+constexpr uint32_t TEXTEMOTE_BOW = 17, TEXTEMOTE_DANCE = 34, TEXTEMOTE_KISS = 58, TEXTEMOTE_RUDE = 77, TEXTEMOTE_WAVE = 101;
+constexpr uint32_t FACTION_MONSTER = 16;
+constexpr uint32_t kSupplyCrates[3] = {176307, 176308, 176309};
+}  // namespace
+
+void World::tickGhosts(uint32_t nowMs) {
+    if (!player_) return;
+    const bool scholo = inst_.map == kMapScholo;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive()) continue;
+        const uint32_t en = e.entry;
+        if (scholo ? (en != NPC_UNSTABLE_CORPSE && en != NPC_REANIMATED_CORPSE && en != NPC_STUDENT)
+                   : (en != NPC_RESTLESS_SOUL && en != NPC_SPECTRAL_CITIZEN && en != NPC_GHOSTLY_CITIZEN && en != NPC_FREED_SOUL))
+            continue;
+        auto ins = ghost_.try_emplace(e.guid);
+        GhostState& st = ins.first->second;
+        const uint32_t diff = ins.second || !st.last ? 0 : nowMs - st.last;
+        st.last = nowMs;
+        const bool fighting = e.victim != 0;
+        const bool anyThreat = fighting || e.threatCount > 0;
+        const bool fresh = ins.second;
+        if (fresh && en == NPC_FREED_SOUL) {   // mob_freed_soulAI::Reset: one of five lines
+            static const int32_t kLines[5] = {6451, 6452, 6453, 6454, 6455};
+            aiSay(e, kLines[rng_.below(5)], -1, nullptr);
+        }
+        // Reset (evade / respawn): the script's own state starts over
+        if (st.combat && !anyThreat && !st.healAt) {
+            st.combat = false; st.aggro = false; st.ressed = false; st.evaded = false;
+            st.tagged = false; st.dieLeft = 5000; st.hauntLeft = 20000;
+            if (en == NPC_STUDENT && st.transformed && !hasAura(e, SPELL_STUDENT_TRANSFORM))   // EnterEvadeMode: the transform comes back
+                castSpell(e, SPELL_STUDENT_TRANSFORM, e.guid, nullptr, nowMs, true, 0);
+        }
+        if (anyThreat) st.combat = true;
+        switch (en) {
+            case NPC_UNSTABLE_CORPSE:
+                if (fighting && !st.aggro) {   // Aggro
+                    st.aggro = true;
+                    aiTryCast(e, &e, SPELL_DARK_PLAGUE_AURA, CF_TRIGGERED_ | CF_AURA_NOT_PRESENT_, 100, nowMs);
+                }
+                break;
+            case NPC_REANIMATED_CORPSE: {
+                Brain& b = brain(e, nowMs);
+                if (fresh || (!st.combat && !st.ressed && !st.healAt && !b.invincibleHp)) b.invincibleHp = 1;   // Reset: SetInvincibilityHpThreshold(1)
+                if (fighting && !st.aggro) {
+                    st.aggro = true;
+                    aiTryCast(e, &e, SPELL_DARK_PLAGUE_AURA, CF_TRIGGERED_ | CF_AURA_NOT_PRESENT_, 100, nowMs);
+                }
+                // DamageTaken: a blow that would kill (health held at 1 by the invincibility threshold) - down for 10 s
+                if (!st.ressed && !st.healAt && st.combat && e.hp <= 1) {
+                    e.hp = 1;
+                    b.scriptMove = 2;   // MoveIdle: it holds (its threat stays: it is still in the fight)
+                    setStandState(e, 7);
+                    emit(SimEvent::UnitField, e.guid, 0, UF_DYNAMIC_FLAGS, (int32_t)DYNFLAG_DEAD, 0, 0);
+                    st.healAt = nowMs + 10000;
+                    st.feigned = true;
+                }
+                if (st.healAt && nowMs >= st.healAt) {   // Resurrect
+                    castSpell(e, SPELL_FULL_HEAL, e.guid, nullptr, nowMs, true, 0);
+                    if (e.hp < (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
+                    setStandState(e, 0);
+                    emit(SimEvent::UnitField, e.guid, 0, UF_DYNAMIC_FLAGS, 0, 0, 0);
+                    b.invincibleHp = 0;
+                    b.scriptMove = 0;
+                    st.healAt = 0; st.ressed = true; st.feigned = false;   // (AttackStop: it takes its target from the threat again)
+                }
+                break;
+            }
+            case NPC_STUDENT: {
+                if (hasAura(e, SPELL_STUDENT_TRANSFORM)) st.transformed = true;   // SpellHit
+                if (fighting && !st.aggro) {   // Aggro: the viewing room and both bosses turn hostile
+                    st.aggro = true;
+                    auto hostile = [&](Entity& o) {
+                        if (o.faction == FACTION_MONSTER) return;
+                        o.faction = FACTION_MONSTER;
+                        emit(SimEvent::UnitField, o.guid, 0, UF_FACTION, (int32_t)FACTION_MONSTER, 0, 0);
+                    };
+                    for (Entity& o : pool_)
+                        if (o.used && o.objType == 3 && o.alive() && o.entry == NPC_STUDENT && std::hypot(o.x - e.x, o.y - e.y) <= 100.0f) hostile(o);
+                    if (Entity* m = nearestOfEntry(NPC_MARDUK, e.x, e.y, 100.0f)) hostile(*m);
+                    if (Entity* v = nearestOfEntry(NPC_VECTUS, e.x, e.y, 100.0f)) hostile(*v);
+                }
+                break;
+            }
+            case NPC_RESTLESS_SOUL:
+                if (st.tagged) {
+                    if (st.dieLeft > diff) st.dieLeft -= diff;
+                    else {   // UpdateAI: its tagger gets the credit, it dies by its own hand
+                        questCredit(e.entry, e.guid);
+                        applyDamage(e, e, e.hp, 0, 0, nowMs);
+                    }
+                }
+                break;
+            case NPC_SPECTRAL_CITIZEN: case NPC_GHOSTLY_CITIZEN:
+                if (st.tagged) {
+                    if (st.dieLeft > diff) st.dieLeft -= diff;
+                    else { applyDamage(e, e, e.hp, 0, 0, nowMs); break; }
+                }
+                if (fighting) {   // Haunting Phantoms every 20 s on its victim
+                    if (st.hauntLeft > diff) st.hauntLeft -= diff;
+                    else {
+                        if (Entity* v = entity(e.victim)) castSpell(e, SPELL_HAUNTING_PHANTOM, v->guid, nullptr, nowMs, false, 0);
+                        st.hauntLeft = 20000;
+                    }
+                }
+                break;
+            default: break;
+        }
+    }
+    // the dead and the gone leave no state behind
+    for (auto it = ghost_.begin(); it != ghost_.end();) {
+        Entity* e = entity(it->first);
+        if (!e || !e->used) it = ghost_.erase(it); else ++it;
+    }
+}
+
+void World::ghostSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (target.objType != 3 || !target.alive()) return;
+    const uint32_t en = target.entry;
+    if (spell == SPELL_PROJECTION_LEECH && en == NPC_SPECTRAL_PROJECTION) {
+        // npc_spectral_projectionAI::SpellHit: the life leech is hacked - the caster heals 1000 - and the projection is removed
+        // from the world for good (or it would respawn)
+        if (caster.alive()) {
+            caster.hp = (int32_t)std::min<uint32_t>(caster.maxHp, (uint32_t)caster.hp + 1000u);
+            emit(SimEvent::UnitField, caster.guid, 0, UF_HEALTH_, caster.hp, 0, 0);
+        }
+        emit(SimEvent::Vanish, target.guid, 0, 0, 0);
+        target.victim = target.target = 0; target.threatCount = 0;
+        target.dead = true; target.hp = 0;
+        target.respawnAtMs = nowMs + 0x40000000u;
+        return;
+    }
+    if (spell == SPELL_STUDENT_TRANSFORM && en == NPC_STUDENT) { ghost_[target.guid].transformed = true; return; }
+    if (spell != SPELL_EGAN_BLASTER) return;
+    if (en == NPC_RESTLESS_SOUL) {   // tagged by a player on the quest
+        GhostState& st = ghost_[target.guid];
+        if (!st.tagged && caster.self && questInLog(QUEST_RESTLESS_SOUL) && !questComplete(QUEST_RESTLESS_SOUL)) { st.tagged = true; st.tagger = caster.guid; }
+    } else if (en == NPC_SPECTRAL_CITIZEN || en == NPC_GHOSTLY_CITIZEN) {
+        GhostState& st = ghost_[target.guid];
+        st.tagged = true;
+    }
+}
+
+void World::ghostEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs) {
+    if (c.entry != NPC_SPECTRAL_CITIZEN && c.entry != NPC_GHOSTLY_CITIZEN) return;
+    GhostState& st = ghost_[c.guid];
+    auto oneshot = [&](uint32_t anim) { emit(SimEvent::Emote, c.guid, 0, anim, 0, 0, 0); };
+    switch (textEmote) {
+        case TEXTEMOTE_DANCE:
+            if (c.victim && !st.evaded) { aiEnterEvade(c, brain(c, nowMs), nowMs); st.evaded = true; }   // EnterEvadeMode, once
+            else { c.emoteState = 10; emit(SimEvent::UnitField, c.guid, 0, UF_EMOTE_STATE, 10, 0, 0); }   // EMOTE_STATE_DANCE
+            break;
+        case TEXTEMOTE_RUDE:
+            if (inMeleeRange(c, who)) castSpell(c, SPELL_SLAP, who.guid, nullptr, nowMs, false, 0);
+            else oneshot(14);   // EMOTE_ONESHOT_RUDE
+            break;
+        case TEXTEMOTE_WAVE: oneshot(3); break;    // EMOTE_ONESHOT_WAVE
+        case TEXTEMOTE_BOW: oneshot(2); break;     // EMOTE_ONESHOT_BOW
+        case TEXTEMOTE_KISS: oneshot(23); break;   // EMOTE_ONESHOT_FLEX
+        default: break;
+    }
+}
+
+void World::ghostDied(Entity& e, uint32_t nowMs) {
+    const uint32_t en = e.entry;
+    if (en == NPC_UNSTABLE_CORPSE) {   // JustDied: the Explosion
+        // (the engine's hostility test refuses a dead caster, the core's does not: it stands for the cast)
+        const bool wasDead = e.dead; const int32_t hp0 = e.hp;
+        // (Explosion's second effect is damage to the caster itself: held at 1 health, it must not die a second time)
+        Brain& xb = brain(e, nowMs); const uint32_t inv0 = xb.invincibleHp;
+        e.dead = false; e.hp = 1; xb.invincibleHp = 1;
+        castSpell(e, SPELL_EXPLOSION, e.guid, nullptr, nowMs, true, 0);
+        e.dead = wasDead; e.hp = hp0; brain(e, nowMs).invincibleHp = inv0;
+    } else if (en == NPC_RESTLESS_SOUL) {
+        auto it = ghost_.find(e.guid);
+        if (it != ghost_.end() && it->second.tagged) {   // JustDied: a Freed Soul, five minutes, who follows the tagger
+            const uint64_t tagger = it->second.tagger;
+            if (Entity* f = summonCreature(NPC_FREED_SOUL, e.x, e.y, e.z, e.o, 300000, nowMs)) {
+                castSpell(*f, SPELL_SOUL_FREED, f->guid, nullptr, nowMs, false, 0);   // JustSummoned
+                if (Entity* t = entity(tagger)) {
+                    f->scriptFollowTarget = t->guid; f->scriptFollowDist = 1.0f; f->scriptFollowAngle = 1.57079633f; f->scriptFollowAny = true;
+                }
+            }
+        }
+    } else if (en == NPC_SPECTRAL_CITIZEN || en == NPC_GHOSTLY_CITIZEN) {
+        auto it = ghost_.find(e.guid);
+        if (it != ghost_.end() && it->second.tagged) {   // 100 %, 50 %, 33 %, 25 % for each of four Restless Souls, within 20 yards
+            for (uint32_t i = 1; i <= 4; ++i) {
+                const float a = (float)rng_.below(6283) / 1000.0f, d = std::sqrt((float)rng_.below(1000) / 1000.0f) * 20.0f;
+                if (rng_.below(i) == 0)
+                    summonCreature(NPC_RESTLESS_SOUL, e.x + std::cos(a) * d, e.y + std::sin(a) * d, e.z, 0, 600000, nowMs);
+            }
+        }
+    } else if (en == NPC_STUDENT) {
+        auto it = ghost_.find(e.guid);
+        const bool transformed = it != ghost_.end() && it->second.transformed;
+        if (transformed) {   // JustDied: the last one down frees Vectus and Marduk from each other, and it is gone
+            bool other = false;
+            for (const Entity& o : pool_)
+                if (o.used && o.objType == 3 && o.alive() && o.entry == NPC_STUDENT && o.guid != e.guid && std::hypot(o.x - e.x, o.y - e.y) <= 100.0f) other = true;
+            Entity* v = nearestOfEntry(NPC_VECTUS, e.x, e.y, 400.0f);
+            Entity* m = nearestOfEntry(NPC_MARDUK, e.x, e.y, 400.0f);
+            if (!other && v && m) {
+                const uint64_t gv = groupLeaderOf(*v);
+                if (gv && gv == groupLeaderOf(*m)) { leaveCreatureGroup(*v); ghost_.erase(e.guid); }
+            }
+            e.despawnMs = nowMs + 1;   // ForcedDespawn
+        }
+        if (it != ghost_.end()) { GhostState keep; keep.transformed = transformed; it->second = keep; }
+        return;
+    }
+    ghost_.erase(e.guid);
+}
+
+void World::ghostObjectUse(Entity& go, uint32_t nowMs) {
+    if (!player_) return;
+    if (go.entry == kSupplyCrates[0] || go.entry == kSupplyCrates[1] || go.entry == kSupplyCrates[2]) {
+        // go_supply_crateAI::OnUse: one to four of the same plagued creature, a rat, an insect or a maggot, at the opener's feet
+        const uint32_t n = 1 + rng_.below(4);
+        static const uint32_t kKinds[3] = {10441, 10461, 10536};
+        const uint32_t kind = kKinds[rng_.below(3)];
+        for (uint32_t i = 0; i < n; ++i)
+            summonCreature(kind, player_->x + (float)rng_.below(3), player_->y + (float)rng_.below(3), player_->z, 1.0f, 3600000, nowMs);
+        return;
+    }
+    if (go.entry == 176216 || go.entry == 176217) {   // GO_scarlet_cannon: the cannonball is fired (Cannon Fire at its spell_target_position)
+        static const float kCannonDest[3] = {3538.09f, -2963.12f, 125.001f};
+        castSpell(*player_, SPELL_CANNON_FIRE, 0, kCannonDest, nowMs, true, 0);
     }
 }
 

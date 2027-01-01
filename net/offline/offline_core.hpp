@@ -2095,6 +2095,20 @@ public:
     bool ekIsSpawn(const Entity& e, uint32_t dbGuid) const;
     void tickStratholme(uint32_t nowMs);
     void tickScholomance(uint32_t nowMs);   // remainders 33: Theolen / Malicia / Polkelt rotations
+    // parity r2 (offline_ghosts.cpp): the small Scholomance / Stratholme scripts (npc_reanimated_corpse, npc_unstable_corpse,
+    // npc_scholomance_student, npc_spectral_projection, mob_restless_soul, mobs_spectral_ghostly_citizen, mob_freed_soul,
+    // go_supply_crate, go_scarlet_cannon)
+    struct GhostState {
+        bool combat = false, aggro = false, tagged = false, ressed = false, evaded = false, transformed = false, feigned = false;
+        uint32_t last = 0, dieLeft = 5000, hauntLeft = 20000, healAt = 0;
+        uint64_t tagger = 0;
+    };
+    std::unordered_map<uint64_t, GhostState> ghost_;
+    void tickGhosts(uint32_t nowMs);
+    void ghostSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
+    void ghostEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
+    void ghostDied(Entity& e, uint32_t nowMs);
+    void ghostObjectUse(Entity& go, uint32_t nowMs);
     static bool ekMap5(uint32_t map);
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);

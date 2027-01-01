@@ -338,6 +338,7 @@ void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint3
     // (Kalimdor audit: npc_shenthul - the Shattered Salute is a /salute to Shenthul)
     if (c->entry == 3401 && textEmote == 78 && questInLog(2460) && !questComplete(2460)) questEventHappens(2460);
     if (c->entry == 620) chickenEmote(*c, who, textEmote, nowMs);
+    ghostEmote(*c, who, textEmote, nowMs);
     heardEmote_ = textEmote;
     aiEventsOf(*c, brain(*c, nowMs), EV_RECEIVE_EMOTE, &who, nowMs);
     heardEmote_ = 0;

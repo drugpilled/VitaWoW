@@ -4,7 +4,7 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 6, GAP 34, GAP (minor) 29, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 15, GAP 29, GAP (minor) 25, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
@@ -29,17 +29,17 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_dusty_rug` | 1728 | Hillsbrad Dusty Rug: on quest reward the farmers walk to the tainted keg and drink | no script | GAP |
 | `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | GAP |
 | `go_mark_of_detonation` | 177668 | EPL Mark of Detonation: the explosives spell kills the nearest scourge structure trigger, credit, fires | no script | GAP |
-| `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | GAP |
+| `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | PORTED |
 | `go_suppression` | 179784 | Blackwing Lair's Suppression Device: used, disables for a while, otherwise vents every 30-120 s a trap spell (hurts the Lashlayer room) | no script | GAP |
 | `LazyPeons` | 10556 | Lazy Peons (Durotar, Lazy Peons 5441): sleep aura, wake_up spell gives credit and the peon walks to the lumber pile, works 2 min, goes back to sleep | no script | GAP |
 | `mob_craftsman_omarion` | 16365 | Master Craftsman Omarion: gossip trees for the Argent Dawn Naxxramas crafts (Icebane, Glacial, Polar), requirement skill 225 + rank | gossip menus 8507 / 8516 exist in the dump but the script's option tree is not built; BC texts 12279 | GAP |
 | `mob_diseased_maggot` | 16056 | Loatheb's Diseased Maggot: Retching Plague aura kept up, evades 40 yd from its pull, aggro only within 1.5 yd, no call for help | no script; the maggots (16056/16057) use the database's plain melee | GAP |
 | `mob_qiraji_mindslayer` | 15246 | Qiraji Mindslayer (AQ40): Mind Flay / Mind Blast / Insanity on timers; on death casts 26049 on the nearest player | timers are in boss_scripts.json under the file key instance_temple_of_ahnqiraj - no creature has that script name, so the list is unused: the creature only melees | GAP |
-| `mob_restless_soul` | 11122 | Stratholme Restless Soul (Ghost Hunting): hit by the Egan's Blaster 17368 it dies 5 s later, credits the shooter, leaves a Freed Soul that follows him | no script | GAP |
+| `mob_restless_soul` | 11122 | Stratholme Restless Soul (Ghost Hunting): hit by the Egan's Blaster 17368 it dies 5 s later, credits the shooter, leaves a Freed Soul that follows him | no script | PORTED |
 | `mob_rotting_maggot` | 16057 | same struct without the Retching Plague | as above | GAP |
 | `mob_shadow_fissure` | 16129 | Kel'Thuzad's Shadow Fissure: 3 s after it appears Void Blast, gone 2.25 s later | KT is ported in offline_naxx.cpp (Shadow Fissure spell cast by KT); the fissure creature's own Void Blast is not | GAP |
 | `mob_yenniku` | 2530 | Yenniku (Stranglethorn 592): hit by the Bloodscalp's... spell 3607 under quest 592, stunned friendly 60 s, then hostile again | no script | GAP |
-| `mobs_spectral_ghostly_citizen` | 10384, 10385 | Spectral / Ghostly Citizen: Haunting Phantoms every 20 s; tagged by the Blaster it dies in 5 s and 1 in n leaves a Restless Soul; emotes (dance, rude, wave, ...) get replies | no script | GAP |
+| `mobs_spectral_ghostly_citizen` | 10384, 10385 | Spectral / Ghostly Citizen: Haunting Phantoms every 20 s; tagged by the Blaster it dies in 5 s and 1 in n leaves a Restless Soul; emotes (dance, rude, wave, ...) get replies | no script | PORTED |
 | `npc_captured_arkonarin` | 11016 | Captured Arko'narin (Felwood) escort | item 2 in PARITY_REMAINING | GAP |
 | `npc_caravan_mule` | 16232 | EPL Caravan mule: passive until attacked; the whole caravan turns hostile together | no script | GAP |
 | `npc_cork_gizelton` | 11625 | Cork Gizelton (Desolace): caravan escort | item 3 in PARITY_REMAINING | GAP |
@@ -52,11 +52,11 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
 | `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | GAP |
 | `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |
-| `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | GAP |
+| `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | PORTED |
 | `npc_rigger_gizelton` | 11626 | Rigger Gizelton: quest accept resumes Cork's path | item 3 in PARITY_REMAINING | GAP |
 | `npc_shakes_o_breen` | 2610 | Shakes O'Breen (Arathi) escort | item 1 in PARITY_REMAINING: not in ESC2 (the extractor misses the struct) | GAP |
 | `npc_threshwackonator` | 6669 | Threshwackonator (Darkshore): follower - gossip starts it, hostile at Gelkak | no script | GAP |
-| `npc_unstable_corpse` | 10480 | Scholomance Unstable Corpse: Dark Plague aura on aggro (12038), Explosion on death | no script | GAP |
+| `npc_unstable_corpse` | 10480 | Scholomance Unstable Corpse: Dark Plague aura on aggro (12038), Explosion on death | no script | PORTED |
 | `spirit_of_naxxramas_ai` | 16164, 16449 | Spirit of Naxxramas: Shadow Bolt Volley every 10 s, a portal 5 s into the fight (summon 16420 + 28384), leaves with it | spell 28599 is in boss_scripts.json under the file key instance_naxxramas, which no creature's script name matches: unused; no portal | GAP |
 | `dark_touched_warriorAI` | 16156 | Dark Touched Warrior (Naxxramas horse riders): at 50 % health flees to the nearest 16067 horse | no script | GAP (minor) |
 | `go_anub_door` | 181126 | Anub'Rekhan's door: the first use makes him greet / taunt, the door then cannot be used | the door is opened by the Naxxramas door table; the greeting is missing | GAP (minor) |
@@ -68,11 +68,11 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_herod_lever` | 101855 | Scarlet Monastery lever: toggles Herod's door 101854 | FALSE POSITIVE in part: the door is opened at Herod's death (offline_ek_dungeons.cpp); the lever is not | GAP (minor) |
 | `go_panther_cage` | 176195 | Thousand Needles cage: opening during quest 5151 frees an Enraged Panther that attacks | no script | GAP (minor) |
 | `go_sandworm_base` | 180795 | AQ sandworm base: first use plays the animation, the second removes it | no script | GAP (minor) |
-| `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not | GAP (minor) |
+| `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not (now: Cannon Fire 17278 lands at its spell_target_position, `offline_ek_dungeons3.cpp`) | PORTED |
 | `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | GAP (minor) |
 | `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | GAP (minor) |
 | `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | no script | GAP (minor) |
-| `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | GAP (minor) |
+| `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | PORTED |
 | `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | no script (the slime pools' damage is done: remainders 54) | GAP (minor) |
 | `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | GAP (minor) |
 | `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | GAP (minor) |
@@ -81,10 +81,10 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | no script | GAP (minor) |
 | `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | GAP (minor) |
 | `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | GAP (minor) |
-| `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | GAP (minor) |
+| `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | PORTED |
 | `npc_screecher_spirit` | 8612 | Feralas Screecher Spirit: gossip text 2039, credit, becomes unselectable | no script | GAP (minor) |
 | `npc_shahram` | 10718 | Shahram: casts a blessing / curse of Shahram on the player, then leaves | no script (the Shahram quest item summon) | GAP (minor) |
-| `npc_spectral_projection` | 11263 | Scholomance Spectral Projection (Viewing Room): when hit by Projection Leech the caster heals 1000 and it vanishes | no script | GAP (minor) |
+| `npc_spectral_projection` | 11263 | Scholomance Spectral Projection (Viewing Room): when hit by Projection Leech the caster heals 1000 and it vanishes | no script | PORTED |
 | `npc_target_dummy` | 2673, 2674, 12426, 16111 | Engineering target dummies: spawn effect, passive spell, vanish after 15 s | no script | GAP (minor) |
 | `TotemGlebe` | 5925 | Totem of Glebe: removes any aura but its own buff | no script | GAP (minor) |
 | `npc_ame01` | 9623 | Ame 01 (Un'Goro): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |

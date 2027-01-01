@@ -154,6 +154,17 @@ void World::aqDamageTaken(Entity& dst, int32_t dmg, uint32_t nowMs) {
 
 void World::aqDied(Entity& e, uint32_t nowMs) {
     auto& a = inst_.aq;
+    // mob_qiraji_mindslayer JustDied: Mana Burn (26049) on the closest living player
+    if (e.entry == 15246 && player_ && player_->alive() && data_ && data_->spellInfo(26049)) {
+        // (JustDied runs while vMaNGOS still counts it a live caster: the area spell finds its targets round it; here it
+        // is stood up for the cast only)
+        const int32_t hp0 = e.hp; const bool dead0 = e.dead;
+        e.dead = false; e.hp = 1;
+        forceHit_ = true;
+        castSpell(e, 26049, player_->guid, nullptr, nowMs, true, 0);
+        forceHit_ = false;
+        e.hp = hp0; e.dead = dead0;
+    }
     // Skeram: an image goes (and its Fulfillment); he dies - the images with him
     if (e.entry == NPC_SKERAM) {
         if (std::find(a.images.begin(), a.images.end(), e.guid) != a.images.end()) { e.despawnMs = nowMs + 1; return; }

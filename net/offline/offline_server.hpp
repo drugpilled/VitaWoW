@@ -210,11 +210,16 @@ public:
     bool goGossipSendForTest(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs) { return goGossipSend(guid, go, menu, nowMs); }
     bool goGossipSelectForTest(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) { return goGossipSelect(guid, go, opt, nowMs); }
     bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) { return dbGossipSelect(npc, v, opt, nowMs); }
+    bool omarionSelectForTest(uint64_t npc, uint32_t opt, uint32_t nowMs) { return omarionSelect(npc, opt, nowMs); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
     AhMarket& ahMarketForTest() { return ahMarket_; }
 private:
     uint64_t stableNpc_ = 0;
     bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);
+    // mob_craftsman_omarion (instance_naxxramas.cpp): a C++ gossip tree of its own (options 33000 ..)
+    void omarionMenu(uint64_t npc, uint32_t menu, const std::vector<std::pair<uint32_t, uint32_t>>& opts);
+    void omarionHello(uint64_t npc);
+    bool omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs);
     bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);
     uint64_t dbGossipNpc_ = 0;
     // 13b / 13c: a gameobject's gossip menu (goober data19, questgiver data3; only option type 0), SMSG_GOSSIP_POI

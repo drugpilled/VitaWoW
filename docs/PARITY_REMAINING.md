@@ -31,6 +31,13 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
    `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
    AQ mobs and the quest NPCs and objects marked GAP in the triage table.
+   DONE 2027-01-01 (mobs worker; `offline_mobs*.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_mobs_data.py`): beached sea creatures' items,
+   Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
+   Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
+   containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Jinxed Hoodoo Pile (the engine
+   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, freed soul, the escorts'
+   leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

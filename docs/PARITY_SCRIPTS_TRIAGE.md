@@ -25,10 +25,10 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_shade_of_taerar` | 15302 | Shade of Taerar: Acid Breath, Poison Cloud; three dead end Taerar's banishment | no AI | PORTED |
 | `npc_spirit_shade` | 15261 | Lethon's Spirit Shade: after 2.5 s runs to him, Dark Offering heals him, gone | no AI | PORTED |
 | `boss_mushgog` | 11447 | Mushgog (Feralas): Spore Cloud, Roots, Thorn Volley, Invocation, Enrage; Grinniblix announces; 1 in 6 a Black Lotus | not extracted (the extractor misses it); no casts | GAP |
-| `go_beached_quest` | 175226, 175227, 175230, 175233, 176190, 176191 ... | Darkshore beached sea creatures: accepting quests 4722-4733 gives the item (12289 / 12292 / 12242) | no script | GAP |
-| `go_dusty_rug` | 1728 | Hillsbrad Dusty Rug: on quest reward the farmers walk to the tainted keg and drink | no script | GAP |
-| `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | GAP |
-| `go_mark_of_detonation` | 177668 | EPL Mark of Detonation: the explosives spell kills the nearest scourge structure trigger, credit, fires | no script | GAP |
+| `go_beached_quest` | 175226, 175227, 175230, 175233, 176190, 176191 ... | Darkshore beached sea creatures: accepting quests 4722-4733 gives the item (12289 / 12292 / 12242) | no script | PORTED |
+| `go_dusty_rug` | 1728 | Hillsbrad Dusty Rug: on quest reward the farmers walk to the tainted keg and drink | no script | PORTED |
+| `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | PORTED |
+| `go_mark_of_detonation` | 177668 | EPL Mark of Detonation: the explosives spell kills the nearest scourge structure trigger, credit, fires | no script | PORTED |
 | `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | GAP |
 | `go_suppression` | 179784 | Blackwing Lair's Suppression Device: used, disables for a while, otherwise vents every 30-120 s a trap spell (hurts the Lashlayer room) | no script | GAP |
 | `LazyPeons` | 10556 | Lazy Peons (Durotar, Lazy Peons 5441): sleep aura, wake_up spell gives credit and the peon walks to the lumber pile, works 2 min, goes back to sleep | no script | GAP |
@@ -38,55 +38,55 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `mob_restless_soul` | 11122 | Stratholme Restless Soul (Ghost Hunting): hit by the Egan's Blaster 17368 it dies 5 s later, credits the shooter, leaves a Freed Soul that follows him | no script | GAP |
 | `mob_rotting_maggot` | 16057 | same struct without the Retching Plague | PORTED 2027-01-01: as the Diseased Maggot without the plague | PORTED |
 | `mob_shadow_fissure` | 16129 | Kel'Thuzad's Shadow Fissure: 3 s after it appears Void Blast, gone 2.25 s later | PORTED 2027-01-01: Void Blast 27812 (added to the pack) 3 s after it appears, despawn 2.25 s later | PORTED |
-| `mob_yenniku` | 2530 | Yenniku (Stranglethorn 592): hit by the Bloodscalp's... spell 3607 under quest 592, stunned friendly 60 s, then hostile again | no script | GAP |
+| `mob_yenniku` | 2530 | Yenniku (Stranglethorn 592): hit by the Bloodscalp's... spell 3607 under quest 592, stunned friendly 60 s, then hostile again | no script | PORTED |
 | `mobs_spectral_ghostly_citizen` | 10384, 10385 | Spectral / Ghostly Citizen: Haunting Phantoms every 20 s; tagged by the Blaster it dies in 5 s and 1 in n leaves a Restless Soul; emotes (dance, rude, wave, ...) get replies | no script | GAP |
 | `npc_captured_arkonarin` | 11016 | Captured Arko'narin (Felwood) escort | item 2 in PARITY_REMAINING | GAP |
-| `npc_caravan_mule` | 16232 | EPL Caravan mule: passive until attacked; the whole caravan turns hostile together | no script | GAP |
+| `npc_caravan_mule` | 16232 | EPL Caravan mule: passive until attacked; the whole caravan turns hostile together | no script | PORTED |
 | `npc_cork_gizelton` | 11625 | Cork Gizelton (Desolace): caravan escort | item 3 in PARITY_REMAINING | GAP |
-| `npc_enraged_foulweald` | 12921 | Ashenvale Enraged Foulweald (Totem Mound event): Corrupted Strength, walks to Karang's banner and destroys it | no script | GAP |
+| `npc_enraged_foulweald` | 12921 | Ashenvale Enraged Foulweald (Totem Mound event): Corrupted Strength, walks to Karang's banner and destroys it | no script | PORTED |
 | `npc_Geologist_Larksbane` | 15183 | Silithus Geologist Larksbane: the Field Duty / crystal quest talk, ~15 timed lines and the crystal objects | no script | GAP |
-| `npc_guard_didier` | 16226 | EPL Guard Didier: when the mule dies he walks home, says and leaves | no script | GAP |
-| `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | GAP |
+| `npc_guard_didier` | 16226 | EPL Guard Didier: when the mule dies he walks home, says and leaves | no script | PORTED |
+| `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | PORTED |
 | `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | no script | GAP |
 | `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | GAP |
 | `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
-| `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | GAP |
+| `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | PORTED |
 | `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |
 | `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | GAP |
 | `npc_rigger_gizelton` | 11626 | Rigger Gizelton: quest accept resumes Cork's path | item 3 in PARITY_REMAINING | GAP |
 | `npc_shakes_o_breen` | 2610 | Shakes O'Breen (Arathi) escort | item 1 in PARITY_REMAINING: not in ESC2 (the extractor misses the struct) | GAP |
-| `npc_threshwackonator` | 6669 | Threshwackonator (Darkshore): follower - gossip starts it, hostile at Gelkak | no script | GAP |
+| `npc_threshwackonator` | 6669 | Threshwackonator (Darkshore): follower - gossip starts it, hostile at Gelkak | no script | PORTED |
 | `npc_unstable_corpse` | 10480 | Scholomance Unstable Corpse: Dark Plague aura on aggro (12038), Explosion on death | no script | GAP |
 | `spirit_of_naxxramas_ai` | 16164, 16449 | Spirit of Naxxramas: Shadow Bolt Volley every 10 s, a portal 5 s into the fight (summon 16420 + 28384), leaves with it | PORTED 2027-01-01: Shadow Bolt Volley from the pack spell list (extractor fixed, add_boss_script_casts.py), stealth detection, Portal of Shadows 5 s into the fight (gone with him); not ported: the summoner visual 28383 | PORTED |
 | `dark_touched_warriorAI` | 16156 | Dark Touched Warrior (Naxxramas horse riders): at 50 % health flees to the nearest 16067 horse | PORTED 2027-01-01: at 50 % health runs once to the nearest Skeletal Steed within 100 yd (offline_naxx.cpp) | PORTED |
 | `go_anub_door` | 181126 | Anub'Rekhan's door: the first use makes him greet / taunt, the door then cannot be used | PORTED 2027-01-01: first use: Anub'Rekhan greets or taunts (random of five lines), then the door takes no more uses (offline_objects.cpp / offline_naxx.cpp) | PORTED |
 | `go_bay_of_storms` | 180670 | Azshara Bay of Storms object: plays an animation 0..2 every 3-8 s | cosmetic | GAP (minor) |
-| `go_containment_coffer` | 122088 | Containment coffer: despawns after 20 s | object stays up (cosmetic) | GAP (minor) |
-| `go_corrupted_plant` | 164885, 164886, 164887, 164888, 171939, 171942 ... | Felwood corrupted plants: quest reward lets the plant be cleansed | no script | GAP (minor) |
-| `go_door_lever_dm` | 101833 | Deadmines lever: refuses when the Defias door is open | no script | GAP (minor) |
-| `go_forged_seal` | 175322 | Dustwallow forged seal: despawns after 3 min | no script (objects stay) | GAP (minor) |
+| `go_containment_coffer` | 122088 | Containment coffer: despawns after 20 s | object stays up (cosmetic) | PORTED |
+| `go_corrupted_plant` | 164885, 164886, 164887, 164888, 171939, 171942 ... | Felwood corrupted plants: quest reward lets the plant be cleansed | no script | PORTED |
+| `go_door_lever_dm` | 101833 | Deadmines lever: refuses when the Defias door is open | no script | PORTED |
+| `go_forged_seal` | 175322 | Dustwallow forged seal: despawns after 3 min | no script (objects stay) | PORTED |
 | `go_herod_lever` | 101855 | Scarlet Monastery lever: toggles Herod's door 101854 | FALSE POSITIVE in part: the door is opened at Herod's death (offline_ek_dungeons.cpp); the lever is not | GAP (minor) |
-| `go_panther_cage` | 176195 | Thousand Needles cage: opening during quest 5151 frees an Enraged Panther that attacks | no script | GAP (minor) |
-| `go_sandworm_base` | 180795 | AQ sandworm base: first use plays the animation, the second removes it | no script | GAP (minor) |
+| `go_panther_cage` | 176195 | Thousand Needles cage: opening during quest 5151 frees an Enraged Panther that attacks | no script | PORTED |
+| `go_sandworm_base` | 180795 | AQ sandworm base: first use plays the animation, the second removes it | no script | PORTED |
 | `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not | GAP (minor) |
-| `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | GAP (minor) |
-| `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | GAP (minor) |
+| `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | PORTED |
+| `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | PORTED |
 | `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | no script | GAP (minor) |
 | `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | GAP (minor) |
 | `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | PORTED 2027-01-01: colour at once and every 9-12 s in combat (spells 28987-28990, added to the pack), scale 2, call for help 10 yd; not ported: UpdateEntry (stats / faction of the named slime; only the look changes) | PORTED |
-| `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | GAP (minor) |
-| `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | GAP (minor) |
-| `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | GAP (minor) |
-| `npc_goblin_land_mine` | 7527 | Goblin Land Mine: armed after 10 s, detonates within 5 yd of an enemy, gone in 70 s | no script | GAP (minor) |
+| `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | PORTED |
+| `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | PORTED |
+| `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | PORTED |
+| `npc_goblin_land_mine` | 7527 | Goblin Land Mine: armed after 10 s, detonates within 5 yd of an enemy, gone in 70 s | no script | PORTED |
 | `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | no script | GAP (minor) |
-| `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | GAP (minor) |
-| `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | GAP (minor) |
+| `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | PORTED |
+| `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | PORTED |
 | `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | GAP (minor) |
-| `npc_screecher_spirit` | 8612 | Feralas Screecher Spirit: gossip text 2039, credit, becomes unselectable | no script | GAP (minor) |
-| `npc_shahram` | 10718 | Shahram: casts a blessing / curse of Shahram on the player, then leaves | no script (the Shahram quest item summon) | GAP (minor) |
+| `npc_screecher_spirit` | 8612 | Feralas Screecher Spirit: gossip text 2039, credit, becomes unselectable | no script | PORTED |
+| `npc_shahram` | 10718 | Shahram: casts a blessing / curse of Shahram on the player, then leaves | no script (the Shahram quest item summon) | PORTED |
 | `npc_spectral_projection` | 11263 | Scholomance Spectral Projection (Viewing Room): when hit by Projection Leech the caster heals 1000 and it vanishes | no script | GAP (minor) |
-| `npc_target_dummy` | 2673, 2674, 12426, 16111 | Engineering target dummies: spawn effect, passive spell, vanish after 15 s | no script | GAP (minor) |
-| `TotemGlebe` | 5925 | Totem of Glebe: removes any aura but its own buff | no script | GAP (minor) |
+| `npc_target_dummy` | 2673, 2674, 12426, 16111 | Engineering target dummies: spawn effect, passive spell, vanish after 15 s | no script | PORTED |
+| `TotemGlebe` | 5925 | Totem of Glebe: removes any aura but its own buff | no script | PORTED |
 | `npc_ame01` | 9623 | Ame 01 (Un'Goro): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
 | `npc_arei` | 9598 | Arei (Felwood) escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
 | `npc_dalinda_malem` | 5644 | Dalinda Malem (Desolace): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |

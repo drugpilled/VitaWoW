@@ -583,40 +583,43 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     o.creatures = o.players = o.transports = true;
     o.dungeons = false;
     int problems = 0;
+    std::vector<std::string> problemList;   // what each problem was, printed again at the very end (the log's last lines)
+    std::vector<std::string> warnings;      // client data that is absent or unreadable: the rest still ships
+    auto problem = [&](const std::string& what) { ++problems; problemList.push_back(what); };
 
     // ---- 1. interface pack and the text files
     if (ao.ui) {
         std::printf("== interface (ui.w3dp) and texts\n");
         uo.out = folder + "ui.w3dp";
         uo.gameVersion = o.gameVersion;
-        if (!convertUi(uo, data, o.verbose)) ++problems;
+        if (!convertUi(uo, data, o.verbose)) problem("convertUi");
     }
     {
         // Every export gates the run: a missing table or an unwritable file is a problem, never
         // a "successful" set with a stale or absent table left in the folder.
-        if (!exportSpellNames(data, folder + "spells.txt", o.verbose)) ++problems;
-        if (!exportEnchants(data, folder + "spells.txt", o.verbose)) ++problems;
-        if (!exportRandProps(data, folder + "spells.txt", o.verbose)) ++problems;
-        if (!exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose)) ++problems;
-        if (!exportFactions(data, folder + "factions.txt", o.verbose)) ++problems;
-        if (!exportTalents(data, folder + "talents.txt", o.verbose)) ++problems;
-        if (!exportSkills(data, folder + "skills.txt", o.verbose)) ++problems;
-        if (!exportRecipes(data, folder + "recipes.txt", o.verbose)) ++problems;
-        if (!exportTaxi(data, folder + "taxi.txt", o.verbose)) ++problems;
-        if (!exportLocks(data, folder + "locks.txt", o.verbose)) ++problems;
-        if (!exportSpellIndex(data, folder + "spellidx.txt", o.verbose)) ++problems;
-        if (!exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose)) ++problems;
-        if (!exportSafeLocs(data, folder + "safelocs.txt", o.verbose)) ++problems;
-        if (!exportEmotes(data, folder + "emotes.txt", o.verbose)) ++problems;
-        if (!exportSky(data, folder + "sky.txt", o.verbose)) ++problems;
-        if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) ++problems;
-        if (!exportGlobalStrings(data, folder + "globalstrings.txt", o.verbose)) ++problems;
+        if (!exportSpellNames(data, folder + "spells.txt", o.verbose)) problem("exportSpellNames");
+        if (!exportEnchants(data, folder + "spells.txt", o.verbose)) problem("exportEnchants");
+        if (!exportRandProps(data, folder + "spells.txt", o.verbose)) problem("exportRandProps");
+        if (!exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose)) problem("exportSpellDescriptions");
+        if (!exportFactions(data, folder + "factions.txt", o.verbose)) problem("exportFactions");
+        if (!exportTalents(data, folder + "talents.txt", o.verbose)) problem("exportTalents");
+        if (!exportSkills(data, folder + "skills.txt", o.verbose)) problem("exportSkills");
+        if (!exportRecipes(data, folder + "recipes.txt", o.verbose)) problem("exportRecipes");
+        if (!exportTaxi(data, folder + "taxi.txt", o.verbose)) problem("exportTaxi");
+        if (!exportLocks(data, folder + "locks.txt", o.verbose)) problem("exportLocks");
+        if (!exportSpellIndex(data, folder + "spellidx.txt", o.verbose)) problem("exportSpellIndex");
+        if (!exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose)) problem("exportAreaTriggers");
+        if (!exportSafeLocs(data, folder + "safelocs.txt", o.verbose)) problem("exportSafeLocs");
+        if (!exportEmotes(data, folder + "emotes.txt", o.verbose)) problem("exportEmotes");
+        if (!exportSky(data, folder + "sky.txt", o.verbose)) problem("exportSky");
+        if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) problem("exportGlueTexts");
+        if (!exportGlobalStrings(data, folder + "globalstrings.txt", o.verbose)) problem("exportGlobalStrings");
     }
     // ---- 2. sound
     if (ao.sound) {
         std::printf("== sound\n");
         so.outDir = folder + "sound";
-        if (!convertSound(so, data, o.verbose)) ++problems;
+        if (!convertSound(so, data, o.verbose)) problem("convertSound");
     }
 
     // ---- 3. the maps, their assets into the pool
@@ -658,6 +661,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         auto rank = [](uint32_t id) { return id == 0 ? 0 : id == 1 ? 1 : 2; };
         return rank(a.first) != rank(b.first) ? rank(a.first) < rank(b.first) : a.first < b.first;
     });
+    size_t tilesLost = 0;
     size_t planTotal = 0, planDone = 0;   // the progress bar of the GUI: "@progress done total", one line per tile (an instance counts as one)
     for (const auto& [id, dir] : list) planTotal += isDungeonMap(data, dir) ? 1 : std::max<size_t>(1, mapTiles(data, dir).size());
     for (const auto& [id, dir] : list) {
@@ -685,7 +689,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
             std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
             if (!convertDungeon(m, data, mp, st)) {
                 std::printf("  map %u (%s): FAILED to convert, not shipped\n", id, dir.c_str());
-                failedMaps.push_back({id, dir}); ++problems; continue;
+                failedMaps.push_back({id, dir}); problem("map " + std::to_string(id) + " (" + dir + "): its instance building did not convert"); continue;
             }
         } else {
             std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
@@ -695,7 +699,10 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 const bool knownEmpty = id == 35 || id == 44;
                 std::printf("  map %u (%s): no tiles in this client, %s\n", id, dir.c_str(),
                             knownEmpty ? "skipped (known empty)" : "FAILED, not shipped");
-                if (!knownEmpty) { failedMaps.push_back({id, dir}); ++problems; }
+                if (!knownEmpty) {   // this client has no files for the map (a trimmed or modified client): the rest still ships
+                    failedMaps.push_back({id, dir});
+                    warnings.push_back("map " + std::to_string(id) + " (" + dir + "): no map files in this client");
+                }
                 continue;
             }
             std::printf("== map %u (%s): %zu tiles\n", id, dir.c_str(), tiles.size());
@@ -707,7 +714,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
                 progress(true, "map %u %s: tile %zu/%zu (%d_%d), %zu models, %zu buildings, %zu textures so far", id, dir.c_str(), k,
                          tiles.size(), tx, ty, st.modelsOk, st.wmoOk, st.texturesOk);
-                if (!convertTile(m, data, mp, st)) ++problems;
+                if (!convertTile(m, data, mp, st)) problem("convertTile");
             }
         }
         trace("map %u (%s): collision", id, dir.c_str());
@@ -730,12 +737,12 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         trace("map %u (%s): writing", id, dir.c_str());
         if (st.tiles == tilesBefore) {
             std::printf("  map %u (%s): nothing converted, FAILED, not shipped\n", id, dir.c_str());
-            failedMaps.push_back({id, dir}); ++problems;
+            failedMaps.push_back({id, dir}); problem("map " + std::to_string(id) + " (" + dir + "): nothing converted");
             continue;
         }
         if (!mp.write(file)) {
             std::fprintf(stderr, "cannot write %s\n", file.c_str());
-            failedMaps.push_back({id, dir}); ++problems;
+            failedMaps.push_back({id, dir}); problem("cannot write " + file);
             continue;
         }
         FILE* f = std::fopen(file.c_str(), "rb");
@@ -756,12 +763,12 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("== creatures, players, items, ships, game objects\n");
     trace("creatures, players, items, ships, game objects");
     resetMapState(st);
-    if (!convertCreatures(o, data, pool, st)) ++problems;
+    if (!convertCreatures(o, data, pool, st)) problem("convertCreatures");
     convertGlueScenes(o, data, pool, st);   // stage 5.29: login / character screen scenes (plain backgrounds if absent)
-    if (o.spellFx && !convertSpellEffects(o, data, pool, st)) ++problems;   // stage 5.33: what spells look like
+    if (o.spellFx && !convertSpellEffects(o, data, pool, st)) problem("convertSpellEffects");   // stage 5.33: what spells look like
     convertSkyboxes(o, data, pool, st);   // 6.61: the zones' sky models
-    if (!convertWaterLight(o, data, pool)) ++problems;
-    if (!exportTransports(data, folder + "transports.txt", o.verbose)) ++problems;
+    if (!convertWaterLight(o, data, pool)) problem("convertWaterLight");
+    if (!exportTransports(data, folder + "transports.txt", o.verbose)) problem("exportTransports");
 
     // ---- 5. the pool
     trace("writing the pool");
@@ -811,11 +818,22 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());
-        problems += printPackInfo(d.file) != 0;
+        if (printPackInfo(d.file) != 0) problem("pack check failed: " + d.file);
     }   // checks their references into the pool too, still in the staging folder
+    auto printWarnings = [&] {
+        if (warnings.empty() && !tilesLost) return;
+        std::printf("  WARNING: this client lacks some data, so the following is LEFT OUT of the conversion (everything else was converted):\n");
+        for (const std::string& w : warnings) std::printf("  WARNING: %s\n", w.c_str());
+        if (tilesLost > 20) std::printf("  WARNING: and %zu more unreadable tiles (%zu in all)\n", tilesLost - 20, tilesLost);
+        std::printf("  WARNING: use an unmodified 1.12.1 client Data folder to get those maps; the game refuses to enter a map it has no pack for\n");
+    };
+    printWarnings();
     if (problems) {
         std::printf("  NOT done: %d problem(s) above; the previous conversion in %s was left untouched and the staging folder was discarded\n",
                     problems, staging.out.c_str());
+        for (const std::string& w : problemList) std::printf("  PROBLEM: %s\n", w.c_str());
+        for (const std::string& w : warnings) std::printf("  (also: %s)\n", w.c_str());
+        std::printf("  Send this log (the log_all.txt in the output folder) with a bug report; the PROBLEM lines above say what stopped it.\n");
         return 4;
     }
     const int committed = commitStaging(staging, ao.maps.empty());
@@ -839,6 +857,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
             std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
                         outFolder.c_str(), versionFolder);
     }
+    printWarnings();   // last lines of the log
     if (!ao.maps.empty())
         std::printf("  note: a partial --maps conversion: delete stale commonu*.w3dp or map*u*.w3dp update overlays next to the packs, they are stale over a reconvert\n");
     else

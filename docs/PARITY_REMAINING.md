@@ -161,11 +161,19 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     creatures do not fight or follow through it; a cast is finished standing still; autocast follows the pet
     classification and ally set; charm end clears every attacker's threat (not only the current swinger's),
     interrupts its cast, and dismiss/abandon uncharms; attack/stay/follow orders keep HandlePetCommand's
-    semantics (shared with real pets, which gain the same stay/returning rules). STILL OPEN: default autocast
-    states per demon spell, Eyes of the Beast control depth (section 3 item 18), a charmed creature's PvP flag
-    clearing and warlock-demon pet number/name timestamp (no PvP flag or pet-number field for it here), dummy
-    summon-possessed auras (126/6272/11403) not stripped on charm, positive autocast's enemy-target case
-    (GetAttackerForHelper), and pet stay's 5 yd pick radius (charmed uses melee reach, pets still 5 yd).
+    semantics (shared with real pets, which gain the same stay/returning rules). Leftovers closed 2027-01-01
+    (branch parity/r6-pet-leftovers, test ONLY_R4CHARMED): pet stay picks only melee-reach targets
+    (PetAI::CanAttack / SelectNextTarget, was 5 yd; a commanded attack still chases); charm/possess strips the
+    dummy summon-possessed auras 126/6272/11403 on apply (HandleModCharm / ModPossess); positive autocast tries
+    the enemy first (GetAttackerForHelper: the pet's victim or attacker, else the owner's) for a spell that can
+    be aimed at any unit, so Devour Magic on autocast strips an enemy buff, and a dispel is only spent where
+    there is something to dispel. Default autocast states per demon spell verified against Pet::AddSpell:
+    upstream has no per-spell default table (ACT_DECIDE resolves disabled for every non-passive), so the manual
+    list in petLearnSpells (damage/taunt/buff spells on; Sacrifice, Seduction, Suffering, Devour Magic, Spell
+    Lock, Phase Shift, Paranoia, Soothing Kiss, Lesser Invisibility off) stays as the deliberate approximation
+    PARITY_AUDIT P3 recorded, now pinned by test. STILL OPEN: Eyes of the Beast control depth (section 3
+    item 18), a charmed creature's PvP flag clearing and warlock-demon pet number/name timestamp (no PvP flag
+    or pet-number field for it here).
     (Autocast and react persist across dismiss and relog, save 46, current and stabled pets; Ritual of Doom /
     Infernal break-free timers are not a gap - see section 3 item 18.)
 15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
@@ -345,9 +353,10 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
-18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI
-    parity done 2027-01-01 except the leftovers named in section 1 item 14 (PvP flag, demon pet number, dummy
-    auras, positive-autocast enemy target, pet stay radius). Done (remainders 14): react / autocast persist across dismiss and
+18. Pets (P1-P4): Eyes of the Beast control depth; charmed-creature PetAI
+    parity done 2027-01-01 except the leftovers named in section 1 item 14 (PvP flag, demon pet number;
+    dummy auras, positive-autocast enemy target and pet stay radius closed 2027-01-01, default autocast
+    verified - upstream has no per-spell table, the manual list is deliberate). Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
     (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
     resummon in one session. Infernal enslavement is a gap, now closed: vMaNGOS's WarlockInfernoScript (src/scripts/spells/spell_warlock.cpp:239-257)

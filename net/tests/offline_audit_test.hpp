@@ -15108,6 +15108,102 @@ static int parityAuditTestsR4Charmed(const WorldData& data) {
           "follow order drops the fight and returns");
     order(3, 0);   // dismiss: uncharm
     CHECK(held->charmedBy == 0 && held->victim == p->guid, "dismiss order uncharms it onto the holder");
+    // item 14 leftovers (r6): charm strips the dummy summon-possessed auras
+    // (HandleModCharm / ModPossess: 126 / 6272 / 11403 on apply)
+    held->victim = held->target = 0; foe->victim = foe->target = 0; foe2->victim = foe2->target = 0;
+    uint32_t dummy = 0;
+    for (uint32_t id : {126u, 6272u, 11403u}) {
+        const SpellInfo* si = data.spellInfo(id);
+        if (!si) continue;
+        for (int k = 0; k < 3 && !dummy; ++k)
+            if (si->effect[k] == 6) { w.addEngineAura(*held, *held, *si, k, w.effectValue(*held, *si, k, 0), h.now); dummy = id; }
+        if (dummy) break;
+    }
+    CHECK(dummy && w.engineHasAuraForTest(*held, dummy), "a dummy summon-possessed aura (%u) is up on it", dummy);
+    w.charmApplied(*p, *held, h.now);
+    CHECK(dummy && !w.engineHasAuraForTest(*held, dummy), "charm strips the dummy summon-possessed aura");
+    w.charmRemoved(*held, h.now);
+    held->victim = held->target = 0;
+    // default autocast per demon spell: upstream has no per-spell table (Pet::AddSpell
+    // ACT_DECIDE disables every non-passive), so the manual list is pinned as-is
+    {
+        struct Want { uint32_t entry; const char* name; bool on; };
+        const Want wants[] = {
+            {416, "Firebolt", true}, {416, "Blood Pact", true}, {416, "Fire Shield", true}, {416, "Phase Shift", false},
+            {1860, "Torment", true}, {1860, "Sacrifice", false}, {1860, "Consume Shadows", true}, {1860, "Suffering", false},
+            {1863, "Lash of Pain", true}, {1863, "Soothing Kiss", false}, {1863, "Seduction", false}, {1863, "Lesser Invisibility", false},
+            {417, "Devour Magic", false}, {417, "Spell Lock", false}, {417, "Paranoia", false}, {417, "Tainted Blood", true},
+        };
+        for (uint32_t entry : {416u, 1860u, 1863u, 417u}) {
+            Entity* demon = w.summonFor(*p, entry, 1, 0, -1, h.now);
+            CHECK(demon && demon->entry == entry, "demon %u summoned for its default autocast", entry);
+            if (!demon) continue;
+            for (const Want& want : wants) if (want.entry == entry) {
+                bool found = false, on = false;
+                for (int i = 0; i < 4; ++i) {
+                    const SpellInfo* si = demon->petSpells[i] ? data.spellInfo(demon->petSpells[i]) : nullptr;
+                    if (si && si->name == want.name) { found = true; on = (demon->petAutocast & (1u << i)) != 0; }
+                }
+                CHECK(found && on == want.on, "demon %u: %s autocast default %s", entry, want.name, want.on ? "on" : "off");
+            }
+        }
+    }
+    // positive autocast's enemy case (GetAttackerForHelper): a Felhunter with Devour
+    // Magic on autocast strips the enemy's buff first, and only cleanses its owner
+    // once the enemy has nothing to dispel
+    {
+        Entity* fel = w.petOf(*p);
+        CHECK(fel && fel->entry == 417, "the Felhunter is out for Devour Magic");
+        const SpellInfo* fort = data.spellInfo(1243);   // Power Word: Fortitude (magic buff)
+        const SpellInfo* swp = data.spellInfo(589);     // Shadow Word: Pain (magic debuff)
+        CHECK(fort && swp && fort->dispel == 1 && swp->dispel == 1, "a magic buff and debuff to dispel");
+        if (fel && fort && swp) {
+            fel->petAutocast = 0;
+            for (int i = 0; i < 4; ++i) {
+                const SpellInfo* si = fel->petSpells[i] ? data.spellInfo(fel->petSpells[i]) : nullptr;
+                if (si && si->name == "Devour Magic") fel->petAutocast = (uint8_t)(1u << i);
+            }
+            fel->x = p->x; fel->y = p->y + 2; fel->z = p->z; fel->victim = fel->target = 0;
+            fel->power = (int32_t)fel->maxPower;
+            foe->x = p->x + 8; foe->y = p->y; foe->z = p->z; foe->victim = foe->target = p->guid;
+            for (int k = 0; k < 3; ++k) if (fort->effect[k] == 6) w.addEngineAura(*foe, *foe, *fort, k, w.effectValue(*foe, *fort, k, 0), h.now);
+            for (int k = 0; k < 3; ++k) if (swp->effect[k] == 6) w.addEngineAura(*foe, *p, *swp, k, w.effectValue(*foe, *swp, k, 0), h.now);
+            CHECK(w.engineHasAuraForTest(*foe, 1243) && w.engineHasAuraForTest(*p, 589), "enemy buffed, owner debuffed");
+            fel->petNextThinkMs = 0;
+            w.tickPet(*fel, h.now + 1000);
+            CHECK(!w.engineHasAuraForTest(*foe, 1243), "Devour Magic autocast strips the enemy's buff first");
+            CHECK(w.engineHasAuraForTest(*p, 589), "the owner's debuff waits (one cast, enemy first)");
+            fel->petNextThinkMs = 0; fel->victim = fel->target = 0;
+            w.tickPet(*fel, h.now + 10000);   // past Devour Magic's cooldown; enemy has nothing left
+            CHECK(!w.engineHasAuraForTest(*p, 589), "with nothing on the enemy, Devour Magic cleanses the owner");
+            foe->victim = foe->target = 0;
+        }
+    }
+    // pet stay's pick radius is melee reach, not 5 yd (PetAI::CanAttack at stay)
+    {
+        Entity* vw = w.summonFor(*p, 1860, 1, 0, -1, h.now);
+        CHECK(vw && vw->entry == 1860, "the Voidwalker is out for stay");
+        if (vw) {
+            vw->x = p->x; vw->y = p->y + 2; vw->z = p->z; vw->victim = vw->target = 0; vw->petAutocast = 0;
+            vw->petCommand = 0; vw->petStaySet = true; vw->petStayX = vw->x; vw->petStayY = vw->y; vw->petStayZ = vw->z;
+            vw->petCommandAttack = false; vw->petReturning = vw->petCommandFollow = false;
+            const float reach = w.meleeReachOf(*vw, *foe);   // CanReachWithMeleeAutoAttack, floored at 5 yd
+            CHECK(reach >= 5.0f && reach < 7.0f, "stay: melee reach is the combat-reach sum floored at 5 (%.2f)", reach);
+            foe->x = vw->x + reach + 0.5f; foe->y = vw->y; foe->z = vw->z; foe->victim = foe->target = p->guid;
+            vw->petNextThinkMs = 0;
+            w.tickPet(*vw, h.now + 11000);
+            CHECK(vw->victim == 0, "stay: an attacker just past melee reach is not picked");
+            foe->x = vw->x + reach - 0.5f;
+            vw->petNextThinkMs = 0;
+            w.tickPet(*vw, h.now + 11250);
+            CHECK(vw->victim == foe->guid, "stay: what comes within melee reach is fought");
+            vw->victim = vw->target = 0; foe->x = vw->x + reach + 0.5f; vw->petCommandAttack = true;
+            vw->petNextThinkMs = 0;
+            w.tickPet(*vw, h.now + 11500);
+            CHECK(vw->victim == foe->guid, "stay + commanded attack: the out-of-reach target is taken");
+            foe->victim = foe->target = 0;
+        }
+    }
     held->x = p->x + 90; foe->x = p->x + 95; foe2->x = p->x + 97;
     held->victim = foe->victim = foe2->victim = 0;
     return fails ? 1 : 0;

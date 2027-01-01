@@ -20,6 +20,15 @@ constexpr uint32_t kFieldFaction = 35, kFieldCharmedBy = 10;   // UNIT_FIELD_FAC
 // ---------------------------------------------------------------- Mind Control
 void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     if (target.objType != 3 || target.self || target.bot || target.petOwner || target.charmedBy || !(caster.self || caster.bot)) return;
+    // HandleModCharm / ModPossess, on apply: the dummy auras of the summon-possessed
+    // spells (126 Eye of Kilrogg, 6272 Eye of Yesmur, 11403 Dream Vision) are stripped
+    // from the held creature - removing one is what unsummons its eye upstream
+    // (HandleAuraDummy), so a held creature does not keep an eye of its own up
+    if (auto it = spellState_.find(target.guid); it != spellState_.end())
+        for (int i = it->second.auraCount - 1; i >= 0; --i)
+            if (it->second.auras[i].spell == 126 || it->second.auras[i].spell == 6272 ||
+                it->second.auras[i].spell == 11403)
+                removeEngineAura(target, i, false, nowMs);
     target.charmedBy = caster.guid;
     target.charmFaction = target.faction;
     target.faction = caster.faction;
@@ -181,7 +190,7 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     if (!t && !disabled && !pacified && e.petReact != 0 && !(e.petReturning && e.petCommandFollow)) {
         auto pickable = [&](Entity& o) {
             return o.used && o.objType == 3 && o.alive() && &o != &e && canAttack(e, o) &&
-                   !breakableCc(o) && (!e.petStaySet || inMeleeRange(e, o));
+                   !breakableCc(o) && (!e.petStaySet || std::hypot(e.x - o.x, e.y - o.y) <= meleeReachOf(e, o));   // CanReachWithMeleeAutoAttack
         };
         for (Entity& o : pool_)
             if (pickable(o) && o.victim == e.guid) { t = &o; break; }
@@ -246,6 +255,39 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
             if (fireShield) combatOnly = false;
             if (combatOnly && !t) continue;
             const bool selfSpell = sp->targetA[0] == 1 && sp->targetB[0] == 0;
+            // PetAI::UpdateAI, positive spells: the enemy case first (its own
+            // GetAttackerForHelper, else its holder's) for a spell that can be aimed
+            // at any unit (TARGET_UNIT - a held priest's Dispel Magic strips the
+            // enemy's buff before it cleanses the party); a dispel only where there
+            // is something to dispel (SPELL_FAILED_NOTHING_TO_DISPEL)
+            auto dispellable = [&](const Entity& dst, bool enemy) {
+                bool dispel = false;
+                for (int k = 0; k < 3; ++k) if (sp->effect[k] == 38) {   // SPELL_EFFECT_DISPEL
+                    dispel = true;
+                    const UnitSpellState* dstSt = spellStateIf(dst);
+                    if (!dstSt) continue;
+                    for (int i = 0; i < dstSt->auraCount; ++i) {
+                        if (dstSt->auras[i].passive || dstSt->auras[i].positive != enemy) continue;
+                        const SpellInfo* as = data_->spellInfo(dstSt->auras[i].spell);
+                        if (as && (int32_t)as->dispel == sp->miscValue[k]) return true;
+                    }
+                }
+                return !dispel;
+            };
+            bool unitTarget = false;
+            for (int k = 0; k < 3; ++k) unitTarget = unitTarget || sp->targetA[k] == 25 || sp->targetB[k] == 25;   // TARGET_UNIT
+            if (unitTarget && !selfSpell && !instakill) {
+                auto attackerForHelper = [&](const Entity& who) -> Entity* {
+                    if (Entity* v = who.victim ? entity(who.victim) : nullptr; v && v->alive()) return v;
+                    for (Entity& o : pool_)
+                        if (o.used && o.objType == 3 && o.alive() && o.victim == who.guid) return &o;
+                    return nullptr;
+                };
+                Entity* enemy = attackerForHelper(e);
+                if (!enemy) enemy = attackerForHelper(*owner);
+                if (enemy && enemy->alive() && canAttack(e, *enemy) && dispellable(*enemy, true) &&
+                    castSpell(e, sp->id, enemy->guid, nullptr, nowMs, false, 0) == 0) break;
+            }
             Entity* allies[2 + kMaxGroup]; int nAllies = 0;
             if (selfSpell) allies[nAllies++] = &e;
             else if (instakill) allies[nAllies++] = owner;
@@ -265,6 +307,7 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
                 }
                 if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
                 if (hasAuraFrom(*dst, sp->id)) continue;
+                if (!dispellable(*dst, false)) continue;
                 cast = castSpell(e, sp->id, dst->guid, nullptr, nowMs, false, 0) == 0;
             }
             if (cast) break;

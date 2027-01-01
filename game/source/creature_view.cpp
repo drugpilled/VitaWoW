@@ -351,6 +351,23 @@ AnimChoice UnitAnimator::updateGo(const uint8_t* blob, const CreatureSeen& c, ui
     float t;
     bool loop = true;
     const W3dAnimSeq* ts = seqAt(blob, trans);
+    // A custom animation (SMSG_GAMEOBJECT_CUSTOM_ANIM): upstream ids 0, 1, 2 are the model's own
+    // AnimateCustom0/1/2 sequences, kept in the converted blob in model order when the converter
+    // retained them. Play that sequence once from when it arrived; if the blob has no such
+    // sequence, fall through to the state pose. (Which sequences survive conversion is a
+    // converter-data question; nothing here can invent one the blob does not carry.)
+    if (c.goCustomAnimMs && c.goCustomAnimId < 3) {
+        if (const W3dAnimSeq* cs = seqAt(blob, (int)c.goCustomAnimId);
+            cs && cs->durationMs && (uint32_t)(nowMs - c.goCustomAnimMs) < cs->durationMs) {
+            a.seq = (int)c.goCustomAnimId;
+            a.loop = false;
+            a.rate = 1.0f;
+            seq_ = a.seq;
+            timeMs_ = (float)(uint32_t)(nowMs - c.goCustomAnimMs);
+            a.animId = cs->animId;
+            return a;
+        }
+    }
     if (ts && ts->durationMs && c.goStateMs && (uint32_t)(nowMs - c.goStateMs) < ts->durationMs) {   // the change we just saw
         s = trans;
         t = (float)(uint32_t)(nowMs - c.goStateMs);

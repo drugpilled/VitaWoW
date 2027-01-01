@@ -12,12 +12,16 @@
 //
 // In-house: the data gives Draw Spirit no radius (it falls to the spell's own range, 0 yd), so it reaches the whole group
 // within 100 yd; the shades appear at once instead of invisible for 2.5 s; the cones are chosen here (the engine has no
-// "in cone 54" target type). Which dragon stands where (the permutation, event 66) is not modelled: each stands as its
-// own spawn.
+// "in cone 54" target type). Event 66 (HardcodedEvents::DragonsOfNightmare) is modelled below: the saved permutation
+// decides which dragon stands at each spawn, and once all four are dead the event stops after its 20 checks and the
+// dragons stay away for a rolled 4-7 days. Upstream's check cadence is the game-event scheduler's; here one check a
+// minute is used, so the 20 checks are a 20-minute loot window. A partial kill is session state only (open-world
+// deaths are not persisted), so logging out with some dragons alive brings the dead ones back on the next login.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 #include "offline_core.hpp"
 
@@ -43,6 +47,77 @@ inline bool isDragon(uint32_t e) { return e >= NPC_YSONDRE && e <= NPC_TAERAR; }
 inline float pctOf(const Entity& e) { return e.maxHp ? 100.0f * (float)e.hp / (float)e.maxHp : 0.0f; }
 inline float normAngle(float a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
 }  // namespace
+
+
+// ---------------------------------------------------------------- event 66: the rotation (HardcodedEvents.cpp)
+namespace {
+constexpr uint32_t VAR_REQ_UPDATE = 30001, VAR_RESP_TIME = 30002, VAR_PERM_1 = 30004;
+constexpr uint32_t kDragonSpawns[4] = {NPC_YSONDRE, NPC_LETHON, NPC_EMERISS, NPC_TAERAR};
+int dragonSlot(uint32_t spawnEntry) {
+    for (int i = 0; i < 4; ++i) if (kDragonSpawns[i] == spawnEntry) return i;
+    return -1;
+}
+}  // namespace
+
+bool World::dragonEventActiveAt(int64_t unixNow) const {
+    auto it = savedVariables_.find(VAR_RESP_TIME);
+    return it == savedVariables_.end() || (int64_t)it->second <= unixNow;
+}
+
+uint32_t World::dragonPermutedEntry(uint32_t spawnEntry) const {
+    const int slot = dragonSlot(spawnEntry);
+    if (slot < 0) return spawnEntry;
+    uint32_t perm[4];
+    for (int i = 0; i < 4; ++i) {
+        auto it = savedVariables_.find(VAR_PERM_1 + (uint32_t)i);
+        perm[i] = it == savedVariables_.end() ? 0 : it->second;
+        if (!isDragon(perm[i])) return spawnEntry;   // unset / corrupt: each stands as itself (upstream's perm 0)
+        for (int j = 0; j < i; ++j) if (perm[j] == perm[i]) return spawnEntry;
+    }
+    return perm[slot];
+}
+
+void World::applyDragonPermutation(Entity& e) {
+    if (!data_ || e.objType != 3 || e.summoned || (e.guid >> 48) != 0xF130) return;
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    if (idx < 1 || idx > data_->spawns.size()) return;
+    const uint32_t spawnEntry = data_->spawns[idx - 1].entry;
+    if (!isDragon(spawnEntry)) return;
+    const uint32_t want = dragonPermutedEntry(spawnEntry);
+    if (e.entry != want) updateCreatureEntry(e, want);
+}
+
+void World::dragonEventCheck(uint32_t nowMs, int64_t unixNow) {
+    DragonEventState& ev = dragonEvent_;
+    if (!ev.initialized) { ev.initialized = true; ev.away = !dragonEventActiveAt(unixNow); }
+    if (ev.away) {
+        if (dragonEventActiveAt(unixNow)) {   // the rolled absence is over: they return, permuted
+            ev.away = false;
+            for (bool& d : ev.dead) d = false;
+            nextActivationMs_ = 0;
+        }
+        return;
+    }
+    // a dragon seen alive at its spawn is not dead, whatever an earlier session state said
+    if (data_) for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || e.summoned || !e.alive() || (e.guid >> 48) != 0xF130) continue;
+        const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        if (idx >= 1 && idx <= data_->spawns.size())
+            if (int slot = dragonSlot(data_->spawns[idx - 1].entry); slot >= 0) ev.dead[slot] = false;
+    }
+    for (bool d : ev.dead) if (!d) return;   // any alive: the event runs on (respawns forced to maximum upstream)
+    uint32_t& counter = savedVariables_[VAR_REQ_UPDATE];
+    if (!counter) counter = 20;              // DEF_STOP_DELAY
+    if (--counter) return;
+    uint32_t perm[4] = {NPC_LETHON, NPC_EMERISS, NPC_YSONDRE, NPC_TAERAR};   // PermutateDragons' starting order
+    for (int i = 3; i > 0; --i) std::swap(perm[i], perm[rng_.below((uint32_t)i + 1)]);
+    for (int i = 0; i < 4; ++i) savedVariables_[VAR_PERM_1 + (uint32_t)i] = perm[i];
+    savedVariables_[VAR_RESP_TIME] = (uint32_t)(unixNow + (4 + (int64_t)rng_.below(4)) * 86400);
+    counter = 20;
+    ev.away = true;
+    nextActivationMs_ = 0;   // the corpses / any standing dragon go with the event
+    (void)nowMs;
+}
 
 // ---------------------------------------------------------------- Aura of Nature (SpellEffects EffectDummy 25044)
 bool World::dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
@@ -83,6 +158,11 @@ void World::dragonDied(Entity& e, uint32_t nowMs) {
         return;
     }
     if (isDragon(e.entry)) {
+        if (data_ && !e.summoned && (e.guid >> 48) == 0xF130) {   // event 66 counts spawn deaths, not summons
+            const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+            if (idx >= 1 && idx <= data_->spawns.size())
+                if (int slot = dragonSlot(data_->spawns[idx - 1].entry); slot >= 0) dragonEvent_.dead[slot] = true;
+        }
         auto it = dragons_.find(e.guid);
         if (it == dragons_.end()) return;
         DragonState& s = it->second;
@@ -112,6 +192,10 @@ void World::dragonReset(Entity& d, DragonState& s, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- the tick
 void World::tickDragons(uint32_t nowMs) {
+    if (nowMs >= dragonEvent_.nextCheckMs) {   // one event-66 check a minute (see the header note)
+        dragonEvent_.nextCheckMs = nowMs + 60000;
+        dragonEventCheck(nowMs, (int64_t)std::time(nullptr));
+    }
     if (!player_) return;
     const std::vector<Entity*> group = naxxGroup();
     auto rnd = [&](uint32_t lo, uint32_t hi) { return lo + rng_.below(hi - lo + 1); };

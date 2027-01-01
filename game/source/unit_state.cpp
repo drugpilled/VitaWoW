@@ -236,6 +236,8 @@ void fillGameObjectState(const WorldObject& o, CreatureSeen& c) {
     c.isGo = true;
     c.goState = (uint8_t)std::min<uint32_t>(o.goState(), 255);
     c.goStateMs = o.stateChangeMs;
+    c.goCustomAnimMs = o.customAnimMs;
+    c.goCustomAnimId = o.customAnimId;
     float q[4];
     c.tilted = o.goTilt(q);
     if (c.tilted) w3d_obj_rot_from_quat(q, c.rot);

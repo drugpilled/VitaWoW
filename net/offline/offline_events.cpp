@@ -192,6 +192,10 @@ bool World::holidayActive(uint16_t holidayId) const {
 }
 
 bool World::spawnEventOpen(uint32_t spawnIdx) const {
+    if (data_ && spawnIdx < data_->spawns.size()) {   // event 66: while the dragons are away their spawns stay empty
+        const uint32_t e = data_->spawns[spawnIdx].entry;
+        if (e >= 14887 && e <= 14890 && !dragonEventActiveAt((int64_t)std::time(nullptr))) return false;
+    }
     return !data_ || spawnIdx >= data_->spawnEvent.size() || eventGateOpen(data_->spawnEvent[spawnIdx]);
 }
 

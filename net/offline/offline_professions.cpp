@@ -782,7 +782,7 @@ void World::tickWorldTraps(uint32_t nowMs) {
         };
         check(player_);
         for (Entity* b : bots_) check(b);
-        if (!hit) continue;
+        if (!hit || mobsTrapBlocked(e, *hit)) continue;   // (parity scripts: the Transpolyporters want their fuse)
         // (a spell only on its caster - Elune's Blessing's quest credit: an ownerless trap's target casts it on itself, as
         // GameObject::Update has the victim cast when there is no owner)
         bool selfOnly = false;

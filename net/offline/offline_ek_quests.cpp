@@ -843,12 +843,14 @@ const StaveDemon* staveOf(uint32_t entry) { for (const StaveDemon& d : kStave) i
 
 const char* World::worldGossipText(const Entity& e) const {
     if (const char* t = swGossipText(e)) return t;
+    if (const char* t = mobsGossipText(e)) return t;   // (parity scripts: Threshwackonator's key)
     if ((e.entry == 14527 || e.entry == 14529) && questInLog(7636) && !questComplete(7636) && !e.victim) return "Show me your real face, demon.";
     return nullptr;
 }
 
 bool World::worldGossipSelect(Entity& e, uint32_t nowMs) {
     if (swGossipText(e)) return swGossipSelect(e, nowMs);
+    if (mobsGossipText(e)) return mobsGossipSelect(e, nowMs);
     if (!worldGossipText(e)) return false;
     staveBegin(e, nowMs);
     return true;

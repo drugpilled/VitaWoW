@@ -2453,6 +2453,8 @@ void World::openBossDoors(uint32_t creatureEntry) {
 }
 
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    if (e.entry == 12921) mobsDied(e, nowMs);   // parity scripts: the Enraged Foulweald
+    if (e.entry == 16232 || e.entry == 16226) mobsEplDied(e, nowMs);   // parity scripts: the Eastern Plaguelands caravan
     if (e.entry >= 14887 && e.entry <= 15302) dragonDied(e, nowMs);   // parity scripts: the Dragons of Nightmare and what they summoned
     if (data_ && !data_->bossDoors.empty() && data_->bossDoors.count(e.entry)) openBossDoors(e.entry);   // batch H
     if (inst_.map) instanceDied(e, nowMs);
@@ -2541,6 +2543,7 @@ void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint3
     }
     questEventSpellHit(target, caster, s.id, nowMs);   // batch I
     ekSpellHit(target, caster, s.id, nowMs);            // (the Eastern Kingdoms audit: Triage's bandages)
+    mobsSpellHit(target, caster, s.id, nowMs);          // (parity scripts: Yenniku, Henze Faulk)
     auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
     if (it != brains_.end()) {
         Brain& b = it->second;

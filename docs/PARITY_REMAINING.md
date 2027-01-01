@@ -71,10 +71,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    the 5-instances-an-hour history, summoned creatures; a character logged out in a dungeon whose save expired stays at its
    saved spot in a fresh instance (vMaNGOS puts it at the entrance). Test: ONLY_GAPS.
 10. Transports: multi-level deck collision, tram and ship walls. DONE 2027-01-01 (data revision 31, a small reconvert,
-    approved by Ace): until now a transport model carried only ONE flat rectangle (the "deck" of transports.txt): no lower
+    approved by the owner): until now a transport model carried only ONE flat rectangle (the "deck" of transports.txt): no lower
     hold, no cabin roof, no rail, no cabin or car wall, and the offline servers' riders walked through all of it. The
     converter now writes each transport model's own collision mesh (the M2 collision: GameObjectDisplayInfo models matching
-    the transport filter - ships, elevators, the Deeprun Tram car; ZEPPELINS ARE EXCLUDED: they already work and are left exactly as they were, Ace 2027-01-01) as an OWMO entry with no parts under the
+    the transport filter - ships, elevators, the Deeprun Tram car; ZEPPELINS ARE EXCLUDED: they already work and are left exactly as they were, owner decision 2027-01-01) as an OWMO entry with no parts under the
     display's id; the client already placed OWMO collision at an object's pose every frame (floors, walls, ceilings, the
     object's own floor boards the walker), so decks at every level and the walls now hold a rider in the moving frame.
     A collision mesh of 12 triangles or fewer (a bare box) is not used (it would wall the ship in or put the floor on its

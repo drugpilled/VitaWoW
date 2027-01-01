@@ -542,7 +542,13 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             if (mi.deckOk) std::printf("  Deeprun Tram deck: z %.3f x %.3f..%.3f y %.3f..%.3f area %.3f (%s)\n", selectedDeck.z, selectedDeck.x0, selectedDeck.x1, selectedDeck.y0, selectedDeck.y1, selectedDeck.area, selectedDeck.fromMesh ? "render mesh" : "collision mesh");
             else std::fprintf(stderr, "  Deeprun Tram: display 3831 has no usable boarding deck\n");
         }
-        if (isT) {   // revision 31: the model's collision mesh rides with the transport (an OWMO entry without parts)
+        // Zeppelins already work (walls and lower decks as shipped before revision 31): their data is left exactly as it was.
+        std::string mdxLow = mdx;
+        for (char& ch : mdxLow) ch = (char)std::tolower((unsigned char)ch);
+        const bool zeppelin = mdxLow.find("zeppelin") != std::string::npos;
+        if (isT && zeppelin) {
+            std::printf("  transport collision display %u: %s: zeppelin, left as it was\n", gdi.u32(r, 0), mdx.c_str());
+        } else if (isT) {   // revision 31: the model's collision mesh rides with the transport (an OWMO entry without parts)
             const bool wallsOnly = tram && mi.tramDeckCorrected;   // the corrected deck is this tram's floor
             const std::vector<float>& tc = wallsOnly ? mi.collWalls : mi.coll;
             const W3dTransportCollResult tr = wallsOnly ? mi.collWallsResult : mi.collResult;

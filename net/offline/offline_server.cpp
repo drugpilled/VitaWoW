@@ -1874,6 +1874,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect2(*mv, nowMs);
                 return;
             }
+            if (opt >= 33000 && opt < 33200 && v && near && v->entry == 16365) {   // Omarion's tree
+                omarionSelect(npc, opt, nowMs);
+                return;
+            }
             if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
                 const WorldData::QuestHook& hk = data_->cppQuestHooks[opt - 30000];
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
@@ -1962,6 +1966,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 10936)   // (EK audit: Joseph Redpath - GossipHello's credit)
                 if (Entity* jv = world_.entity(npc)) world_.josephHello(*jv, nowMs);
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 8612)   // Feralas Screecher Spirit: credit on hello (parity scripts)
+                if (Entity* sv = world_.entity(npc)) world_.mobsTalked(*sv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 14337)   // Field Repair Bot 74A: teaches a 300-engineer on hello
                 if (Entity* bv = world_.entity(npc)) world_.repairBotHello(*bv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
@@ -1989,6 +1995,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                     send(SMSG_GOSSIP_MESSAGE, w.b);
                     return;
                 }
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 16365) {   // Master Craftsman Omarion (Naxxramas)
+                omarionHello(npc);
+                return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch B: a gossip menu with scripted options
                 if (Entity* mv = world_.entity(npc); mv && dbGossipHello(npc, *mv, nowMs)) return;
@@ -2647,6 +2657,95 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
     (void)hasChat;
     return true;
+}
+
+// ---------------------------------------------------------------- Master Craftsman Omarion (mob_craftsman_omarion)
+// instance_naxxramas.cpp: GossipHello offers the craft trees a skill of 225 opens (and "I am not a craftsman"); a tree lists
+// the Argent Dawn crafts the player's standing allows (Revered: gloves and wrists, Exalted: the chests and the cloak); picking one
+// casts its learn spell when the craft skill is 300 and it is not known. Every menu ends with the close line.
+namespace {
+enum : uint32_t { kOmTailor = 33001, kOmSmith = 33002, kOmLeather = 33003, kOmNoCraft = 33004, kOmClose = 33100, kOmCraft = 33110 };
+struct OmarionCraft { const char* name; uint16_t skill; uint32_t learn, know; uint8_t rank; };
+constexpr OmarionCraft kOmarionCrafts[] = {   // (action - kOmCraft - 1)
+    {"Glacial Gloves", 197, 28212, 28205, 6}, {"Glacial Wrists", 197, 28215, 28209, 6}, {"Glacial Vest", 197, 28213, 28207, 7},
+    {"Glacial Cloak", 197, 28214, 28208, 7}, {"Polar Gloves", 165, 28229, 28220, 6}, {"Polar Bracers", 165, 28230, 28221, 6},
+    {"Polar Tunic", 165, 28228, 28219, 7}, {"Icy Scale Gauntlets", 165, 28232, 28223, 6}, {"Icy Scale Bracers", 165, 28233, 28224, 6},
+    {"Icy Scale Breastplate", 165, 28231, 28222, 7}, {"Icebane Gauntlets", 164, 28248, 28243, 6}, {"Icebane Bracers", 164, 28249, 28244, 6},
+    {"Icebane Breastplate", 164, 28245, 28242, 7}};
+constexpr uint32_t kOmarionTree[3][6] = {{1, 2, 3, 4, 0, 0}, {11, 12, 13, 0, 0, 0}, {5, 8, 6, 9, 7, 10}};   // tailor, blacksmith, leatherworker (1-based crafts)
+}
+
+void OfflineSession::omarionMenu(uint64_t npc, uint32_t menu, const std::vector<std::pair<uint32_t, uint32_t>>& opts) {
+    // (action, broadcast text 0 = a craft's own name given by action) - the texts are the script's broadcast lines
+    auto bc = [&](uint32_t id) -> std::string {
+        static const std::unordered_map<uint32_t, const char*> fallback = {
+            {12251, "I am a master tailor, Omarion."}, {12269, "I am a master blacksmith, Omarion."}, {12257, "I am a master leatherworker, Omarion."},
+            {12279, "Omarion, I am not a craftsman. Can you still help me?"},
+            {12281, "Thank you, Omarion. You have taken a fatal blow for the team on this day."}, {12270, "I need to go. Evil stirs. Die well, Omarion."}};
+        const auto it = data_->texts.find(id);
+        const std::string m = it != data_->texts.end() ? it->second.male : std::string();
+        const std::string t = loc(LocSurface::BroadcastText, id, LocField::Male, m);
+        if (!t.empty()) return t;
+        const auto f = fallback.find(id);
+        return f != fallback.end() ? f->second : "...";
+    };
+    uint32_t text = 0;   // GetGossipTextId of the menu (8507 the greeting, 8508 the crafter's, 8516 the not-a-craftsman's)
+    if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
+        for (const GossipMenuRow& m : it->second) text = m.text;
+    Writer w;
+    w.u64(npc);
+    w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
+    w.u32((uint32_t)opts.size());
+    for (const auto& o : opts) {
+        const uint32_t act = o.first;
+        std::string label;
+        if (act >= kOmCraft + 1 && act < kOmCraft + 1 + std::size(kOmarionCrafts)) label = kOmarionCrafts[act - kOmCraft - 1].name;
+        else label = bc(o.second);
+        w.u32(act); w.u8(0); w.u8(0); w.cstr(label);
+    }
+    w.u32(0);   // (no quests)
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+}
+
+void OfflineSession::omarionHello(uint64_t npc) {
+    std::vector<std::pair<uint32_t, uint32_t>> opts;
+    if (world_.skillValue(197) >= 225) opts.push_back({kOmTailor, 12251});
+    if (world_.skillValue(164) >= 225) opts.push_back({kOmSmith, 12269});
+    if (world_.skillValue(165) >= 225) opts.push_back({kOmLeather, 12257});
+    opts.push_back({kOmNoCraft, 12279});
+    omarionMenu(npc, 8507, opts);
+}
+
+bool OfflineSession::omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p) return false;
+    auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
+    if (opt == kOmClose) { close(); return true; }
+    const uint8_t rank = world_.repRank(529);   // the Argent Dawn
+    if (rank < 6) { close(); return true; }   // below Revered: GossipSelect just closes the menu (BOOK_REQ_RANK)
+    switch (opt) {
+        case kOmTailor: case kOmSmith: case kOmLeather: {
+            std::vector<std::pair<uint32_t, uint32_t>> opts;
+            for (uint32_t c : kOmarionTree[opt - kOmTailor])
+                if (c && rank >= kOmarionCrafts[c - 1].rank) opts.push_back({kOmCraft + c, 0});
+            opts.push_back({kOmClose, 12270});
+            omarionMenu(npc, 8508, opts);
+            return true;
+        }
+        case kOmNoCraft: {
+            omarionMenu(npc, 8516, {{kOmClose, 12281}});
+            if (world_.omarionBook(nowMs)) sendInventory();
+            return true;
+        }
+        default: break;
+    }
+    if (opt > kOmCraft && opt < kOmCraft + 1 + std::size(kOmarionCrafts)) {
+        const OmarionCraft& c = kOmarionCrafts[opt - kOmCraft - 1];
+        if (world_.omarionCraftOption(c.skill, c.learn, c.know, c.rank, nowMs)) sendQuestLog();
+        omarionMenu(npc, 8508, {{kOmClose, 12270}});   // (then just the close line, as the script)
+        return true;
+    }
+    return false;
 }
 
 bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) {

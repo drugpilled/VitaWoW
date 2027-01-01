@@ -8,7 +8,7 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Solid ships and trams", "Ships, zeppelins and the Deeprun Tram now have walls, rails and several decks you can walk on: the lower decks and cabin roofs hold you, and you can no longer walk through the sides. Reconvert needed: run the update script update-transports-r31-vita.cmd."},
+    {"Solid ships and trams", "Ships and the Deeprun Tram now have walls, rails and several decks you can walk on: the lower decks and cabin roofs hold you, and you can no longer walk through the sides. Reconvert needed: run the update script update-transports-r31-vita.cmd."},
     {"Dragons of Nightmare", "Ysondre, Lethon, Emeriss and Taerar now fight with their own tricks: the Mark and Aura of Nature, the sleeping fog, Ysondre's druids, Lethon's spirit shades, Emeriss's infection and mushrooms, and Taerar's three shades. No reconvert needed."},
     {"Four escorts finished", "Death From Below sends the naga at Shakes O'Breen in waves. In Rescue From Jaedenar Arko'narin changes, is ambushed and meets the spirit of Trey. The Gizelton Caravan crosses Desolace, calls for a bodyguard and pays him. The Plains Vision walks its path in the Rite of Vision. No reconvert needed."},
     {"Boss fights closer to the original", "Ayamiss now rises into the air, Kurinnaxx's Sand Traps spring a few seconds after they appear and reach much further, and Arlokk keeps her panther's bigger size and harder hits when she turns back. No reconvert needed."},

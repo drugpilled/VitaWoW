@@ -1,5 +1,5 @@
 #!/bin/sh
-# WoWVita: SMALL reconvert for data revision 31 (ships, zeppelins and the Deeprun Tram: their decks on every level and their walls and
+# WoWVita: SMALL reconvert for data revision 31 (ships and the Deeprun Tram; zeppelins are left as they were: their decks on every level and their walls and
 # rails become solid) - one file (commonu-transports.w3dp) that lies over the packs you already have. Nothing you have is replaced.
 #   tools/update-transports.sh "<WoW Data folder>" [w3dconv path]
 # Needs data at exactly revision 30 (converted at 30, or at 29 with the update-nav files installed; keep them). Anything older needs a full conversion.

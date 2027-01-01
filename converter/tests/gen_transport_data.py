@@ -51,6 +51,10 @@ ship = m2("Testship", verts, tris, [(0, 0, nt)], [(0, 0, 0)], [(0, "World\\Gener
           [0], [(0, 0)], [(-1, (0, 0, 0), {})], [(0, 0, 0, 1000, 0.0)], [], coll=(cv, ci))
 write("World/Generic/Human/Passive Doodads/Ship/Testship.m2", ship)
 write("World/Generic/Human/Passive Doodads/Ship/Testship.blp", blp(4))
+# a zeppelin: same mesh, but zeppelins keep what they had (no collision entry from revision 31)
+write("World/Generic/Human/Passive Doodads/Zeppelin/Testzep.m2", m2("Testzep", verts, tris, [(0, 0, nt)], [(0, 0, 0)], [(0, "World\\Generic\\Human\\Passive Doodads\\Zeppelin\\Testzep.blp")],
+          [0], [(0, 0)], [(-1, (0, 0, 0), {})], [(0, 0, 0, 1000, 0.0)], [], coll=(cv, ci)))
+write("World/Generic/Human/Passive Doodads/Zeppelin/Testzep.blp", blp(4))
 
 def dbc(fields, rows, strings):
     recs = b"".join(struct.pack("<" + "".join("i" if isinstance(v, int) and v < 0 else ("f" if isinstance(v, float) else "I") for v in r), *r) for r in rows)
@@ -61,7 +65,7 @@ def sref(t):
     global strings
     off = len(strings); strings += t.encode() + b"\0"; return off
 rows = []
-for did, name in ((3015, "World\\Generic\\Human\\Passive Doodads\\Ship\\Testship.mdx"), (3016, "World\\Generic\\Human\\Passive Doodads\\Chest\\Chest01.mdx")):
+for did, name in ((3015, "World\\Generic\\Human\\Passive Doodads\\Ship\\Testship.mdx"), (3016, "World\\Generic\\Human\\Passive Doodads\\Chest\\Chest01.mdx"), (3017, "World\\Generic\\Human\\Passive Doodads\\Zeppelin\\Testzep.mdx")):
     rows.append([did, sref(name)] + [0] * 10 + [0.0] * 6)
 os.makedirs(os.path.join(out, "DBFilesClient"), exist_ok=True)
 open(os.path.join(out, "DBFilesClient", "GameObjectDisplayInfo.dbc"), "wb").write(dbc(18, rows, strings))

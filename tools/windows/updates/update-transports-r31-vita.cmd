@@ -1,7 +1,7 @@
 @echo off
 rem Update to data revision 31: update-transports-r31-vita.cmd (keep in the updates folder of the converter download; only the five newest update scripts are kept)
 setlocal
-rem WoWVita: SMALL reconvert for data revision 31 (ships, zeppelins and the Deeprun Tram: their decks on every level and
+rem WoWVita: SMALL reconvert for data revision 31 (ships and the Deeprun Tram; zeppelins are left as they were: their decks on every level and
 rem their walls and rails were not solid, you could walk through them). Only the transport collision is made
 rem (commonu-transports.w3dp), as one file that lies over the packs you already have: a minute or two instead of the
 rem whole conversion, and nothing you have is replaced.

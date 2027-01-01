@@ -348,11 +348,13 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
+    if (mobsUseBlocked(go)) return GoNothing;   // (parity scripts: OnUse answering true - the Deadmines lever with its door open)
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...);
                                    // script hooks run first: scripts here do not toggle NO_INTERACT
                                    // on their objects (the Eternal Flames), as upstream scripts do
     // T5: GO_FLAG_NO_INTERACT refuses every type, not only doors
     if ((go.goFlags | t->flags) & 0x10u) return GoNeedsQuest;
+    if (go.entry == 181126 && inst_.map == 533) anubDoorFirstUse(go, nowMs);   // go_anub_door: the greeting (and no second use)
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
     if (go.goType == 5) return GoNothing;   // T5: generic objects grant no quest credit (GameObject::Use default refuses)
     // T5: CannotBeUsedUnderImmunity - chests always; door/button/questgiver/goober by their data flag

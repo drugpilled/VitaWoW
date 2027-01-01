@@ -2869,6 +2869,7 @@ void World::step(uint32_t nowMs) {
         if (grenka_.active || !magnets_.empty() || kindal_.active || aqg_.active || aqGong_.active) tickKalimdorSummons(now_);
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         tickDragons(now_);   // parity scripts: the Dragons of Nightmare (offline_dragons.cpp)
+        tickMobs(now_);      // parity scripts: quest NPCs and objects (offline_mobs.cpp)
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

@@ -26,7 +26,7 @@ P = {int(l.split("\t")[1]): int(l.split("\t")[2]) for l in lines if l.startswith
 check(P.get(175080) == 303463 and P.get(164871) == 356284, "server periods exported separately from spline lengths")
 check(len(T) == exp["pathNodes"], f"{len(T)} path nodes")
 check(any(t[1] == "9" and t[2] == "1" and t[7] == "2" and t[8] == "10" for t in T), "ferry stop node with flags 2 / delay 10")
-check(len(M) == 1 and int(M[0][1]) == exp["display"], f"one deck line {M}")
+check(len(M) == 2 and int(M[0][1]) == exp["display"] and int(M[1][1]) == 3017 and M[0][2:] == M[1][2:], f"deck lines: the ship and the zeppelin, same rectangle {M}")
 if M:
     v = [float(x) for x in M[0][2:]]
     check(abs(v[0] - exp["deckZ"]) < 0.01, f"deck z {v[0]} (the larger deck level, not the cabin roof)")
@@ -44,5 +44,6 @@ if o:
     check(abs(bmin[0] - exp["collX"][0]) < 0.01 and abs(bmax[1] - exp["collY"][1]) < 0.01, "collision box x / y of the hull")
     check(o[1] == 40 + collTris * 36, "entry size = header + triangles")
     check((F("OWMO"), 0x80000000 | 3016) not in E, "the chest has no transport collision")
+    check((F("OWMO"), 0x80000000 | 3017) not in E, "the zeppelin gets no new collision entry (it keeps what it had)")
 print("TRANSPORT CONVERT:", "FAIL" if bad else "PASS")
 sys.exit(1 if bad else 0)

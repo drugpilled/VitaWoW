@@ -111,17 +111,33 @@ void World::silLarksbane(Entity& e, SilAux& a, uint32_t nowMs) {   // Larksbane_
 }
 
 // ---------------------------------------------------------------- Krug Skullsplit: gossip starts the event
+// GossipHello_npc_Krug_SkullSplit / GossipSelect_npc_Krug_SkullSplit: two pages - "Continue."
+// first, then "Very well, let's go!", and only the second starts the event (and closes the menu).
 const char* World::silGossipText(const Entity& e) const {
     if (e.entry != NPC_KRUG || !e.alive() || !questInLog(QUEST_FIELD_DUTY) || questComplete(QUEST_FIELD_DUTY)) return nullptr;
     auto it = sil_.find(e.guid);
     if (it != sil_.end() && it->second.stage != 0) return nullptr;   // EVENT_NOT_STARTED only
-    return "Very well, let's go!";   // (vMaNGOS asks "Continue." first and shows this on the next page; one option here)
+    return it != sil_.end() && it->second.gossipPage2 ? "Very well, let's go!" : "Continue.";
 }
 
 bool World::silGossipSelect(Entity& e, uint32_t nowMs) {
     if (!silGossipText(e)) return false;
-    silKrugStart(e, sil_[e.guid], nowMs);
+    SilAux& a = sil_[e.guid];
+    if (!a.gossipPage2) { a.gossipPage2 = true; return true; }   // the next page, not the event
+    a.gossipPage2 = false;
+    silKrugStart(e, a, nowMs);
     return true;
+}
+
+void World::gossipHello(const Entity& e) {   // a fresh talk starts on the first page again
+    if (e.entry != NPC_KRUG) return;
+    if (auto it = sil_.find(e.guid); it != sil_.end()) it->second.gossipPage2 = false;
+}
+
+bool World::gossipSelectReopens(const Entity& e) const {
+    if (e.entry != NPC_KRUG || !silGossipText(e)) return false;
+    auto it = sil_.find(e.guid);
+    return it == sil_.end() || !it->second.gossipPage2;
 }
 
 void World::silKrugStart(Entity& e, SilAux& a, uint32_t nowMs) {   // StartEvent
@@ -145,7 +161,7 @@ void World::silKrugStart(Entity& e, SilAux& a, uint32_t nowMs) {   // StartEvent
 }
 
 void World::silKrugReset(Entity& e, SilAux& a, uint32_t nowMs) {   // ResetEvent (the quest giver flag stays as it was, as upstream)
-    a.stage = 0;
+    a.stage = 0; a.gossipPage2 = false;
     if (Entity* hk = a.hk ? entity(a.hk) : nullptr) { if (hk->used) hk->despawnMs = nowMs + 1; }
     a.hk = 0; a.t = 0; a.n = 0; a.t2 = nowMs + 120000; a.speech = false; a.grunt = false;
     // ResetOtherNPCsPosition

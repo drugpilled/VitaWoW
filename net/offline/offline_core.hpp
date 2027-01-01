@@ -1103,7 +1103,7 @@ struct Entity {
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;
     uint32_t petSummonSpell = 0;   // remainders 24 (P4): UNIT_CREATED_BY_SPELL - its reagents are refunded on a far despawn
-    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;
+    uint32_t petNumber = 0, petNameTimestamp = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;   // UNIT_FIELD_PETNUMBER / _PET_NAME_TIMESTAMP
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     uint32_t turnedUntilMs = 0;     // batch J: a companion mind-controlled by a boss (True Fulfillment, Chains of Kel'Thuzad): fights the group
@@ -1847,6 +1847,8 @@ public:
     const char* instanceGossipText(const Entity& e) const;   // a scripted encounter's gossip option (nullptr: none)
     const char* instanceGossipText2(const Entity& e) const;   // remainders 52: a second option beside it (Knot's teach)
     bool instanceGossipSelect(Entity& e, uint32_t nowMs);
+    void gossipHello(const Entity& e);   // a scripted gossip's hello (Krug: back to his first page)
+    bool gossipSelectReopens(const Entity& e) const;   // selecting the option shows the next page instead of closing (Krug)
     bool instanceGossipSelect2(Entity& e, uint32_t nowMs);
     Entity* raidVictim();
     void tickBlackwingLair(uint32_t nowMs);
@@ -2124,7 +2126,7 @@ public:
     // npc_scholomance_student, npc_spectral_projection, mob_restless_soul, mobs_spectral_ghostly_citizen, mob_freed_soul,
     // go_supply_crate, go_scarlet_cannon)
     struct GhostState {
-        bool combat = false, aggro = false, tagged = false, ressed = false, evaded = false, transformed = false, feigned = false;
+        bool combat = false, aggro = false, tagged = false, ressed = false, evaded = false, transformed = false, feigned = false, studentRespawned = false;
         uint32_t last = 0, dieLeft = 5000, hauntLeft = 20000, healAt = 0;
         uint64_t tagger = 0;
     };
@@ -3175,7 +3177,7 @@ public:
     void mobsMiscSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
     void tickMobsMisc(uint32_t nowMs);
     // Silithus Field Duty (offline_mobs_silithus.cpp): Geologist Larksbane's crystal talk, Krug Skullsplit's papers event
-    struct SilAux { uint8_t stage = 0, n = 0; uint32_t t = 0, t2 = 0, t3 = 0, t4 = 0, last = 0; bool speech = false, grunt = false, reached = false;
+    struct SilAux { uint8_t stage = 0, n = 0; uint32_t t = 0, t2 = 0, t3 = 0, t4 = 0, last = 0; bool speech = false, grunt = false, reached = false, gossipPage2 = false;
                     uint64_t shai = 0, merok = 0, hk = 0; std::vector<uint64_t> list; };
     std::unordered_map<uint64_t, SilAux> sil_;
     std::vector<std::pair<uint64_t, uint64_t>> scriptFoes_;   // two creatures a script sets on each other (the pack's hostility only knows creature vs player): Hunter-Killer vs Krug

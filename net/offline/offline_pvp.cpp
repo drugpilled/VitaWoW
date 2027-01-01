@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 
 #include "offline_core.hpp"
 
@@ -15,6 +16,8 @@ namespace offline {
 namespace {
 inline float dd2(const Entity& a, const Entity& b) { return std::hypot(a.x - b.x, a.y - b.y); }
 constexpr uint32_t kFieldFaction = 35, kFieldCharmedBy = 10;   // UNIT_FIELD_FACTIONTEMPLATE, UNIT_FIELD_CHARMEDBY (low; 8 is UNIT_FIELD_SUMMON)
+constexpr uint32_t kFieldUnitFlags = 46, kFieldPetNumber = 139, kFieldPetNameTimestamp = 140;
+constexpr uint32_t kUnitFlagPvp = 0x1000u, kStaticFlagPvpEnabling = 0x00400000u;   // UNIT_FLAG_PVP, CREATURE_STATIC_FLAG_PVP_ENABLING
 }  // namespace
 
 // ---------------------------------------------------------------- Mind Control
@@ -62,6 +65,17 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
             if (o.victim == target.guid) o.victim = o.target = 0;
         }
     if (Entity* me = &caster; me->victim == target.guid) stopAttack(*me, nowMs);
+    // HandleModCharm: a warlock holding a demon gives it a pet number and a name timestamp
+    // (just to enable the stat window; a second demon charmed in one session gets a fresh
+    // number here, where upstream's client keeps the first one's name by that number).
+    // The class byte upstream fixes up alongside has no field here: creature create blocks
+    // carry no UNIT_FIELD_BYTES_0 class for a wild creature.
+    if (profileOf(caster).cls == 9 && target.creatureType == 3) {   // CLASS_WARLOCK, CREATURE_TYPE_DEMON
+        target.petNumber = ++petNumberCounter_;                     // GeneratePetNumber
+        target.petNameTimestamp = (uint32_t)std::time(nullptr);
+        emit(SimEvent::UnitField, target.guid, 0, kFieldPetNumber, (int32_t)target.petNumber, 0, 0);
+        emit(SimEvent::UnitField, target.guid, 0, kFieldPetNameTimestamp, (int32_t)target.petNameTimestamp, 0, 0);
+    }
     emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
     emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, (int32_t)(uint32_t)caster.guid, 0, 0);
     emit(SimEvent::ThreatChanged, target.guid, 0, 0, 0);
@@ -84,6 +98,18 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
     if (auto it = spellState_.find(target.guid); it != spellState_.end() &&
         (it->second.castSpell || it->second.channelSpell))
         cancelSpellCast(target, 35, nowMs);
+    // HandleModCharm / ModPossess removal: the PvP flag it picked up while held goes,
+    // unless the creature is PvP-flagged by default (CREATURE_STATIC_FLAG_PVP_ENABLING)
+    if ((target.unitFlags & kUnitFlagPvp) && !(data_ && (data_->staticFlags1(target.entry) & kStaticFlagPvpEnabling))) {
+        target.unitFlags &= ~kUnitFlagPvp;
+        emit(SimEvent::UnitField, target.guid, 0, kFieldUnitFlags, (int32_t)target.unitFlags, 0, 0);
+    }
+    // ... and a warlock's charmed demon loses its pet number again (the name timestamp stays)
+    if (target.petNumber && target.creatureType == 3)
+        if (const Entity* c = entity(was); c && profileOf(*c).cls == 9) {
+            target.petNumber = 0;
+            emit(SimEvent::UnitField, target.guid, 0, kFieldPetNumber, 0, 0, 0);
+        }
     emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
     emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, 0, 0, 0);
     // RemoveAttackersThreat(caster) + CombatStop/DeleteThreatList/hostile references:

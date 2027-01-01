@@ -451,7 +451,10 @@ uint64_t World::groupLeaderOf(const Entity& e, GroupLink* link) {
     const uint32_t sg = spawnGuidOf(*data_, e);
     if (!sg) return 0;
     auto gm = data_->groups.find(sg);
-    if (gm == data_->groups.end()) return 0;
+    // a formation's leader often has no creature_groups row of its own (only its members point
+    // at it): it still leads, so LEAVE_CREATURE_GROUP from it disbands and its death hands the
+    // patrol over (before, groupLeaderOf(leader) was 0 and both silently did nothing)
+    if (gm == data_->groups.end()) return data_->groupLeaders.count(sg) ? resolveLeader(e.guid) : 0;
     if (gm->second.leader == sg) return resolveLeader(e.guid);
     Entity* l = spawnEntity(gm->second.leader);
     if (!l || groupLeft_.count(l->guid)) return 0;   // (no leader here, or it left: the group is gone)

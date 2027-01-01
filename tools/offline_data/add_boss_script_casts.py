@@ -6,7 +6,9 @@ For each creature of the given script names that the pack has, with no spell lis
 export_world_sql.py would have written (CSPL list 0x40000000 + entry, CAI1 spell list id) from boss_scripts.json.
     python3 add_boss_script_casts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do
             [--scripts spirit_of_naxxramas_ai mob_qiraji_mindslayer]
-Running it twice writes the same sections."""
+Running it twice writes the same sections. It patches the timed casts only; the scripts' aggro / death lines (EventAI
+events and texts) still wait for a full pack rebuild. Spells the engine's own port casts (ews.HANDPORTED_CASTS, e.g. all of
+boss_arlokk's) are left out, as the exporter does."""
 import argparse
 import json
 import os
@@ -18,7 +20,10 @@ from export_offline_data import Bin, read_pack, write_pack
 from add_spells import spl2_ids
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = ["spirit_of_naxxramas_ai", "mob_qiraji_mindslayer"]
+# The scripts extract_boss_scripts.py gained with the key fix (PR 427): two Naxxramas ones, then the nine re-keyed ones.
+DEFAULT = ["spirit_of_naxxramas_ai", "mob_qiraji_mindslayer", "boss_arlokk", "npc_death_talon", "npc_pallid_horror",
+           "npc_reste_mana", "npc_simone_seductress", "npc_solenor", "npc_twilight_corrupter", "npc_watchman_doomgrip",
+           "ward_zumrah"]
 
 
 def parse_cai1(b):
@@ -48,24 +53,9 @@ def parse_cspl(b):
     return lists
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pack")
-    ap.add_argument("--sql", nargs="+", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--scripts", nargs="*", default=DEFAULT)
-    a = ap.parse_args()
-    raw = open(a.pack, "rb").read()
-    compressed = any(struct.unpack_from("<4sIII", raw, 12 + 16 * i)[3] == 1 for i in range(struct.unpack_from("<I", raw, 8)[0]))
-    _, sec = read_pack(a.pack)
-    boss = json.load(open(os.path.join(HERE, "boss_scripts.json")))
-    ews.WANTED = {"creature_template"}
-    tables = ews.load_dump(a.sql)
-    want = {}   # entry -> script name
-    for r in tables.get("creature_template", []):
-        sn = str(ews.g(r, "script_name", default="") or "")
-        if sn in a.scripts:
-            want[int(ews.g(r, "entry"))] = sn
+def apply(sec, want, boss):
+    """Patch sec (CAI1, CSPL, with SPL2 to say which spells the pack has) in place: want = {creature entry: script name}.
+    Returns [(entry, script, spells)]. Pure: no files, no database (the tests call it on synthetic and real sections)."""
     _, in_pack = spl2_ids(sec["SPL2"])
     cai = bytearray(sec["CAI1"])
     recs = parse_cai1(cai)
@@ -78,7 +68,8 @@ def main():
         lid = 0x40000000 + e
         if sl not in (0, lid):
             continue   # (the database gives it a list of its own)
-        ent = [x for x in boss[sn]["spells"][:8] if x[0] in in_pack]
+        hand = ews.HANDPORTED_CASTS.get(sn, ())   # (what the engine's port casts: the exporter leaves those out of the list)
+        ent = [x for x in boss[sn]["spells"][:8] if x[0] in in_pack and x[0] not in hand]
         if not ent:
             continue
         lb = Bin()
@@ -98,6 +89,28 @@ def main():
         cb.b += lists[lid]
     sec["CAI1"] = bytes(cai)
     sec["CSPL"] = bytes(cb.b)
+    return done
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pack")
+    ap.add_argument("--sql", nargs="+", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--scripts", nargs="*", default=DEFAULT)
+    a = ap.parse_args()
+    raw = open(a.pack, "rb").read()
+    compressed = any(struct.unpack_from("<4sIII", raw, 12 + 16 * i)[3] == 1 for i in range(struct.unpack_from("<I", raw, 8)[0]))
+    _, sec = read_pack(a.pack)
+    boss = json.load(open(os.path.join(HERE, "boss_scripts.json")))
+    ews.WANTED = {"creature_template"}
+    tables = ews.load_dump(a.sql)
+    want = {}   # entry -> script name
+    for r in tables.get("creature_template", []):
+        sn = str(ews.g(r, "script_name", default="") or "")
+        if sn in a.scripts:
+            want[int(ews.g(r, "entry"))] = sn
+    done = apply(sec, want, boss)
     write_pack(a.out, sec, compress=compressed)
     _, back = read_pack(a.out)
     assert back["CSPL"] == sec["CSPL"] and back["CAI1"] == sec["CAI1"]

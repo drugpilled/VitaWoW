@@ -97,8 +97,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     despawn (the clock holds while they fight); Jin'do's Banish is the real spell 24466 (TELEPORT_UNITS_FACE_CASTER to
     spell_target_position, effect 43 now handled; a companion is moved, the player goes through the normal teleport), its timer
     rearms only on a landed cast; Hakkar and Jin'do re-read line by line against boss_hakkar / boss_jindo: two differences
-    fixed (Aspect of Arlokk is cast on Hakkar himself, Jin'do's Delusions rearm and record their target only when the cast
-    lands), every other timer matches; Ayamiss's 20 yd climb is a timed move at her speed (the client gets a spline to the end
+    fixed (Jin'do's Delusions rearm and record their target only when the cast lands), every other timer matches; one open
+    doubt: the script casts Aspect of Arlokk on Hakkar himself (DoCastSpellIfCan(m_creature, ...)) although the spell targets an
+    enemy and the engine refuses that self-cast, so it stays on his victim; Ayamiss's 20 yd climb is a timed move at her speed (the client gets a spline to the end
     height, not one jump). Not ported: Jin'do's Shade of Jin'do Shadow Shock still runs from the extracted list (1 s, then 2 s).
     **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
     other, nothing to port).

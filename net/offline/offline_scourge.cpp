@@ -1,4 +1,4 @@
-// offline_scourge.cpp - the Scourge Invasion, stages 1-2 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// offline_scourge.cpp - the Scourge Invasion, stages 1-3 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp/.h; docs/PARITY_REMAINING.md section 3 item 10).
 //
 // What runs here: the six attacked zones (Winterspring, Tanaris, Azshara, the Blasted Lands, the Eastern
@@ -30,6 +30,17 @@
 // -> NecroticShard::SpellHit). Its loot (30 Necrotic Runes) is the template's, already in the pack, as are the
 // cultists' gossip menu/option/script and the runes the minions drop.
 //
+// Stage 3: the city attacks (HandleActiveCity / StartNewCityAttackIfTime / SummonPallid + PallidHorrorAI +
+// ScourgeMinion's Flameshocker). Each city is due on its own saved variable (171497 Undercity, 171519
+// Stormwind); a Pallid Horror or Patchwork Terror is summoned at one of the city's two spots and walks its
+// special waypoint path (149701/149702, 151901/151902 - already in the pack), wearing Aura of Fear, yelling
+// every 65-300 s, striking its victim with Damage vs Guards, and ringed by 5-9 Flameshockers in formation.
+// Every 2 s, while fewer than 30 stand, another Flameshocker appears beside a random city defender who has
+// none near (and that one fades after a minute out of combat); a Flameshocker's touch lands every 30-45 s
+// and its death answers with Flameshocker's Revenge. Guards and bosses who see the Pallid or a Flameshocker
+// attack it. Its death kills its Flameshockers, leaves a Cracked (Stormwind) or Faint (Undercity) Necrotic
+// Crystal, Bolvar or Sylvanas yells the all-clear if near, and the next attack is rolled 45-60 minutes out.
+//
 // In-house, and said so in the PR: camps materialize within ~130 yd of the player and go away beyond ~170
 // (upstream's active objects keep them up zone-wide; a shard's health is session state, its stage persists);
 // the communique bolts are visuals on the upstream cadences, not the spell chain that drives upstream's state
@@ -37,8 +48,11 @@
 // storm weather (the engine has no scripted-weather hook) and no world-state map icons yet. The cultists and
 // their Shadow materialize and dematerialize with their camp (the hourly refill runs while the camp is up; a
 // camp that comes back damaged summons its cultists then, as upstream's damaged shard does on spawn), and a
-// cultist's shield is placed directly so it can be removed with him (upstream spell-summons it, 28132). Not in
-// this stage: the Stormwind/Undercity Pallid Horror attacks, the Argent Dawn emissaries/champions (50/100/150
+// cultist's shield is placed directly so it can be removed with him (upstream spell-summons it, 28132). A city
+// attack likewise materializes when the player comes within 250 yd of a summoning spot (upstream's Pallid
+// walks the city whether anyone watches; here it then stays up until slain, and leaving the map or dropping
+// below 60 dismisses it unharmed, the attack still due), and its extra Flameshockers pick from the defenders
+// actually materialized near the player. Not in this stage: the Argent Dawn emissaries/champions (50/100/150
 // victories), the instance bosses, minion combat abilities beyond EventAI and the event quests - the item stays
 // Outstanding for those.
 //
@@ -62,6 +76,9 @@ constexpr uint32_t NPC_NECROPOLIS_PROXY = 16398, NPC_NECROPOLIS_RELAY = 16386;
 constexpr uint32_t NPC_SKELETAL_SHOCKTROOPER = 16299, NPC_GHOUL_BERSERKER = 16141, NPC_SPECTRAL_SOLDIER = 16298;
 constexpr uint32_t NPC_LUMBERING_HORROR = 14697, NPC_BONE_WITCH = 16380, NPC_SPIRIT_OF_THE_DAMNED = 16379;
 constexpr uint32_t NPC_CULTIST_ENGINEER = 16230, NPC_SHADOW_OF_DOOM = 16143;
+constexpr uint32_t NPC_PALLID_HORROR = 16394, NPC_PATCHWORK_TERROR = 16382, NPC_FLAMESHOCKER = 16383;
+constexpr uint32_t NPC_CRACKED_NECROTIC_CRYSTAL = 16431, NPC_FAINT_NECROTIC_CRYSTAL = 16531;
+constexpr uint32_t NPC_HIGHLORD_BOLVAR_FORDRAGON = 1748, NPC_LADY_SYLVANAS_WINDRUNNER = 10181;
 constexpr uint32_t ITEM_NECROTIC_RUNE = 22484;
 constexpr uint32_t GO_NECROPOLIS_TINY = 181154, GO_NECROPOLIS_SMALL = 181373, GO_NECROPOLIS_MEDIUM = 181374,
                    GO_NECROPOLIS_BIG = 181215, GO_NECROPOLIS_HUGE = 181223, GO_SUMMON_CIRCLE = 181136,
@@ -79,6 +96,15 @@ constexpr uint32_t SPELL_BUTTRESS_CHANNEL = 28078, SPELL_CREATE_SUMMONER_SHIELD 
                    SPELL_DAMAGE_CRYSTAL = 28041, SPELL_QUIET_SUICIDE = 3617, SPELL_SPAWN_SMOKE = 10389,
                    SPELL_ZAP_CRYSTAL_CORPSE = 28056, SPELL_MINDFLAY = 16568, SPELL_FEAR = 12542;
 constexpr int32_t kShadowTexts[4] = {12420, 12421, 12422, 12243};   // BCT_SHADOW_OF_DOOM_TEXT_0..3
+// stage 3 spells (scourge_invasion.h): the Pallid's fear aura and guard strike, its crystal, the Flameshocker's kit
+constexpr uint32_t SPELL_AURA_OF_FEAR = 28313, SPELL_DAMAGE_VS_GUARDS = 28364,
+                   SPELL_SUMMON_CRACKED_NECROTIC_CRYSTAL = 28424, SPELL_SUMMON_FAINT_NECROTIC_CRYSTAL = 28699,
+                   SPELL_FLAMESHOCKERS_TOUCH = 28314, SPELL_FLAMESHOCKERS_TOUCH2 = 28329,
+                   SPELL_FLAMESHOCKERS_REVENGE = 28323, SPELL_DESPAWNER_SELF = 28091;
+constexpr int32_t kPallidYells[8] = {12329, 12327, 12326, 12342, 12343, 12330, 12328, 12325};  // BCT_PALLID_HORROR_YELL1..8
+constexpr int32_t kBolvarAllClear = 12318, kSylvanasAllClear = 12331;   // BCT_STORMWIND_BOLVAR_2 / BCT_UNDERCITY_SYLVANAS_1
+// IsGuardOrBoss (scourge_invasion.cpp): who turns on the Pallid / a Flameshocker on sight
+constexpr uint32_t kGuardOrBoss[] = {13839, 1756, 16432, 5624, 7980, 68, 1748, 10181, 2425};
 // broadcast texts: the Mouth's zone yells (MouthAI)
 constexpr int32_t kMouthStart[2] = {13121, 13125};
 constexpr int32_t kMouthEnd[3] = {13165, 13164, 13163};
@@ -97,6 +123,18 @@ constexpr ZoneDef kZones[6] = {
     {4, 93, 0, 2, -11429.3f, -3327.82f, 7.73628f, 1.0821f},        // Blasted Lands
     {139, 94, 0, 2, 2014.55f, -4934.52f, 73.9846f, 0.0698132f},    // Eastern Plaguelands
     {46, 95, 0, 2, -8229.53f, -1118.11f, 144.012f, 6.17846f},      // Burning Steppes
+};
+struct CityDef {
+    uint32_t zoneId, timeVar;   // VARIABLE_SI_<city>_TIME = 17 * 10000 + zoneId
+    float x[2], y[2], z[2], o[2];
+    uint32_t path[2];           // creature_movement_special ids (SummonPallid)
+};
+// HardcodedEvents' attackPoints, in its order: Undercity, then Stormwind
+constexpr CityDef kCities[2] = {
+    {1497, 171497, {1595.87f, 1659.2f}, {440.539f, 265.988f}, {-46.3349f, -62.1788f},
+     {2.28207f, 3.64283f}, {149702, 149701}},   // Royal Quarter, Trade Quarter
+    {1519, 171519, {-8578.15f, -8578.15f}, {886.382f, 886.382f}, {87.3148f, 87.3148f},
+     {0.586275f, 0.586275f}, {151901, 151902}}, // Stormwind Keep / Trade District (one spot, two paths)
 };
 constexpr uint32_t kVarVictories = 17000, kVarLastZone = 17001;    // VARIABLE_SI_ATTACK_COUNT / _LAST_ATTACK_ZONE
 uint32_t attackVar(int z) { return 17000 + kZones[z].zoneId; }     // VARIABLE_<zone>_ATTACK_TIME
@@ -519,8 +557,53 @@ void World::scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs) {
     if (cultist.alive()) onDeath(cultist, cultist, nowMs);   // the suicide, if the spell did not land
 }
 
-// npc_cultist_engineer::JustDied / ScourgeMinion::JustDied (the Shadow)
+// npc_cultist_engineer::JustDied / ScourgeMinion::JustDied (the Shadow) / PallidHorrorAI::JustDied /
+// ScourgeMinion::JustDied (the Flameshocker)
 void World::scourgeDied(Entity& e, uint32_t nowMs) {
+    if (e.entry == NPC_FLAMESHOCKER) {
+        for (ScourgeCity& city : scourgeCities_) {
+            auto it = std::find(city.flameshockers.begin(), city.flameshockers.end(), e.guid);
+            if (it == city.flameshockers.end()) continue;
+            if (data_ && data_->spellInfo(SPELL_FLAMESHOCKERS_REVENGE))
+                castSpell(e, SPELL_FLAMESHOCKERS_REVENGE, e.guid, nullptr, nowMs, true);
+            city.flameshockers.erase(it);
+            city.flameTouchMs.erase(e.guid);
+            city.flameDespawnMs.erase(e.guid);
+            return;
+        }
+        return;
+    }
+    if (e.entry == NPC_PALLID_HORROR || e.entry == NPC_PATCHWORK_TERROR) {
+        for (int ci = 0; ci < 2; ++ci) {
+            ScourgeCity& city = scourgeCities_[ci];
+            if (city.pallidGuid != e.guid) continue;
+            // Bolvar / Sylvanas yell the all-clear, if they stand near (FindNearestCreature, normal visibility)
+            const uint32_t boss = ci == 0 ? NPC_LADY_SYLVANAS_WINDRUNNER : NPC_HIGHLORD_BOLVAR_FORDRAGON;
+            for (Entity& o : pool_)
+                if (o.used && o.objType == 3 && o.entry == boss && o.alive() &&
+                    std::hypot(o.x - e.x, o.y - e.y) < 100.0f) {
+                    aiSay(o, ci == 0 ? kSylvanasAllClear : kBolvarAllClear, -1, &e);
+                    break;
+                }
+            const std::vector<uint64_t> flames = city.flameshockers;
+            for (uint64_t g : flames)
+                if (Entity* f = entity(g); f && f->alive()) onDeath(*f, *f, nowMs);   // DoKillUnit (revenge and all)
+            city = ScourgeCity{};
+            // SPELL_SUMMON_<crystal> (28424 / 28699): placed directly, as a dead caster cannot cast here
+            const uint32_t crystal = ci == 0 ? NPC_FAINT_NECROTIC_CRYSTAL : NPC_CRACKED_NECROTIC_CRYSTAL;
+            if (Entity* c = summonCreature(crystal, e.x, e.y, e.z, e.o, 3600000, nowMs)) {
+                c->reactState = 0;
+                c->speed = 0.0f;
+                c->homeX = e.x; c->homeY = e.y; c->homeZ = e.z; c->homeO = e.o;
+            }
+            removeAurasOf(e, SPELL_AURA_OF_FEAR, nowMs);
+            e.corpseDoneMs = nowMs + 10000;   // SetCorpseDelay(10)
+            savedVariables_[kCities[ci].timeVar] = (uint32_t)(std::time(nullptr) + kAttackTimerMin +
+                rng_.below(kAttackTimerMax - kAttackTimerMin + 1));   // CITY_ATTACK_TIMER 45-60 min
+            return;
+        }
+        return;
+    }
     for (int z = 0; z < 6; ++z) {
         for (ScourgeCamp& c : scourgeZones_[z].camps) {
             if (e.entry == NPC_CULTIST_ENGINEER) {
@@ -558,12 +641,150 @@ void World::scourgeDied(Entity& e, uint32_t nowMs) {
     }
 }
 
+// HandleActiveCity + PallidHorrorAI + ScourgeMinion's Flameshocker, for both cities. An attack that is due
+// materializes when the player nears a summoning spot (see the header note); once up it stays up.
+void World::scourgeCityTick(uint32_t nowMs, int64_t unixNow) {
+    if (!data_ || !player_) return;
+    for (int ci = 0; ci < 2; ++ci) {
+        ScourgeCity& city = scourgeCities_[ci];
+        const CityDef& def = kCities[ci];
+        Entity* pallid = city.pallidGuid ? entity(city.pallidGuid) : nullptr;
+        if (city.pallidGuid && (!pallid || !pallid->alive() || currentMap() != 0 || player_->level < 60)) {
+            // gone without dying here (a map change, a level drop): the attack stays due, unharmed
+            if (pallid && pallid->alive()) scourgeDespawn(pallid->guid, nowMs);
+            for (uint64_t g : city.flameshockers) scourgeDespawn(g, nowMs);
+            city = ScourgeCity{};
+            pallid = nullptr;
+        }
+        if (!city.pallidGuid) {
+            if (currentMap() != 0 || player_->level < 60 || !player_->alive()) continue;
+            auto it = savedVariables_.find(def.timeVar);
+            if (it != savedVariables_.end() && (int64_t)it->second > unixNow) continue;   // not yet time
+            int loc = -1;
+            for (int i = 0; i < 2; ++i)
+                if (std::hypot(player_->x - def.x[i], player_->y - def.y[i]) < 250.0f) loc = i;
+            if (loc < 0) continue;
+            loc = (int)rng_.below(2);   // StartNewCityAttackIfTime rolls the spot
+            const uint32_t entry = rng_.below(2) ? NPC_PALLID_HORROR : NPC_PATCHWORK_TERROR;
+            pallid = summonCreature(entry, def.x[loc], def.y[loc], def.z[loc], def.o[loc], 0, nowMs);
+            if (!pallid) continue;
+            pallid->homeX = def.x[loc]; pallid->homeY = def.y[loc]; pallid->homeZ = def.z[loc]; pallid->homeO = def.o[loc];
+            pallid->activePinned = true;
+            city.pallidGuid = pallid->guid;
+            if (const SpellInfo* fear = data_->spellInfo(SPELL_AURA_OF_FEAR))   // PallidHorrorAI::Reset: AddAura
+                for (int k = 0; k < 3; ++k)
+                    if (fear->effect[k] == 6)
+                        addEngineAura(*pallid, *pallid, *fear, k, effectValue(*pallid, *fear, k, 0), nowMs, false, false);
+            Brain& b = brain(*pallid, nowMs);
+            auto wp = data_->waypointsSpecial.find(def.path[loc]);
+            if (wp != data_->waypointsSpecial.end() && !wp->second.empty()) {
+                b.path = &wp->second; b.wp = 0; b.pathOnce = true; b.wpWaitUntil = nowMs;
+            }
+            const uint32_t amount = 5 + rng_.below(5);   // urand(5, 9) Flameshockers in a ring
+            for (uint32_t i = 0; i < amount; ++i) {
+                Entity* f = summonCreature(NPC_FLAMESHOCKER, pallid->x, pallid->y, pallid->z, 0.0f, 3600000, nowMs);
+                if (!f) continue;
+                const float angle = (float)i * (3.14159265f / ((float)amount / 2.0f)) + pallid->o;
+                joinCreatureGroup(*f, *pallid, 5.0f, angle - 3.14159265f, 0x001u);   // OPTION_FORMATION_MOVE
+                if (data_->spellInfo(SPELL_MINION_SPAWN_IN))
+                    castSpell(*f, SPELL_MINION_SPAWN_IN, f->guid, nullptr, nowMs, true);
+                city.flameshockers.push_back(f->guid);
+                city.flameTouchMs[f->guid] = nowMs + 2000;
+            }
+            city.yellMs = city.guardMs = city.summonMs = nowMs + 5000;
+            continue;
+        }
+        if (!pallid) continue;
+        // prune Flameshockers that died or timed out (SummonedCreatureJustDied / Despawn)
+        for (auto it = city.flameshockers.begin(); it != city.flameshockers.end();) {
+            Entity* f = entity(*it);
+            if (f && f->alive()) { ++it; continue; }
+            city.flameTouchMs.erase(*it);
+            city.flameDespawnMs.erase(*it);
+            it = city.flameshockers.erase(it);
+        }
+        if (nowMs >= city.yellMs) {
+            city.yellMs = nowMs + 65000 + rng_.below(235001);   // urand(65, 300) seconds
+            aiSay(*pallid, kPallidYells[rng_.below(8)], -1, nullptr);
+        }
+        if (nowMs >= city.guardMs) {
+            city.guardMs = nowMs + 11000 + rng_.below(70001);   // urand(11000, 81000)
+            if (Entity* v = pallid->victim ? entity(pallid->victim) : nullptr;
+                v && v->alive() && data_->spellInfo(SPELL_DAMAGE_VS_GUARDS))
+                castSpell(*pallid, SPELL_DAMAGE_VS_GUARDS, v->guid, nullptr, nowMs, true);
+        }
+        if (nowMs >= city.summonMs) {
+            city.summonMs = nowMs + 2000;
+            if (city.flameshockers.size() < 30) {
+                // SelectRandomFlameshockerSpawnTarget: a random unfriendly city defender with no
+                // Flameshocker near, from those materialized here
+                std::vector<Entity*> targets;
+                for (Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || o.summoned || o.hidden) continue;
+                    if (std::hypot(o.x - pallid->x, o.y - pallid->y) > 120.0f) continue;
+                    if (!canAttack(*pallid, o)) continue;
+                    bool near = false;
+                    for (uint64_t g : city.flameshockers)
+                        if (Entity* f = entity(g); f && std::hypot(f->x - o.x, f->y - o.y) < 10.0f) near = true;
+                    if (!near) targets.push_back(&o);
+                }
+                if (!targets.empty()) {
+                    Entity* t = targets[rng_.below((uint32_t)targets.size())];
+                    const float x = t->x + 5.0f * std::cos(t->o), y = t->y + 5.0f * std::sin(t->o);
+                    if (Entity* f = summonCreature(NPC_FLAMESHOCKER, x, y, t->z, t->o, 3600000, nowMs)) {
+                        if (data_->spellInfo(SPELL_MINION_SPAWN_IN))
+                            castSpell(*f, SPELL_MINION_SPAWN_IN, f->guid, nullptr, nowMs, true);
+                        city.flameshockers.push_back(f->guid);
+                        city.flameTouchMs[f->guid] = nowMs + 2000;
+                        city.flameDespawnMs[f->guid] = nowMs + 60000;   // OnScriptEventHappened
+                    }
+                }
+            }
+        }
+        for (uint64_t g : city.flameshockers) {
+            Entity* f = entity(g);
+            if (!f || !f->alive()) continue;
+            if (auto it = city.flameTouchMs.find(g); it != city.flameTouchMs.end() && nowMs >= it->second) {
+                it->second = nowMs + 30000 + rng_.below(15001);   // urand(30000, 45000)
+                const uint32_t spell = rng_.below(2) ? SPELL_FLAMESHOCKERS_TOUCH : SPELL_FLAMESHOCKERS_TOUCH2;
+                if (Entity* v = f->victim ? entity(f->victim) : nullptr;
+                    v && v->alive() && data_->spellInfo(spell))
+                    castSpell(*f, spell, v->guid, nullptr, nowMs, true);
+            }
+            if (auto it = city.flameDespawnMs.find(g); it != city.flameDespawnMs.end() && nowMs >= it->second) {
+                it->second = nowMs + 60000;
+                if (!f->victim && data_->spellInfo(SPELL_DESPAWNER_SELF))
+                    castSpell(*f, SPELL_DESPAWNER_SELF, f->guid, nullptr, nowMs, true);
+            }
+        }
+        // MoveInLineOfSight: a guard or boss with no victim who sees the Pallid or a Flameshocker attacks it
+        if (nowMs >= city.guardScanMs) {
+            city.guardScanMs = nowMs + 500;
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || o.victim) continue;
+                bool guard = false;
+                for (uint32_t e : kGuardOrBoss) if (o.entry == e) guard = true;
+                if (!guard) continue;
+                Entity* prey = nullptr;
+                if (std::hypot(o.x - pallid->x, o.y - pallid->y) < 30.0f && canAttack(o, *pallid)) prey = pallid;
+                for (uint64_t g : city.flameshockers) {
+                    if (prey) break;
+                    if (Entity* f = entity(g); f && f->alive() &&
+                        std::hypot(o.x - f->x, o.y - f->y) < 30.0f && canAttack(o, *f)) prey = f;
+                }
+                if (prey) { o.victim = o.target = prey->guid; addThreat(o, prey->guid, 1); }
+            }
+        }
+    }
+}
+
 void World::tickScourge(uint32_t nowMs) {
     if (!data_ || data_->scourgeSpawns.empty() || !player_) return;
     if (nowMs >= scourgeNextCheckMs_) {   // HardcodedEvents::GetNextUpdateDelay: 20 s
         scourgeNextCheckMs_ = nowMs + 20000;
         scourgeCheck(nowMs, (int64_t)std::time(nullptr));
     }
+    scourgeCityTick(nowMs, (int64_t)std::time(nullptr));   // stage 3 (its own level/map gates)
     if (player_->level < 60) return;
     if (nowMs >= scourgeNextMatMs_) {
         scourgeNextMatMs_ = nowMs + 1000;

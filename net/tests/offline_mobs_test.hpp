@@ -562,6 +562,16 @@ static int mobsTests(const WorldData& data) {
             CHECK(vented, "rearmed, it vents again (dev %p state %u dist %.1f timer-in %d)", (void*)dev,
                   dev ? dev->goState : 99, dev ? std::hypot(w.player()->x - dev->x, w.player()->y - dev->y) : -1,
                   (int)(w.mobs_[g].t - h.now));
+            // spell_bwl_suppression_aura: a stealthed player is excluded from the vent
+            w.removeAurasOf(*w.player(), 22247, h.now);
+            CHECK(w.castSpell(*w.player(), 1784, w.player()->guid, nullptr, h.now, true, 0) == 0 &&
+                  w.spellState(*w.player()).stealthed > 0, "the player stealths by the device");
+            h.run(6000); keepAlive();
+            CHECK(!w.hasAuraFrom(*w.player(), 22247), "stealthed, the vent does not land");
+            w.removeAurasOf(*w.player(), 1784, h.now);
+            vented = false;
+            for (int t = 0; t < 130 && !vented; ++t) { h.run(100); keepAlive(); vented = w.hasAuraFrom(*w.player(), 22247); }
+            CHECK(vented, "out of stealth, the next vent lands again");
             // Lashlayer dead: using it disables it for the instance's lifetime
             w.instData_[469][2] = 3;   // TYPE_LASHLAYER DONE
             dev = w.entity(g);

@@ -5650,8 +5650,19 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     // liquid entry with a SpellId - Naxxramas's, map 533 here - is exempt, its spell does the damage instead)
     const bool lava = alive && !ghost_ && liquid && (kind == 2 || (kind == 3 && world_.currentMap() != 533)) && lvl > p->z - 0.1f;
     auto timer = [&](Mirror& m, uint32_t type, bool on, uint32_t maxMs, bool stopWhenOff, auto pulse) {
+        // MirrorTimer::SetDuration keeps the elapsed time, not the remaining: an interval
+        // change mid-drain moves the remaining by the whole change in duration, and the bar
+        // is resent at the new duration (a MOD_WATER_BREATHING aura gained under Water
+        // Breathing restarts it full, its elapsed having refilled to nothing)
+        if (m.maxMs && m.maxMs != maxMs) {
+            const uint32_t elapsed = m.maxMs > m.ms ? m.maxMs - m.ms : 0;
+            m.ms = maxMs > elapsed ? maxMs - elapsed : 0;
+            if (!m.ms) m.pulseMs = 2000;   // elapsed past the new duration: the pulse is due
+            if (!stopWhenOff && (m.active || (!on && elapsed > 0))) sendMirror(type, m.ms, maxMs, on ? -1 : 10);
+        }
+        m.maxMs = maxMs;
         if (on) {
-            if (!m.active) { m.active = true; if (m.ms == 0 || m.ms > maxMs) m.ms = maxMs; sendMirror(type, m.ms, maxMs, -1); }
+            if (!m.active) { m.active = true; if (m.ms > maxMs) m.ms = maxMs; sendMirror(type, m.ms, maxMs, -1); }
             if (m.ms > dt) m.ms -= dt;
             else {
                 const bool first = m.ms > 0;   // T3: the expiration pulse is immediate, then every 2 s
@@ -5669,7 +5680,8 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         }
     };
     const uint32_t lvlRand = (uint32_t)std::max(1, (int)p->level - 1);
-    timer(breath_, 1, under, breathMax ? breathMax : 60000, !liquid || !p->alive(),
+    // with no interval (Water Breathing) the old duration stands and the bar refills toward it
+    timer(breath_, 1, under, breathMax ? breathMax : (breath_.maxMs ? breath_.maxMs : 60000), !liquid || !p->alive(),
           [&] { world_.environmentalDamage(1, p->maxHp / 5 + world_.rng().below(lvlRand + 1), nowMs); });
     timer(fatigue_, 0, deep, 60000, !liquid || (!p->alive() && !ghost_), [&] {
         if (ghost_) {   // T3: fatigue expiry teleports the ghost to the graveyard (RepopAtGraveyard)

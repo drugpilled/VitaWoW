@@ -1015,6 +1015,7 @@ struct Entity {
     // environment tick (a ground-snap drop past the fall gate is its fall - bots have no
     // falling physics of their own)
     uint32_t envBreathMs = 60000, envFatigueMs = 60000, envBreathPulseMs = 0, envFatiguePulseMs = 0;
+    uint32_t envBreathMaxMs = 0;   // the breath bar's duration last tick (an interval change keeps the elapsed time)
     int32_t envLavaMs = 0;
     float envPrevX = 0, envPrevY = 0, envPrevZ = 0;
     bool envPrevSet = false;
@@ -1202,6 +1203,13 @@ struct UnitSpellState {
     uint32_t auraStateBits = 0, defenseStateUntil = 0;   // CasterAuraState / TargetAuraState (1 dodged / parried / blocked)
     uint32_t lastManaSpendMs = 0, nextRegenMs = 0;
     uint32_t drunkSoberMs = 0;   // remainders 22 (F11): HandleSobering's 10 s clock (0: not running)
+    // Player::m_environmentBreathingMultiplier: set by the aura handlers, not derived from the
+    // aura set (HandleModWaterBreathing ignores a Water Breathing aura already up, so gaining
+    // or losing a MOD_WATER_BREATHING aura restarts the breath bar even under Water Breathing).
+    // breathMultSet false until a handler has run: the interval is then derived from the auras
+    // as before (auras restored at login, or put there without the handlers).
+    float breathMult = 1.0f;
+    bool breathMultSet = false;
     uint32_t nextSwingSpell = 0;            // Heroic Strike / Maul / Cleave / Raptor Strike: the next swing is this
     // the cast in progress (whole spells)
     uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
@@ -2985,7 +2993,10 @@ public:
     void environmentalDamage(Entity& victim, uint8_t type, uint32_t damage, uint32_t nowMs);
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
     bool fallDamage(Entity& victim, float zDiff, uint32_t nowMs);
-    uint32_t breathIntervalMs(const Entity& e) const;           // 0: Water Breathing (no breath timer)
+    uint32_t breathIntervalMs(const Entity& e) const;           // 0: the breath multiplier is 0 (Water Breathing)
+    // Aura::HandleWaterBreathing / HandleModWaterBreathing: a breath aura (82 / 155) applied
+    // to or removed from a player-like unit sets its stored breath multiplier, in handler order
+    void breathAuraChanged(Entity& e, uint16_t type, bool apply);
     // Unit::GetCollisionHeight for a player-like entity (race / form / transform display, COLH pack data;
     // 2.0 yd when the pack has no row for the display, upstream's default) and the underwater test breath
     // runs on (Player::UpdateTerainEnvironmentFlags + GridMap::getLiquidStatus LIQUID_MAP_UNDER_WATER)

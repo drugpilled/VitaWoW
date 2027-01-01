@@ -47,7 +47,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
-   whelp, Jubjub, Pat's Hellfire guy. NOT done: Nagmara, Annora, Mission Possible mobs, the escorts'
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: the escorts'
    leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
    DONE 2027-01-01 (Silithus worker; offline_mobs_silithus.cpp, test ONLY_MOBS, pack patch add_mobs_data.py + add_script_texts.py):
    Geologist Larksbane (15183: "The Calling" turned in, three Glyphed Crystal Prisms, his 26 timed lines with Baristolth's answer, flags
@@ -68,6 +68,11 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    24178 was also missing from the pack; the dump has no spawn of 15047, so it is tested by summoning it). Not
    modelled: a mind-controlled player
    keeps their own hands (a charmed companion turns, as with the other boss mind controls).
+   DONE 2027-01-01 (round 3, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_wild_data.py`): Mistress Nagmara
+   (the Potion of Love gossip once quest 4201 is done, or the hand-in itself; she goes to Rocknot, says her lines, gives him the potion, they
+   walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever) and the Mission: Possible mobs (7288, 7307, 7308,
+   7310). NOT done / approximations: Rocknot's own quest-4295 barrel walk and Phalanx (no one starts his path except the potion); the event
+   state is kept for the session, not in the instance save. Nothing has run on a Vita.
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,

@@ -3169,6 +3169,21 @@ public:
     void silHunterKiller(Entity& e, SilAux& a, uint32_t nowMs);
     void silHealer(Entity& e, SilAux& a, uint32_t spell, uint32_t nowMs);
     void tickMobPets(uint32_t nowMs);   // offline_mobs_pets.cpp: the engineering toys and novelty pets
+    // offline_mobs_wild.cpp: Nagmara and Rocknot's walk, the Mission: Possible mobs
+    struct NagmaraEvent {
+        uint8_t phase = 0;            // npc_mistress_nagmaraAI::m_uiPhase
+        bool walking = false, done = false, arrived = false;   // Rocknot's second walk; TYPE_NAGMARA == DONE
+        uint64_t nagmara = 0, rocknot = 0;
+        uint32_t timerAt = 0, walkAt = 0;
+        int walkIdx = -1;
+    } nagmara_;
+    void nagmaraStart(Entity& nag, uint32_t nowMs);
+    void tickNagmara(uint32_t nowMs);
+    const char* mobsWildGossipText(const Entity& e) const;
+    bool mobsWildGossipSelect(Entity& e, uint32_t nowMs);
+    void mobsWildQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs);
+    void mobsWildSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
+    void tickMobsWild(uint32_t nowMs);
     bool mobsScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     void jubjubTo(Entity& j, Entity& mug, uint32_t nowMs);
     // parity scripts: Lazy Peons, Mushgog, the Jinxed Hoodoo Pile (offline_world_scripts.cpp)

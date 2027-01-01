@@ -4,14 +4,14 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 44, GAP 18, GAP (minor) 7, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 53, GAP 12, GAP (minor) 4, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
 ## Method and two findings about the extractors
 
 * A name or entry number in the engine was only taken as proof when the code it sits in does what the vMaNGOS script does; many number hits are coincidences (a quest id that is also a spell id).
-* `extract_boss_scripts.py` keys the scripts it reads by the **file name** for instance scripts (`instance_naxxramas`, `instance_temple_of_ahnqiraj`), while `export_world_sql.py` looks a creature's list up by its **script name**. So the timed casts it extracted for `spirit_of_naxxramas_ai` (Shadow Bolt Volley 28599) and `mob_qiraji_mindslayer` (26044 / 26048 / 26079) never reach those creatures. Fixing it means rebuilding the whole pack from the dump (CAI1 / CSPL), which this branch cannot do; recorded here for the next pack rebuild.
+* `extract_boss_scripts.py` keyed the scripts it reads by the **file name** for instance scripts (`instance_naxxramas`, `instance_temple_of_ahnqiraj`, and a dozen more: its `Name = ...; GetAI = ...` pattern ran on across `RegisterSelf()` into the next script's block), while `export_world_sql.py` looks a creature's list up by its script name. FIXED 2027-01-01: the pattern stops at `RegisterSelf()` (boss_scripts.json regenerated: `spirit_of_naxxramas_ai`, `mob_qiraji_mindslayer`, `npc_pallid_horror`, `npc_simone_seductress`, `npc_solenor`, `npc_watchman_doomgrip`, `npc_twilight_corrupter`, `npc_reste_mana`, `npc_death_talon`, `ward_zumrah`, `boss_arlokk` now carry their own lists) and `tools/offline_data/add_boss_script_casts.py` writes the two Naxxramas / AQ lists into the shipped pack without a rebuild. The other regenerated entries reach their creatures at the next full pack rebuild; they are not in the pack yet.
 * `escort_scripts.json`'s `__hooks__` carries gossip / quest hooks for `npc_plucky_johnson`, `go_table_theka` and two area triggers, so those are not gaps.
 
 ## The table
@@ -32,12 +32,12 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | PORTED |
 | `go_suppression` | 179784 | Blackwing Lair's Suppression Device: used, disables for a while, otherwise vents every 30-120 s a trap spell (hurts the Lashlayer room) | no script | GAP |
 | `LazyPeons` | 10556 | Lazy Peons (Durotar, Lazy Peons 5441): sleep aura, wake_up spell gives credit and the peon walks to the lumber pile, works 2 min, goes back to sleep | no script | GAP |
-| `mob_craftsman_omarion` | 16365 | Master Craftsman Omarion: gossip trees for the Argent Dawn Naxxramas crafts (Icebane, Glacial, Polar), requirement skill 225 + rank | gossip menus 8507 / 8516 exist in the dump but the script's option tree is not built; BC texts 12279 | GAP |
-| `mob_diseased_maggot` | 16056 | Loatheb's Diseased Maggot: Retching Plague aura kept up, evades 40 yd from its pull, aggro only within 1.5 yd, no call for help | no script; the maggots (16056/16057) use the database's plain melee | GAP |
-| `mob_qiraji_mindslayer` | 15246 | Qiraji Mindslayer (AQ40): Mind Flay / Mind Blast / Insanity on timers; on death casts 26049 on the nearest player | timers are in boss_scripts.json under the file key instance_temple_of_ahnqiraj - no creature has that script name, so the list is unused: the creature only melees | GAP |
+| `mob_craftsman_omarion` | 16365 | Master Craftsman Omarion: gossip trees for the Argent Dawn Naxxramas crafts (Icebane, Glacial, Polar), requirement skill 225 + rank | PORTED 2027-01-01: gossip tree in offline_server.cpp (skill 225 options, Revered gloves / wrists / Handbook, Exalted chests / cloak, skill 300 + learn spell 28212 ... 28249); not ported: the laugh emote on hello, the unused spit line | PORTED |
+| `mob_diseased_maggot` | 16056 | Loatheb's Diseased Maggot: Retching Plague aura kept up, evades 40 yd from its pull, aggro only within 1.5 yd, no call for help | PORTED 2027-01-01: offline_naxx.cpp tickNaxxTrash: 1.5 yd aggro, no call for help, Retching Plague 30079 kept up, evades 40 yd from the pull; spell added to the pack (add_spells.py) | PORTED |
+| `mob_qiraji_mindslayer` | 15246 | Qiraji Mindslayer (AQ40): Mind Flay / Mind Blast / Insanity on timers; on death casts 26049 on the nearest player | PORTED 2027-01-01: spell list now reaches it (extractor fixed, add_boss_script_casts.py); Mana Burn 26049 on the nearest player as it dies (offline_aq.cpp) | PORTED |
 | `mob_restless_soul` | 11122 | Stratholme Restless Soul (Ghost Hunting): hit by the Egan's Blaster 17368 it dies 5 s later, credits the shooter, leaves a Freed Soul that follows him | no script | PORTED |
-| `mob_rotting_maggot` | 16057 | same struct without the Retching Plague | as above | GAP |
-| `mob_shadow_fissure` | 16129 | Kel'Thuzad's Shadow Fissure: 3 s after it appears Void Blast, gone 2.25 s later | KT is ported in offline_naxx.cpp (Shadow Fissure spell cast by KT); the fissure creature's own Void Blast is not | GAP |
+| `mob_rotting_maggot` | 16057 | same struct without the Retching Plague | PORTED 2027-01-01: as the Diseased Maggot without the plague | PORTED |
+| `mob_shadow_fissure` | 16129 | Kel'Thuzad's Shadow Fissure: 3 s after it appears Void Blast, gone 2.25 s later | PORTED 2027-01-01: Void Blast 27812 (added to the pack) 3 s after it appears, despawn 2.25 s later | PORTED |
 | `mob_yenniku` | 2530 | Yenniku (Stranglethorn 592): hit by the Bloodscalp's... spell 3607 under quest 592, stunned friendly 60 s, then hostile again | no script | PORTED |
 | `mobs_spectral_ghostly_citizen` | 10384, 10385 | Spectral / Ghostly Citizen: Haunting Phantoms every 20 s; tagged by the Blaster it dies in 5 s and 1 in n leaves a Restless Soul; emotes (dance, rude, wave, ...) get replies | no script | PORTED |
 | `npc_captured_arkonarin` | 11016 | Captured Arko'narin (Felwood) escort | item 2 in PARITY_REMAINING | GAP |
@@ -57,9 +57,9 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_shakes_o_breen` | 2610 | Shakes O'Breen (Arathi) escort | item 1 in PARITY_REMAINING: not in ESC2 (the extractor misses the struct) | GAP |
 | `npc_threshwackonator` | 6669 | Threshwackonator (Darkshore): follower - gossip starts it, hostile at Gelkak | no script | PORTED |
 | `npc_unstable_corpse` | 10480 | Scholomance Unstable Corpse: Dark Plague aura on aggro (12038), Explosion on death | no script | PORTED |
-| `spirit_of_naxxramas_ai` | 16164, 16449 | Spirit of Naxxramas: Shadow Bolt Volley every 10 s, a portal 5 s into the fight (summon 16420 + 28384), leaves with it | spell 28599 is in boss_scripts.json under the file key instance_naxxramas, which no creature's script name matches: unused; no portal | GAP |
-| `dark_touched_warriorAI` | 16156 | Dark Touched Warrior (Naxxramas horse riders): at 50 % health flees to the nearest 16067 horse | no script | GAP (minor) |
-| `go_anub_door` | 181126 | Anub'Rekhan's door: the first use makes him greet / taunt, the door then cannot be used | the door is opened by the Naxxramas door table; the greeting is missing | GAP (minor) |
+| `spirit_of_naxxramas_ai` | 16164, 16449 | Spirit of Naxxramas: Shadow Bolt Volley every 10 s, a portal 5 s into the fight (summon 16420 + 28384), leaves with it | PORTED 2027-01-01: Shadow Bolt Volley from the pack spell list (extractor fixed, add_boss_script_casts.py), stealth detection, Portal of Shadows 5 s into the fight (gone with him); not ported: the summoner visual 28383 | PORTED |
+| `dark_touched_warriorAI` | 16156 | Dark Touched Warrior (Naxxramas horse riders): at 50 % health flees to the nearest 16067 horse | PORTED 2027-01-01: at 50 % health runs once to the nearest Skeletal Steed within 100 yd (offline_naxx.cpp) | PORTED |
+| `go_anub_door` | 181126 | Anub'Rekhan's door: the first use makes him greet / taunt, the door then cannot be used | PORTED 2027-01-01: first use: Anub'Rekhan greets or taunts (random of five lines), then the door takes no more uses (offline_objects.cpp / offline_naxx.cpp) | PORTED |
 | `go_bay_of_storms` | 180670 | Azshara Bay of Storms object: plays an animation 0..2 every 3-8 s | cosmetic | GAP (minor) |
 | `go_containment_coffer` | 122088 | Containment coffer: despawns after 20 s | object stays up (cosmetic) | PORTED |
 | `go_corrupted_plant` | 164885, 164886, 164887, 164888, 171939, 171942 ... | Felwood corrupted plants: quest reward lets the plant be cleansed | no script | PORTED |
@@ -73,7 +73,7 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | PORTED |
 | `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | no script | GAP (minor) |
 | `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | PORTED |
-| `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | no script (the slime pools' damage is done: remainders 54) | GAP (minor) |
+| `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | PORTED 2027-01-01: colour at once and every 9-12 s in combat (spells 28987-28990, added to the pack), scale 2, call for help 10 yd; not ported: UpdateEntry (stats / faction of the named slime; only the look changes) | PORTED |
 | `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | PORTED |
 | `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | PORTED |
 | `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | PORTED |

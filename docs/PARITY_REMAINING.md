@@ -29,6 +29,16 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    student transform (boss_vectus, not in this list); the 48949 student's despawn-and-respawn on the transform; the crates have no
    spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
    fights when a test makes it hostile.
+   dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
+   `mob_rotting_maggot` (1.5 yd aggro, no call for help, Retching Plague, evade 40 yd from the pull), `mob_shadow_fissure` (Void Blast),
+   `spirit_of_naxxramas_ai` (Shadow Bolt Volley from the spell list, Portal of Shadows), `naxxramas_plague_slime_ai` (colours, scale 2,
+   call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
+   (Argent Dawn craft tree and Handbook), `mob_qiraji_mindslayer` (spell list and Mana Burn on death); extractor key bug fixed
+   (`add_boss_script_casts.py` patches the pack). Not done: the slimes' UpdateEntry (only the look changes), Omarion's hello laugh,
+   the spirit's summoner visual 28383; the extractor's other re-keyed scripts reach their creatures only at the next full pack rebuild.
+   STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
+   `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
+   AQ mobs and the quest NPCs and objects marked GAP in the triage table.
    DONE 2027-01-01 (mobs worker; `offline_mobs*.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_mobs_data.py`): beached sea creatures' items,
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,

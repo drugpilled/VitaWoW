@@ -6287,6 +6287,8 @@ naxx:
             for (int t = 0; t < 50 && !sapph; ++t) { safe(500); for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 15989) sapph = x; } }
         }
         if (Entity* sp = sapph) {
+            // (the whole raid stands: five Ice Bolts must not block every last member - with none left to fight he resets, as he would)
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { b->dead = false; b->hp = (int32_t)b->maxHp; }
             pull(sp); safe(41000);
             CHECK(n.sapAir == 1, "Sapphiron: up at 40 s");
             safe(30000);
@@ -6312,6 +6314,130 @@ naxx:
             kill(kt);
             w.testUnkillable_ = false;
         } else CHECK(false, "Kel'Thuzad");
+        {   // parity r2: the small scripts (maggots, Shadow Fissure, the Spirit, plague slimes, Dark Touched Warriors, Anub'Rekhan's door, Omarion)
+            w.testUnkillable_ = false;
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+            auto mk = [&](uint32_t e, float dx, float dy) -> Entity* { return w.summonCreature(e, p->x + dx, p->y + dy, p->z, 0, 0, h.now); };
+            auto hitIt = [&](Entity* x) { if (x) { w.applyDamage(*p, *x, 1, 0, 0, h.now); safe(500); } };
+            auto cnt = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++c; } return c; };
+            safe(500);
+            // mob_diseased_maggot / mob_rotting_maggot
+            Entity* dm = mk(16056, 60, 0);   // (far: the first tick does not pull it; the script's 1.5 yd is set from then on)
+            Entity* rm = mk(16057, 60, 3);
+            safe(1000);
+            if (dm) w.setPosition(*dm, p->x + 8, p->y, p->z, 0);
+            if (rm) w.setPosition(*rm, p->x + 8, p->y + 3, p->z, 0);
+            safe(1500);
+            CHECK(dm && rm && dm->aggroOverride == 1.5f && rm->aggroOverride == 1.5f && !dm->victim && !rm->victim,
+                  "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu %llu, player %llu)", dm ? (unsigned long long)dm->victim : 0ull, rm ? (unsigned long long)rm->victim : 0ull, (unsigned long long)p->guid);
+            CHECK(dm && rm && w.brain(*dm, h.now).noCallAssist && w.brain(*rm, h.now).noCallAssist, "the maggots do not call for help");
+            hitIt(dm); hitIt(rm);
+            CHECK(dm && w.engineHasAuraForTest(*dm, 30079), "the Diseased Maggot keeps Retching Plague up");
+            CHECK(rm && !w.engineHasAuraForTest(*rm, 30079), "the Rotting Maggot has no Retching Plague");
+            if (dm) {
+                if (!w.brain(*dm, h.now).inCombat) hitIt(dm);
+                w.setPosition(*dm, dm->x + 45.0f, dm->y, dm->z, 0);
+                safe(1000);
+                CHECK(!w.brain(*dm, h.now).inCombat || w.brain(*dm, h.now).evading, "40 yd from where it was pulled the maggot evades");
+            }
+            if (dm) dm->despawnMs = h.now + 1;
+            if (rm) rm->despawnMs = h.now + 1;
+            safe(500);
+            // mob_shadow_fissure: Void Blast 3 s after it appears, gone 2.25 s later
+            if (Entity* fi = mk(16129, 12, 0)) {
+                const uint64_t fg = fi->guid;
+                safe(2000);
+                CHECK(w.entity(fg) && w.entity(fg)->used && !w.entity(fg)->despawnMs, "the Shadow Fissure waits 3 s");
+                safe(1500);
+                CHECK(!w.entity(fg) || !w.entity(fg)->used || w.entity(fg)->despawnMs, "then Void Blast, and it is on its way out");
+                safe(3000);
+                CHECK(!w.entity(fg) || !w.entity(fg)->used, "gone 2.25 s after the blast");
+            } else CHECK(false, "Shadow Fissure");
+            // spirit_of_naxxramas_ai: Shadow Bolt Volley in the spell list, a Portal of Shadows 5 s into the fight, gone with him
+            if (Entity* sp = mk(16449, 10, 0)) {
+                CHECK(w.brainHasSpellForTest(*sp, 28599, h.now), "the Spirit of Naxxramas has Shadow Bolt Volley (the extractor's key fixed)");
+                safe(500);
+                CHECK(w.inst_.naxx.trash[sp->guid][2] == 1, "he casts stealth detection (18950) once, as the constructor does");
+                const int portals0 = cnt(16420);
+                hitIt(sp); safe(2500);
+                CHECK(cnt(16420) == portals0, "no portal yet 3 s into the fight");
+                safe(3500);
+                CHECK(cnt(16420) == portals0 + 1, "a Portal of Shadows 5 s in");
+                w.applyDamage(*p, *sp, sp->hp * 4 + 10, 0, 6, h.now); safe(1500);
+                CHECK(cnt(16420) == portals0, "the Spirit dead: the portal goes with him");
+            } else CHECK(false, "Spirit of Naxxramas");
+            // naxxramas_plague_slime_ai: a colour at once, a new one every 9-12 s in combat, call for help in 10 yd, scale 2
+            if (Entity* sl = mk(16243, 10, 0)) {
+                Entity* sl2 = mk(16243, 13, 0);
+                safe(800);
+                auto colour = [&](Entity* x) { for (uint32_t sp2 = 28987; sp2 <= 28990; ++sp2) if (w.engineHasAuraForTest(*x, sp2)) return sp2; return 0u; };
+                CHECK(colour(sl) != 0 && sl->scale == 2.0f, "a plague slime takes a colour (spell %u) and is twice the size", colour(sl));
+                hitIt(sl);
+                CHECK(sl2 && sl2->victim, "a plague slime's pull calls the slime 3 yd away");
+                const uint32_t next0 = w.inst_.naxx.trash[sl->guid][0];
+                safe(12500);
+                CHECK(next0 && w.inst_.naxx.trash[sl->guid][0] > next0 && colour(sl) != 0, "its colour changes again within 9-12 s and only one colour is worn");
+                sl->despawnMs = h.now + 1; if (sl2) sl2->despawnMs = h.now + 1;
+                safe(500);
+            } else CHECK(false, "plague slime");
+            // dark_touched_warriorAI: at 50 % health it runs to the nearest Skeletal Steed (16067)
+            if (Entity* dw = mk(16156, 6, 0)) {
+                Entity* horse = mk(16067, 25, 0);
+                dw->maxHp = 50000000; dw->hp = 50000000;   // (thirty-nine companions stand by: both must outlast them)
+                if (horse) { horse->maxHp = 50000000; horse->hp = 50000000; }
+                hitIt(dw);
+                CHECK(!w.brain(*dw, h.now).seekAssist, "the warrior fights above half health");
+                dw->hp = (int32_t)dw->maxHp * 4 / 10;
+                bool ran = false; float toX = 0;
+                for (int k = 0; k < 12 && !ran; ++k) { h.run(100); const auto& bb = w.brain(*dw, h.now); if (bb.seekAssist) { ran = true; toX = bb.fleeX; } }
+                CHECK(ran && horse && std::fabs(toX - horse->x) < 1.0f, "below half it runs for the Skeletal Steed (ran %d, fleeX %.1f, horse x %.1f)", (int)ran, (double)toX, horse ? (double)horse->x : 0.0);
+                dw->despawnMs = h.now + 1; if (horse) horse->despawnMs = h.now + 1;
+                safe(500);
+            } else CHECK(false, "Dark Touched Warrior");
+            // go_anub_door: the first use opens it (Anub'Rekhan greets), the next is refused
+            CHECK(data.texts.count(13004) && data.texts.count(13009), "Anub'Rekhan's greeting and taunts are in the pack");
+            if (Entity* door = w.summonObject(181126, p->x + 2.0f, p->y, p->z, 0, 600000, h.now)) {
+                const auto r1 = w.useGameObject(*door, h.now);
+                CHECK(r1 == World::GoToggled && (door->goFlags & 0x10u), "Anub'Rekhan's door: the first use opens it");
+                const auto r2 = w.useGameObject(*door, h.now);
+                CHECK(r2 == World::GoNeedsQuest, "the second use is refused");
+            } else CHECK(false, "Anub'Rekhan's door object");
+            // mob_craftsman_omarion: the Argent Dawn craft tree
+            if (Entity* om = mk(16365, 4, 0)) {
+                const FactionEntryInfo* ad = data.factionEntry(529);
+                CHECK(ad != nullptr, "the Argent Dawn is in the pack");
+                if (ad) {
+                    auto setRank = [&](int32_t standing) { w.rep[(size_t)ad->repListId].known = true; w.rep[(size_t)ad->repListId].standing = standing - w.baseReputation(*ad); };
+                    w.skills_[165] = {300, 300}; w.skills_[164] = {225, 300};
+                    setRank(25000);   // Revered
+                    CHECK(w.repRank(529) == 6, "Revered with the Argent Dawn");
+                    const uint32_t know = 28220;   // Polar Gloves (learn spell 28229)
+                    h.session.omarionSelectForTest(om->guid, 33003, h.now);   // "I am a master leatherworker"
+                    h.session.omarionSelectForTest(om->guid, 33110 + 5, h.now);   // Polar Gloves
+                    safe(800);
+                    CHECK(w.knowsWholeSpell(know), "Revered, 300 leatherworking: Polar Gloves learned");
+                    h.session.omarionSelectForTest(om->guid, 33110 + 7, h.now);   // Polar Tunic: Exalted only
+                    safe(800);
+                    CHECK(!w.knowsWholeSpell(28219), "Revered: the Polar Tunic is not taught");
+                    setRank(43000);   // Exalted
+                    h.session.omarionSelectForTest(om->guid, 33110 + 7, h.now);
+                    safe(800);
+                    CHECK(w.knowsWholeSpell(28219), "Exalted: the Polar Tunic is taught");
+                    h.session.omarionSelectForTest(om->guid, 33110 + 11, h.now);   // Icebane Gauntlets with 225 blacksmithing: not taught
+                    safe(800);
+                    CHECK(!w.knowsWholeSpell(28243), "225 blacksmithing is not enough for an Icebane craft");
+                    setRank(25000);
+                    CHECK(w.countPlayerItem(22719, true) == 0, "no Omarion's Handbook yet");
+                    h.session.omarionSelectForTest(om->guid, 33004, h.now);   // "I am not a craftsman"
+                    h.session.omarionSelectForTest(om->guid, 33004, h.now);
+                    CHECK(w.countPlayerItem(22719, true) == 1, "Revered: the Handbook, once");
+                    setRank(9500);   // Honored: nothing
+                    w.skills_[164] = {300, 300};
+                    h.session.omarionSelectForTest(om->guid, 33110 + 11, h.now); safe(500);
+                    CHECK(!w.knowsWholeSpell(28243), "Honored: nothing is taught");
+                }
+            } else CHECK(false, "Omarion");
+        }
     }
 
 aq:
@@ -6339,6 +6465,15 @@ aq:
         };
         auto count = [&](uint32_t e) { int n = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; } return n; };
         auto hit = [&](Entity* x, int32_t d, uint8_t sch) { w.applyDamage(*p, *x, d, 0, sch, h.now); };
+        {   // parity r2: mob_qiraji_mindslayer - Mind Flay / Mind Blast / Insanity from its spell list, Mana Burn on the nearest player as it dies
+            if (Entity* ms = w.summonCreature(15246, p->x + 4.0f, p->y, p->z, 0, 0, h.now)) {
+                CHECK(w.brainHasSpellForTest(*ms, 26044, h.now) && w.brainHasSpellForTest(*ms, 26048, h.now) && w.brainHasSpellForTest(*ms, 26079, h.now),
+                      "a Qiraji Mindslayer casts Mind Flay, Mind Blast and Insanity (the extractor's key fixed)");
+                CHECK(!w.engineHasAuraForTest(*p, 26049), "no Mana Burn before it dies");
+                hit(ms, ms->hp * 4 + 10, 6); h.run(250);
+                CHECK(w.engineHasAuraForTest(*p, 26049), "it dies: Mana Burn lands on the nearest player");
+            } else CHECK(false, "Qiraji Mindslayer");
+        }
         // Skeram
         if (Entity* sk = goNear(15263)) {
             hit(sk, 1, 0); safe(500);

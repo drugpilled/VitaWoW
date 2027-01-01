@@ -1590,7 +1590,7 @@ void World::tickJindo(uint32_t nowMs) {
         std::vector<Entity*> cand = attackers(true);
         if (!cand.empty()) {
             Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            aiTryCast(*j, t, 24306, 0, 100, nowMs);   // (absent from the shipped pack; tracked here, aura with the bundle)
+            aiTryCast(*j, t, 24306, 0, 100, nowMs);   // (in the pack; tracked here as well)
             ek_.jinDelusionGuid = t->guid;
             ek_.jinDelusionAt = nowMs + (3 + rng_.below(7)) * 1000;
         }
@@ -1611,10 +1611,9 @@ void World::tickJindo(uint32_t nowMs) {
         std::vector<Entity*> cand = attackers(true);
         if (!cand.empty()) {
             Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            // spell 24466's destination: the skeleton room (the Sacrificed Trolls wait there)
-            setPosition(*t, -11582.9f, -1251.15f, 90.0f, 4.745f);
-            t->victim = 0; t->target = 0;
-            ek_.jinBanishAt = nowMs + (15 + rng_.below(21)) * 1000;
+            // Spell 24466 (Banish, TELEPORT_UNITS_FACE_CASTER to spell_target_position: the skeleton room where the
+            // Sacrificed Trolls wait); the timer only rearms when the cast lands (DoCastSpellIfCan == CAST_OK)
+            if (aiTryCast(*j, t, 24466, 0, 100, nowMs) == 0) ek_.jinBanishAt = nowMs + (15 + rng_.below(21)) * 1000;
         }
     }
 }

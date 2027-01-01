@@ -11565,8 +11565,10 @@ static int parityAuditTestsRem36(const WorldData& data) {
             jd->victim = jd->target = p->guid;
             w.ek_.jinBanishAt = h.now;
             safe(1000);
-            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
-                if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
+            World::Teleport tp;   // spell 24466 (TELEPORT_UNITS_FACE_CASTER to spell_target_position): the player is sent through the teleport
+            if (w.takeTeleport(&tp) && tp.map == 309 && std::abs(tp.x - (-11582.9f)) < 5.0f && std::abs(tp.y - (-1251.15f)) < 5.0f) banished = true;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);   // (a companion is put there directly)
+                if (x && x->used && x->alive() && x->bot && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
         }
         CHECK(banished, "Banish sends a player to the skeleton room");
     } else CHECK(false, "Jin'do is there");

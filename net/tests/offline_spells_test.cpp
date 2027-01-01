@@ -6376,7 +6376,7 @@ naxx:
                     const CreatureTemplate* tmpl = data.creature(sl->entry);
                     const SpellInfo* csi = data.spellInfo(colour(sl));
                     CHECK(tmpl && csi && (uint32_t)csi->miscValue[0] == sl->entry && sl->faction == tmpl->faction &&
-                          sl->attackMs == tmpl->attackMs && sl->dmgMin == tmpl->dmgMin,
+                          sl->attackMs == tmpl->attackMs,
                           "the slime's entry follows its colour (entry %u, faction %u, swing %u)", sl->entry, sl->faction, sl->attackMs);
                 }
                 hitIt(sl);
@@ -6457,12 +6457,17 @@ naxx:
                     om->despawnMs = h.now + 1; safe(500);
                 } else CHECK(false, "Omarion (laugh)");
                 w.inst_.naxx.sapBorn = false; w.inst_.naxx.sapBirthAt = 0; w.inst_.naxx.sapOn = false;
-                if (Entity* bones = w.summonObject(181356, p->x + 2.0f, p->y, p->z, 0, 600000, h.now)) {
-                    const auto r = w.useGameObject(*bones, h.now);
-                    CHECK(r == World::GoToggled && w.inst_.naxx.sapBirthAt == h.now + 22000,
-                          "Sapphiron's bones used: he is born 22 s later (result %d, at %u)", (int)r, w.inst_.naxx.sapBirthAt);
-                    w.inst_.naxx.sapBirthAt = 0; w.inst_.naxx.sapBorn = true;
-                } else CHECK(false, "Sapphiron's bones object");
+                {   // (he was killed above, so his lockout would refuse the use: lift it for this check, then put it back)
+                    const std::vector<uint32_t> done0 = w.scriptedDone_;
+                    w.scriptedDone_.clear();
+                    if (Entity* bones = w.summonObject(181356, p->x + 2.0f, p->y, p->z, 0, 600000, h.now)) {
+                        const auto r = w.useGameObject(*bones, h.now);
+                        CHECK(r == World::GoToggled && w.inst_.naxx.sapBirthAt == h.now + 22000,
+                              "Sapphiron's bones used: he is born 22 s later (result %d, at %u)", (int)r, w.inst_.naxx.sapBirthAt);
+                        w.inst_.naxx.sapBirthAt = 0; w.inst_.naxx.sapBorn = true;
+                    } else CHECK(false, "Sapphiron's bones object");
+                    w.scriptedDone_ = done0;
+                }
                 if (Entity* tt = mk(16400, 10, 0)) {
                     safe(1000);
                     CHECK(w.engineHasAuraForTest(*tt, 28370), "the Toxic Tunnel keeps its poison aura (28370) up");

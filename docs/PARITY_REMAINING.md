@@ -76,7 +76,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    `go_herod_lever` (toggles Herod's door 101854, which also still opens at his death) and `mob_annora` (invisible and
    immune until the 7078 scorpions within 30 yd are dead, then walks out; her immune flags stay, as upstream never
    clears them). Not ported: the Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`).
-   DONE 2027-01-01 (r5, branch parity/r5-scripts, test ONLY_NAXX, pack spell 29153 via add_spells.py): the
+   DONE 2027-01-01 (r5, branch parity/r5-scripts, test ONLY_NAXX, pack spell 29153 + coloured-slime factions via tools/offline_data/add_naxx_trash.py): the
    Naxxramas trash the triage scan had missed because their names sat in instance_naxxramas.cpp -
    `naxxramas_gargoyle_ai` (16168 Stoneskin / 16446 Plagued: an idle 16168 stands in stoneform 29153, not
    selectable, stealth detection up, wakes for a player within 17 yd in sight who is not feigning or

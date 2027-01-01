@@ -27,6 +27,9 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     target.threatCount = 0;
     target.moving = false;
     target.petReact = 1; target.petCommand = 1; target.petStaySet = false;   // remainders 19: a fresh charm is defensive + follow (CharmInfo defaults)
+    // HandleModCharm: IsReturning + IsCommandFollow - it comes to its holder first and
+    // picks no fight of its own on the way (PetAI::CanAttack's returning branch)
+    target.petCommandAttack = false; target.petReturning = true; target.petCommandFollow = true;
     // remainders 21 (CharmInfo::InitCharmCreateSpells): its bar spells are stored on the creature
     // with autocast OFF (ACT_DISABLED; a positive targeted spell is ACT_PASSIVE, not autocastable
     // until toggled) - before, they were read only to draw the bar, so the autocast toggle wrote
@@ -61,20 +64,32 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
     target.charmedBy = 0;
     for (int i = 0; i < 4; ++i) target.petSpells[i] = 0;
     target.petAutocast = 0;   // remainders 21: the bar goes with the charm
+    target.petCommandAttack = target.petReturning = target.petCommandFollow = false;
     target.faction = target.charmFaction;
     target.victim = target.target = 0;
     target.threatCount = 0;
+    target.moving = false;   // HandleModCharm removal: StopMoving + MoveIdle, then it turns
+    // InterruptNonMeleeSpells(true): a cast it was making for its holder does not finish
+    // for itself once free (a helpful autocast landing after the break, a harmful one
+    // still aimed at the holder's side)
+    if (auto it = spellState_.find(target.guid); it != spellState_.end() &&
+        (it->second.castSpell || it->second.channelSpell))
+        cancelSpellCast(target, 35, nowMs);
     emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
     emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, 0, 0, 0);
-    // RemoveAttackersThreat(caster): what was fighting the held creature drops it and
-    // picks up a point of threat on the one who held it instead
-    for (Entity& o : pool_)
-        if (o.used && o.objType == 3 && &o != &target && o.victim == target.guid) {
-            for (int i = 0; i < o.threatCount; ++i)
-                if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; break; }
-            o.victim = o.target = 0;
-            if (Entity* c = entity(was); c && c->alive()) addThreat(o, c->guid, 1);
-        }
+    // RemoveAttackersThreat(caster) + CombatStop/DeleteThreatList/hostile references:
+    // EVERY attacker of the held creature - not only the one swinging at it this
+    // moment; a tank who had peeled it kept threat on it and got no point on the
+    // holder - drops it and picks up a point of threat on the one who held it instead
+    for (Entity& o : pool_) {
+        if (!o.used || o.objType != 3 || &o == &target) continue;
+        bool attacker = o.victim == target.guid;
+        for (int i = 0; i < o.threatCount; ++i)
+            if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; attacker = true; break; }
+        if (!attacker) continue;
+        if (o.victim == target.guid) o.victim = o.target = 0;
+        if (Entity* c = entity(was); c && c->alive() && o.alive()) addThreat(o, c->guid, 1);
+    }
     // back to itself: it goes for the one who held it, with threat equal to its whole
     // health pool (HandleModCharm / ModPossess: AddThreat(caster, GetMaxHealth())) - a
     // tank does not peel a freed Mind Control target off the priest with one swing
@@ -98,28 +113,88 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     // holder's death, or a heartbeat miss): a held creature left 100+ yd behind stays held and
     // comes back, it does not turn on the holder for distance alone
     if (!owner || !owner->alive()) { charmBreak(e, nowMs); return; }
+    // PetAI::UpdateAI returns at once under UNIT_STATE_CAN_NOT_REACT (stunned / feared /
+    // confused): a feared or confused held creature runs as any creature does instead of
+    // fighting and following through the fear, as it did (only a stun was honoured, and
+    // only the timer form of it)
+    if (const UnitSpellState* st = spellStateIf(e); st && (st->stunned || st->feared || st->confused)) {
+        if (st->castSpell || st->channelSpell) cancelSpellCast(e, 35, nowMs);
+        if (st->stunned || st->rooted) e.moving = false;
+        else heldMovement(e, *st, nowMs);
+        return;
+    }
+    if (e.stunnedUntilMs > nowMs) { e.moving = false; return; }
+    e.heldMove = 0;
+    const UnitSpellState* st = spellStateIf(e);
+    const bool pacified = st && st->pacified;   // IsTempPacified: no attack of its own, movement stands
     // P4 second pass: a held creature is disabled while its holder is mounted too
     // (Player::Mount: charm SetEnabled(false); PetAI::_needToStop) - it follows, it does not fight
     const bool disabled = hasAuraTypeRaw(*owner, 78);   // SPELL_AURA_MOUNTED
     if (disabled != e.petDisabled) { e.petDisabled = disabled; petDirty_ = true; }
+    // _needToStop: a held creature whose victim is its own holder stops (threat can put
+    // it there as the charm lands); _stopAttack also interrupts its cast
+    if (e.victim == owner->guid) { stopAttack(e, nowMs); e.petCommandAttack = false; }
+    if (disabled && e.victim) { stopAttack(e, nowMs); e.petCommandAttack = false; }
+    if (disabled && st && (st->castSpell || st->channelSpell)) cancelSpellCast(e, 35, nowMs);
+    // a cast in progress is finished standing still, facing its target: it neither
+    // chases nor swings through its own autocast (or a bar spell the holder ordered)
+    if (st && (st->castSpell || st->channelSpell)) {
+        e.moving = false;
+        if (Entity* ct = entity(st->castSpell ? st->castTarget : st->channelTarget);
+            ct && ct->alive() && ct->guid != e.guid)
+            e.o = std::atan2(ct->y - e.y, ct->x - e.x);
+        return;
+    }
+    const bool wasInCombat = e.victim != 0 || e.threatCount > 0 || inCombatWith(e);
     Entity* t = e.victim ? entity(e.victim) : nullptr;
-    if (t && (!t->alive() || !canAttack(e, *t) || disabled)) t = nullptr;
-    // remainders 19 (PetAI on a charmed creature - its bar orders were set but never read):
-    // passive picks no target of its own (a commanded attack still stands, as upstream);
-    // defensive answers what hits it or its holder, and joins the holder's fight once that
-    // fight is hitting back; aggressive also takes the nearest hostile in detection range.
-    if (!t && !disabled && e.petReact != 0) {
+    if (t && (!t->alive() || !canAttack(e, *t) || disabled || pacified)) {
+        // KilledUnit / CanAttack on a dead target: the attack and any cast stop, then a
+        // next target is picked below (SelectNextTarget)
+        stopAttack(e, nowMs); e.petCommandAttack = false; t = nullptr;
+    }
+    // a target it picks itself is never one under breakable crowd control
+    // (HasAuraPetShouldAvoidBreaking, as pets: a polymorphed mob is left alone); a
+    // commanded target is the holder's choice and stands, above
+    auto breakableCc = [&](const Entity& o) {
+        const UnitSpellState* ost = spellStateIf(o);
+        if (!ost || !data_) return false;
+        for (int i = 0; i < ost->auraCount; ++i) {
+            const SpellInfo* si = data_->spellInfo(ost->auras[i].spell);
+            if (!si || !(si->auraInterruptFlags & 0x2u)) continue;   // AURA_INTERRUPT_DAMAGE_CANCELS
+            for (int k = 0; k < 3; ++k)
+                if ((ost->auras[i].effMask & (1 << k)) && (ost->auras[i].type[k] == 5 || ost->auras[i].type[k] == 12 || ost->auras[i].type[k] == 56))
+                    return true;
+        }
+        return false;
+    };
+    // remainders 19 (PetAI on a charmed creature - its bar orders were set but never read),
+    // brought to PetAI's own order: passive picks no target of its own (a commanded attack
+    // still stands, as upstream); returning under a Follow order (a fresh charm included)
+    // picks none until it arrives; at stay only what it can already reach with a melee
+    // swing is taken (CanReachWithMeleeAutoAttack, not 5 yd). Defensive answers in
+    // SelectNextTarget's order - its own attackers, then its holder's victim, then its
+    // holder's attackers; the holder's victim is joined only once this creature is in
+    // the fight or that victim is hitting back (OwnerAttacked: the holder swinging at a
+    // mob does not send a defensive held creature in). Aggressive also takes the nearest
+    // hostile in detection range. Enemy summons are fair targets (only canAttack judges,
+    // as upstream's IsValidAttackTarget; party pets and fellow held creatures fail it).
+    if (!t && !disabled && !pacified && e.petReact != 0 && !(e.petReturning && e.petCommandFollow)) {
+        auto pickable = [&](Entity& o) {
+            return o.used && o.objType == 3 && o.alive() && &o != &e && canAttack(e, o) &&
+                   !breakableCc(o) && (!e.petStaySet || inMeleeRange(e, o));
+        };
         for (Entity& o : pool_)
-            if (o.used && o.objType == 3 && o.alive() && &o != &e && !o.petOwner && !o.charmedBy &&
-                (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+            if (pickable(o) && o.victim == e.guid) { t = &o; break; }
         if (!t && owner->victim)
-            if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov) &&
-                (ov->victim == owner->guid || ov->victim == e.guid || !owner->self)) t = ov;
+            if (Entity* ov = entity(owner->victim); ov && pickable(*ov) &&
+                (ov->victim == owner->guid || ov->victim == e.guid || wasInCombat || !owner->self)) t = ov;
+        if (!t)
+            for (Entity& o : pool_)
+                if (pickable(o) && o.victim == owner->guid) { t = &o; break; }
         if (!t && e.petReact == 2) {
             float bd = 1e9f;
             for (Entity& o : pool_) {
-                if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || o.charmedBy || &o == &e ||
-                    !canAttack(e, o) || !hostileTowards(o, *owner)) continue;
+                if (!pickable(o) || !hostileTowards(o, *owner)) continue;
                 if (data_) if (const CreatureAIInfo* ai = data_->creatureAIInfo(o.entry); ai && ai->civilian) continue;
                 const float d = std::hypot(e.x - o.x, e.y - o.y);
                 if (d >= bd || d > attackDistance(e, o)) continue;
@@ -127,13 +202,17 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
                 bd = d; t = &o;
             }
         }
+        if (t) startAttack(e, t->guid, nowMs);   // (as a pet: threat on it, it may turn)
     }
-    // stay: only what comes within reach of the stay spot is fought (PetAI::SelectNextTarget)
-    if (t && e.petStaySet && e.victim != t->guid && std::hypot(e.x - t->x, e.y - t->y) > 5.0f) t = nullptr;
     // remainders 21 (PetAI autocast on a charmed creature): a bar spell the holder switched to
-    // autocast is cast when ready - harmful at its victim, helpful on itself or its holder,
-    // never over its own aura, a heal only when hurt (Spell::CanAutoCast). Default is off, so
-    // this changes nothing until the holder right-clicks a spell on.
+    // autocast is cast when ready - harmful at its victim, helpful on the ally set (itself,
+    // its holder and the companions, PetAI::UpdateAllies), never over its own aura, a heal
+    // only when hurt (Spell::CanAutoCast). Default is off, so this changes nothing until the
+    // holder right-clicks a spell on. The classification is upstream's, as pets
+    // (remainders 26): IsAutocastable, no non-combat spell in combat, no
+    // CANCELS_AUTO_ATTACK_COMBAT spell with a victim, combat-only positive spells held
+    // out of combat, Fire Shield only on an ally being melee-attacked, no stun spell on
+    // an already-stunned victim, no taunt on a victim already on it.
     if (!disabled && useSpellEngine() && nowMs >= e.petNextThinkMs) {
         e.petNextThinkMs = nowMs + 250;
         const int rot = (int)((nowMs / 250) % 4);   // PetAI picks a ready spell at random; rotate, as pets do
@@ -141,44 +220,97 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
             if (!(e.petAutocast & (1u << i)) || !e.petSpells[i]) continue;
             const SpellInfo* sp = data_ ? data_->spellInfo(e.petSpells[i]) : nullptr;
             if (!sp) continue;
-            // remainders 26: upstream's classification, as pets - IsAutocastable, the
-            // IsPositiveSpell Sacrifice case, no non-combat spell in combat
-            if ((sp->attrEx & 0x00020000u) || (sp->attributes & 0x40u)) continue;
-            if (t && (sp->attributes & 0x10000000u)) continue;
+            if ((sp->attrEx & 0x00020000u) || (sp->attributes & 0x40u)) continue;   // NO_AUTOCAST_AI, PASSIVE
+            if (t && (sp->attributes & 0x10000000u)) continue;   // IsNonCombatSpell: not in combat
+            if (t && (sp->attributes & 0x00100000u)) continue;   // CANCELS_AUTO_ATTACK_COMBAT with a victim
             if (!spellIsPositiveVm(*sp)) {
-                if (t && castSpell(e, sp->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
+                if (!t) continue;
+                bool stunAura = false;
+                for (int k = 0; k < 3; ++k) stunAura = stunAura || (sp->effect[k] == 6 && sp->aura[k] == 12);
+                if (stunAura && (t->stunnedUntilMs > nowMs || hasAuraTypeRaw(*t, 12))) continue;
+                const bool taunt = sp->name == "Growl" || sp->name == "Torment" || sp->name == "Suffering";
+                if (taunt && t->victim == e.guid) continue;
+                if (castSpell(e, sp->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
                 continue;
             }
+            bool instakill = false, damageDone = false, heal = false;
+            for (int k = 0; k < 3; ++k) {
+                instakill = instakill || sp->effect[k] == 1;                    // SPELL_EFFECT_INSTAKILL
+                damageDone = damageDone || (sp->effect[k] == 6 && sp->aura[k] == 13);   // MOD_DAMAGE_DONE
+                heal = heal || sp->effect[k] == 10;                             // SPELL_EFFECT_HEAL
+            }
+            const bool fireShield = sp->family == 5 && sp->visual == 289;
+            bool combatOnly = instakill || damageDone || sp->icon == 153;   // 153: Tainted Blood
+            if (!combatOnly && sp->recoveryTime > 0 && (int32_t)sp->recoveryTime > data_->durationMs(*sp, e.level))
+                combatOnly = true;
+            if (fireShield) combatOnly = false;
+            if (combatOnly && !t) continue;
             const bool selfSpell = sp->targetA[0] == 1 && sp->targetB[0] == 0;
-            Entity* dst = selfSpell ? &e : owner;
-            bool heal = false;
-            for (int k = 0; k < 3; ++k) heal = heal || sp->effect[k] == 10;   // SPELL_EFFECT_HEAL
-            if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
-            if (hasAuraFrom(*dst, sp->id)) continue;
-            if (castSpell(e, sp->id, dst->guid, nullptr, nowMs, false, 0) == 0) break;
+            Entity* allies[2 + kMaxGroup]; int nAllies = 0;
+            if (selfSpell) allies[nAllies++] = &e;
+            else if (instakill) allies[nAllies++] = owner;
+            else {
+                allies[nAllies++] = owner;
+                for (Entity* b : bots_) if (b && b->alive() && b != owner) allies[nAllies++] = b;
+                allies[nAllies++] = &e;
+            }
+            bool cast = false;
+            for (int a = 0; a < nAllies && !cast; ++a) {
+                Entity* dst = allies[a];
+                if (!dst->alive()) continue;
+                if (fireShield) {   // CanAutoCast: only on someone with a melee attacker on them
+                    bool attacked = false;
+                    for (const Entity& o : pool_) if (o.used && o.alive() && o.victim == dst->guid) { attacked = true; break; }
+                    if (!attacked) continue;
+                }
+                if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
+                if (hasAuraFrom(*dst, sp->id)) continue;
+                cast = castSpell(e, sp->id, dst->guid, nullptr, nowMs, false, 0) == 0;
+            }
+            if (cast) break;
         }
     }
     if (t) {
-        e.victim = e.target = t->guid;
+        if (e.victim != t->guid) { e.victim = e.target = t->guid; }
+        // at stay without a commanded attack it fights where it stands and does not
+        // chase (PetAI::DoAttack with chase off: MoveIdle) - it used to leave its spot
+        // after anything that came within 5 yd and then ran off
+        if (e.petStaySet && !e.petCommandAttack) {
+            e.moving = false;
+            e.o = std::atan2(t->y - e.y, t->x - e.x);
+            if (inMeleeRange(e, *t) && nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
+            return;
+        }
         if (!inMeleeRange(e, *t)) chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach));   // (round walls, as a creature's chase does)
         else {
             e.moving = false;
+            e.o = std::atan2(t->y - e.y, t->x - e.x);
             if (nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
         }
         return;
     }
-    e.victim = e.target = 0;
+    if (e.victim) stopAttack(e, nowMs);
+    e.petCommandAttack = false;
     if (e.petStaySet) {   // remainders 19: Stay holds its spot instead of following
         if (std::hypot(e.x - e.petStayX, e.y - e.petStayY) > 1.0f) moveAround(e, e.petStayX, e.petStayY, e.petStayZ, nowMs, 0.5f);
         else e.moving = false;
         return;
     }
     // Creature::GetFollowAngle: a charmed creature follows beside its holder (PET_FOLLOW_ANGLE
-    // pi/2, PET_FOLLOW_DIST 2 yd), not directly behind (P4 second pass)
+    // pi/2, PET_FOLLOW_DIST 2 yd), not directly behind (P4 second pass), at the holder's
+    // pace so it does not drop behind (PetAI::UpdateAI's UpdateSpeed); arriving ends the
+    // returning state, so it may answer attackers again
     const float fa = owner->o + 1.57079633f;
     const float fx = owner->x + std::cos(fa) * 2.0f, fy = owner->y + std::sin(fa) * 2.0f;
-    if (std::hypot(e.x - fx, e.y - fy) > 3.0f) moveAround(e, fx, fy, owner->z, nowMs, 0.5f);
-    else e.moving = false;
+    if (std::hypot(e.x - fx, e.y - fy) > 1.5f) {
+        const float savedSpeed = e.speed;   // (lent for the step only: it is a wild creature again when free)
+        e.speed = std::max(e.speed, owner->speed > 0 ? owner->speed : 7.0f);
+        moveAround(e, fx, fy, owner->z, nowMs, 0.5f);
+        e.speed = savedSpeed;
+    } else {
+        e.moving = false;
+        e.petReturning = false; e.petCommandFollow = false;
+    }
 }
 
 void World::charmBreak(Entity& e, uint32_t nowMs) {

@@ -415,12 +415,17 @@ void World::restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t no
         a.durationMs = (uint32_t)std::max<int64_t>(0, maxMs);
         a.endMs = (left > 0 || maxMs > 0) ? nowMs + (uint32_t)std::max<int64_t>(1, left) : 0;
         st.auras[st.auraCount++] = a;
+        // Player::_LoadAuras loads the stored auras one by one and each AddSpellAuraHolder
+        // runs its handlers as it lands, so the breath multiplier is whatever the LAST
+        // breath aura loaded set: a MOD_WATER_BREATHING aura stored after Water Breathing
+        // leaves the bar running at the MOD interval, and the other order zeroes it.
+        // Replay the handlers in the stored order, effect by effect, as upstream does.
+        for (int k = 0; k < 3; ++k)
+            if ((a.effMask & (1 << k)) && (a.type[k] == 82 || a.type[k] == 155))
+                breathAuraChanged(e, a.type[k], true);
         if (shape != 0xFF) formBoosts(e, shape, true, nowMs);
     }
     st.auraFieldsDirty = true;
-    // the breath multiplier from the restored set (upstream's LoadAura handler order is not
-    // kept here: Water Breathing restored beside a MOD aura still wins)
-    breathAuraChanged(e, 82, false);
     recalcStats(e);
 }
 

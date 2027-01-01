@@ -3502,6 +3502,22 @@ static int parityAuditTestsT3(const WorldData& data) {
         liquidKind = -1; h.run(500);
         CHECK(!h.gs.mirror[kMirrorBreath].active, "T3 breath bar stops out of the liquid again");
     }
+    {   // Player::_LoadAuras: the stored auras load one by one and each handler runs as it
+        // lands, so the LAST breath aura stored decides the multiplier at login - a
+        // MOD_WATER_BREATHING elixir (5227, +100 %) stored after Unending Breath (5697)
+        // leaves the bar running at 120 s, and the other order zeroes it
+        SavedAura wb; wb.spell = 5697; wb.leftMs = wb.maxMs = 600000; wb.hasAmount = true;
+        SavedAura mod; mod.spell = 5227; mod.leftMs = mod.maxMs = 600000; mod.hasAmount = true; mod.amount[0] = 100;
+        w.restoreAuras(*p, {wb, mod}, h.now, 0);
+        CHECK(w.breathIntervalMs() == 120000,
+              "T3 login: MOD stored after Water Breathing wins (%u)", w.breathIntervalMs());
+        w.removeAurasOf(*p, 5227, h.now); w.removeAurasOf(*p, 5697, h.now);
+        w.restoreAuras(*p, {mod, wb}, h.now, 0);
+        CHECK(w.breathIntervalMs() == 0,
+              "T3 login: Water Breathing stored last zeroes the multiplier (%u)", w.breathIntervalMs());
+        w.removeAurasOf(*p, 5227, h.now); w.removeAurasOf(*p, 5697, h.now);
+        CHECK(w.breathIntervalMs() == 60000, "T3 login test leaves the plain 60 s interval (%u)", w.breathIntervalMs());
+    }
     liquidKind = 0; liquidFlags = 0x04; liquidLevel = p->z + 0.5f;   // deep water, head above the surface
     h.run(1000);
     CHECK(h.gs.mirror[kMirrorFatigue].active, "T3 fatigue runs at the deep-water surface");

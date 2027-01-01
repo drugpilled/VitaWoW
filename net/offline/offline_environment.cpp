@@ -286,8 +286,9 @@ float modWaterBreathingMult(const UnitSpellState* st) {
 // Player::GetWaterBreathingInterval: 60 s times the stored multiplier. The multiplier is set
 // by the aura handlers (breathAuraChanged), so it is not simply derived from the auras up:
 // gaining a MOD_WATER_BREATHING aura while Water Breathing is up puts the multiplier back to
-// the MOD total and the bar runs again, and losing one does the same. Until a handler has run
-// (auras restored at login) it is derived from the aura set, as it was before.
+// the MOD total and the bar runs again, and losing one does the same. Auras restored at login
+// replay the handlers in stored order (restoreAuras), so the last breath aura loaded wins,
+// as upstream's LoadAura leaves it. Until any handler has run it is derived from the set.
 uint32_t World::breathIntervalMs(const Entity& e) const {
     const UnitSpellState* st = spellStateIf(e);
     if (st && st->breathMultSet) return (uint32_t)(60000.0f * st->breathMult);

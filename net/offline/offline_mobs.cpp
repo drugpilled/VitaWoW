@@ -185,6 +185,7 @@ void World::foulwealdGo(Entity& f, uint64_t mound, uint32_t nowMs) {   // MovePo
 }
 
 void World::mobsDied(Entity& e, uint32_t nowMs) {   // JustDied of the Enraged Foulweald: the mound sends a replacement
+    mawsDied(e, nowMs);   // mob_maws JustDied: the world broadcast
     if (e.entry != NPC_FOULWEALD) return;
     auto it = mobs_.find(e.guid);
     if (it == mobs_.end() || !it->second.g) return;

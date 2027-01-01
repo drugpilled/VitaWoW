@@ -74,7 +74,20 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    DONE 2027-01-01 (round 3, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_wild_data.py`): Mistress Nagmara
    (the Potion of Love gossip once quest 4201 is done, or the hand-in itself; she goes to Rocknot, says her lines, gives him the potion, they
    walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever) and the Mission: Possible mobs (7288, 7307, 7308,
-   7310). The event state is kept for the session, not in the instance save. Nothing has run on a Vita.
+   7310).
+   The event state in the instance save is DONE 2027-01-01 (branch parity/r11-leftovers, test ONLY_MOBS): TYPE_NAGMARA (32)
+   goes SPECIAL at the potion, IN_PROGRESS as Rocknot starts, DONE under the stair, and rides the bound instance's save
+   (instData_); a restored DONE re-opens the bar door (the lovers stand at their spawns with their flags again and the
+   event can re-run, as upstream after a restart), a loaded IN_PROGRESS resets to NOT_STARTED and a loaded SPECIAL starts
+   the walk, as instance_blackrock_depths Load / npc_rocknot UpdateEscortAI leave them. Nothing has run on a Vita.
+   Maws (15571, mob_maws) DONE 2027-01-01 (parity/r11-leftovers, test ONLY_MOBS): only the extracted spell list ran him
+   before (Frenzy 25 s and Dark Water 15 s from the pull at any health, no Rampage, no patrol); now the script is hand-run -
+   the ronde patrol points 1-14 round the Swirling Maelstrom (faction to monster 14 at point 14, back to point 1; walk
+   pace while monster, as SetWalk), Rampage at his victim first in urand(20, 120) s then re-rolled the same, Frenzy 25 s,
+   under 20 % phase two (Rampage 12 s, Frenzy 15 s, timers clamped, Dark Water 15 s only then), 30 s without taking damage
+   (or no victim) resets him - auras and threat gone, patrol resumed from the last point - and his death sends the world
+   broadcast 11160. Not done: deleting the Bay of Storms object (180670, now in the pack) on his death / removal, and
+   DamageTaken is seen as a health drop between ticks, so a charge's own damage also refreshes the 30 s here.
    DONE 2027-01-01 (parity/r10-leftovers, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack texts via `add_wild_data.py`):
    Rocknot's quest-4295 barrel walk (three hand-ins: cheer, cheer, then points 0-8 with his empty-barrel lines, Drunken
    Rage at the keg, the keg breaking, the bar door to its alternative state, the trap, patrons near the barrel complaining,
@@ -92,8 +105,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    plays the model's matching sequence when the converted blob carries it. NOT proven: whether converted model blobs
    retain the AnimateCustom sequences (the converter keep-list is AnimationData-based), so the storm may still stand
    still on device until that is checked with real client data; fixing it if absent would be converter work and a
-   reconvert, so it is not silently bundled here. Maws (15571, summoned by the same script) still has no scripted AI;
-   only his death broadcast text 11160 was added to the pack. Host tests only; nothing has run on a Vita.
+   reconvert, so it is not silently bundled here. Host tests only; nothing has run on a Vita.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
    and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
@@ -153,8 +165,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     stored and set by HandleWaterBreathing / HandleModWaterBreathing in order, so gaining (or losing) a
     MOD_WATER_BREATHING aura while Water Breathing is up restarts the bar at the MOD interval, and an interval
     change mid-drain keeps upstream's elapsed time (MirrorTimer::SetDuration), for the player and companions.
-    Approximation: auras restored at login derive the multiplier from the set (Water Breathing wins over a MOD
-    aura restored beside it; upstream's LoadAura order is not kept). (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
+    Login order DONE 2027-01-01 (branch parity/r11-leftovers, test ONLY_AUDIT T3): restoreAuras replays the breath
+    handlers in stored order, effect by effect, as Player::_LoadAuras / LoadAura do, so the last breath aura stored
+    decides the multiplier - a MOD aura stored after Water Breathing leaves the bar running at the MOD interval. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
 12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
     the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across

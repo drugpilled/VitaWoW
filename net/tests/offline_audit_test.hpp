@@ -2459,6 +2459,8 @@ static int parityAuditTestsN8(const WorldData& data) {
         World& w = h.session.world(); Entity* p = w.player(); h.run(500);
         CharacterProfile& pr = w.playerProfileMutable();
         p->level = 60; pr.level = 60; p->maxHp = 10000; p->hp = 10000; p->maxPower = 1000; p->power = 1000;
+        w.skills_[160] = {300, 300};   // two-handed maces (the pummeler below: CanUseItem asks proficiency on use)
+        w.skills_[136] = {300, 300};   // staves (the Staff of the Purifier below)
         auto clearAll = [&] {
             pr.bagCount = 0; pr.bankCount = 0;
             for (int i = 0; i < 4; ++i) pr.wornBag[i] = 0;

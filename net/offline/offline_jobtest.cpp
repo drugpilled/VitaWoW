@@ -1239,7 +1239,10 @@ void alchemyUse(JobTestWorld& j, const Check& check) {
     j.me->hp = 50;
     uint8_t r = j.use(118);
     const int32_t healed = j.healedBy(439);
-    check(r == 0 && healed >= 70 && healed <= 90 && j.countOf(118) == 1, "a Minor Healing Potion heals 70-90 (" + num(healed) + ")");
+    // potions crit at a flat 10 % for +50 % (GetSpellCritChance, SPELLFAMILY_POTION), so the
+    // same drink legitimately lands 105-135 on a crit roll - both exact ranges pass, nothing between
+    check(r == 0 && ((healed >= 70 && healed <= 90) || (healed >= 105 && healed <= 135)) && j.countOf(118) == 1,
+          "a Minor Healing Potion heals 70-90, or 105-135 on a potion crit (" + num(healed) + ")");
     w.spellState(*j.me).gcdEnd = 0;
     r = w.useItem(j.bagIndex(118), j.me->guid, j.t);
     check(r == 40 && j.countOf(118) == 1, "a second potion within two minutes: \"Item is not ready yet\" (cast " + num(r) + ")");

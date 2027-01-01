@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH", "VNDK", "IRNK", "GORQ", "GPL2", "GOSN")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH", "VNDK", "IRNK", "GORQ", "GPL2", "GOSN", "SCIN")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -509,6 +509,21 @@ def drop_event_spawns(tables):
                 dropped_events.add(e)
         except (TypeError, ValueError):
             pass
+    # The Scourge Invasion's attacked zones (events 90-95): their spawns are dropped below like the other
+    # disabled events', but the offline core runs the event itself (offline_scourge.cpp), so the rows are kept
+    # aside for the SCIN section (build_scourge; add_scourge_invasion.py patches a shipped pack the same way).
+    scourge = []
+    for ev_table, sp_table, is_go in (("game_event_creature", "creature", 0),
+                                      ("game_event_gameobject", "gameobject", 1)):
+        spawns = {int(num(g(r, "guid"))): r for r in tables.get(sp_table, [])}
+        for r in tables.get(ev_table, []):
+            ev = int(num(g(r, "event")))
+            if ev not in (90, 91, 92, 93, 94, 95):
+                continue
+            sp = spawns.get(int(num(g(r, "guid"))))
+            if sp:
+                scourge.append((ev, is_go, sp))
+    drop_event_spawns.scourge = scourge
     gates = {}
     for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
         drop, gate = set(), {}
@@ -528,6 +543,28 @@ def drop_event_spawns(tables):
             print("  event %s spawns dropped (events the offline core does not run): %d" % (sp_table, before - len(tables[sp_table])))
         print("  holiday %s spawns kept, gated by their event: %d" % (sp_table, sum(1 for v in gate.values() if v > 0)))
     drop_event_spawns.gates = gates   # (not in `tables`: everything there is a list of rows)
+
+
+def build_scourge(tables, sec):
+    """SCIN: the Scourge Invasion attacked zones' spawns (game events 90-95, kept aside by drop_event_spawns):
+    u32 n, n x {u16 event, u8 is_go, u8 map, u32 guid, u32 entry, f32 x, y, z, o, f32 rot[4]}. The core
+    materializes a camp only while its zone is under attack (offline_scourge.cpp); the templates ride along
+    through the engine's own NPC_/summon scans and the gameobject set below."""
+    rows = []
+    for ev, is_go, sp in getattr(drop_event_spawns, "scourge", []):
+        rot = [num(g(sp, f"rotation{i}")) for i in range(4)] if is_go else [0.0] * 4
+        rows.append((ev, is_go, int(num(g(sp, "map"))), int(num(g(sp, "guid"))),
+                     int(num(g(sp, "id", "entry"))), num(g(sp, "position_x")), num(g(sp, "position_y")),
+                     num(g(sp, "position_z")), num(g(sp, "orientation")), rot))
+    rows.sort(key=lambda r: (r[0], r[1], r[4], r[3]))
+    b = Bin()
+    b.u32(len(rows))
+    for ev, is_go, map_id, guid, entry, x, y, z, o, rot in rows:
+        b.u16(ev); b.u8(is_go); b.u8(map_id); b.u32(guid); b.u32(entry)
+        b.f32(x); b.f32(y); b.f32(z); b.f32(o)
+        for v in rot:
+            b.f32(v)
+    sec["SCIN"] = b.b
 
 
 def build_events(tables, sec, report, quest_ids):
@@ -2499,6 +2536,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summoned |= EPIC_EVENT_OBJECTS   # pack2: Eris's light / death posts / slain peasants
     summoned |= AQ_GATE_OBJECTS   # Merithra's Wake
     summoned |= MOBS_OBJECTS      # parity mobs: the cleansed plants
+    summoned.update(int(num(g(sp, "id", "entry"))) for _ev, is_go, sp in getattr(drop_event_spawns, "scourge", []) if is_go)   # SCIN's objects
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):
@@ -3687,6 +3725,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     build_pet_names(tables, sec, report)
     build_trainer_greetings(tables, sec, report)
     build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))
+    build_scourge(tables, sec)
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
     # use broadcast_text's female text (BroadcastText::GetText by the speaker's gender)

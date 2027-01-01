@@ -863,6 +863,10 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
     // WoWVita: the holidays (GEVT): the events, which spawns each brings (> 0) or takes away (< 0) while it runs, the quests it
     // offers, the creatures it changes (by spawn index)
+    // The Scourge Invasion attacked zones' spawns (SCIN, game events 90-95; offline_scourge.cpp)
+    struct ScourgeSpawn { uint16_t event = 0; bool isGo = false; uint8_t map = 0; uint32_t guid = 0, entry = 0;
+                          float x = 0, y = 0, z = 0, o = 0, rot[4] = {0, 0, 0, 0}; };
+    std::vector<ScourgeSpawn> scourgeSpawns;
     std::vector<GameEventDef> gameEvents;
     std::vector<int16_t> spawnEvent, goSpawnEvent;                       // per spawn index (0: none); filled when GEVT is there
     std::unordered_map<uint32_t, uint16_t> questEvent;                   // quest -> event (game_event_quest)
@@ -3178,6 +3182,55 @@ public:
     void dragonDied(Entity& e, uint32_t nowMs);
     void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
     bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
+    // parity scripts: the Scourge Invasion, stage 1 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
+    // + scripts/world/scourge_invasion.cpp): the six attacked zones in rotation for a level 60 character, their
+    // Necropolises and Necrotic Shard camps. City attacks, Cultist Engineers / Shadow of Doom, the Argent Dawn
+    // and the event quests are later stages (docs/PARITY_REMAINING.md section 3 item 10).
+    struct ScourgeCamp {
+        int zone = -1, necro = -1;                       // indices into scourgeZones_ / its necropolises
+        int circle = -1, relay = -1, proxy = -1;         // indices into data_->scourgeSpawns
+        std::vector<int> finders, doodads;               // spawn indices
+        bool materialized = false;
+        uint64_t shardGuid = 0, relayGuid = 0, proxyGuid = 0, circleGuid = 0;
+        std::vector<uint64_t> doodadGuids;
+        std::vector<uint32_t> finderReadyMs;             // per finder: when it may spawn a minion again
+        struct Pending { uint32_t atMs = 0; int finder = -1; uint32_t entry = 0; };
+        std::vector<Pending> pending;                    // minions on their way (the spawner NPC's 2 s)
+        std::unordered_map<uint64_t, int> minions;       // minion guid -> finder index
+        uint32_t nextSpawnMs = 0, communiqueMs = 0;
+        int32_t shardHp = -1;                            // session only (-1: full / not seen yet)
+    };
+    struct ScourgeNecro {
+        int zone = -1, go = -1, npc = -1, health = -1;   // spawn indices
+        bool materialized = false;
+        uint64_t goGuid = 0, npcGuid = 0, healthGuid = 0;
+        uint32_t communiqueMs = 0;
+    };
+    struct ScourgeZone {
+        bool active = false, announced = false;
+        uint64_t mouthGuid = 0;
+        uint32_t yellAtMs = 0;
+        std::vector<ScourgeNecro> necros;
+        std::vector<ScourgeCamp> camps;
+    };
+    ScourgeZone scourgeZones_[6];
+    bool scourgeBuilt_ = false;
+    uint32_t scourgeNextCheckMs_ = 0, scourgeNextMatMs_ = 0;
+    void scourgeBuild();                                 // group SCIN spawns into zones / necropolises / camps
+    void scourgeCheck(uint32_t nowMs, int64_t unixNow);  // HardcodedEvents::Update (20 s), level 60 only
+    void tickScourge(uint32_t nowMs);
+    bool scourgeZoneActive(int zone) const { return zone >= 0 && zone < 6 && scourgeZones_[zone].active; }
+    uint32_t scourgeRemaining(int zone) const;
+    uint32_t scourgeVictories() const;
+    bool scourgeDamageGate(const Entity& src, const Entity& dst) const;   // true: the blow does nothing
+private:
+    void scourgeStartZone(int zone, uint32_t nowMs, int64_t unixNow, bool resumed);
+    void scourgeZoneWon(int zone, uint32_t nowMs, int64_t unixNow);
+    void scourgeCampDied(int zone, int camp, uint32_t nowMs, int64_t unixNow);
+    void scourgeMaterialize(uint32_t nowMs);
+    void scourgeDematerializeZone(int zone, uint32_t nowMs);
+    void scourgeDespawn(uint64_t guid, uint32_t nowMs);
+public:
     // parity scripts: quest NPCs and objects of the open world (offline_mobs.cpp)
     struct MobAux { uint32_t t = 0, t2 = 0, t3 = 0; uint8_t stage = 0; uint64_t g = 0; std::vector<uint64_t> list; };
     std::unordered_map<uint64_t, MobAux> mobs_;

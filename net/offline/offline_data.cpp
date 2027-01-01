@@ -92,7 +92,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
         case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
         case fourcc("VEND"): case fourcc("INHB"): case fourcc("COLH"): case fourcc("VNDK"):
-        case fourcc("IRNK"): case fourcc("GORQ"): case fourcc("GPL2"): case fourcc("GOSN"):
+        case fourcc("IRNK"): case fourcc("GORQ"): case fourcc("GPL2"): case fourcc("GOSN"): case fourcc("SCIN"):
             return true;
         default: return false;
     }
@@ -1836,6 +1836,22 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 const uint32_t m = b.u32();
                 if (b.bad || m > 200000) { ok = false; break; }
                 for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t menu = b.u32(), id = b.u32(), poi = b.u32(); if (!b.bad) out.gossipPoi[((uint64_t)menu << 32) | id] = poi; }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("SCIN"): {   // the Scourge Invasion attacked zones' spawns (events 90-95, offline_scourge.cpp)
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000 || !b.plausible(n, 44)) { ok = false; break; }
+                out.scourgeSpawns.clear();
+                out.scourgeSpawns.reserve(n);
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    WorldData::ScourgeSpawn sp;
+                    sp.event = b.u16(); sp.isGo = b.u8() != 0; sp.map = b.u8();
+                    sp.guid = b.u32(); sp.entry = b.u32();
+                    sp.x = b.f32(); sp.y = b.f32(); sp.z = b.f32(); sp.o = b.f32();
+                    for (float& r : sp.rot) r = b.f32();
+                    if (!b.bad) out.scourgeSpawns.push_back(sp);
+                }
                 ok = !b.bad;
                 break;
             }

@@ -439,25 +439,35 @@ DWORD WINAPI worker(LPVOID p) {
     std::wstring outDir = widen(s.out);
     SHCreateDirectoryExW(nullptr, outDir.c_str(), nullptr);
     std::vector<w3gui::Step> steps = w3gui::buildSteps(s);
-    int failed = 0;
+    int failed = 0, failedCore = 0;   // failedCore: a step the packs come from (an optional extra failing does not stop the next ones)
     for (size_t i = 0; i < steps.size() && !g_cancel; ++i) {
         addLine(L"");
         addLine(L"=== Step " + std::to_wstring(i + 1) + L" of " + std::to_wstring(steps.size()) + L": " + widen(steps[i].title) + L" ===");
         setStatus(L"Step " + std::to_wstring(i + 1) + L" of " + std::to_wstring(steps.size()) + L": " + widen(steps[i].title));
-        if (steps[i].needsPack && failed) {   // 6.54e: its pack may be missing or broken
+        if (steps[i].needsPack && failedCore) {   // 6.54e: its pack may be missing or broken
             addLine(L"Skipped: an earlier step failed.");
             continue;
         }
         const std::wstring stepExe = steps[i].exe.empty() ? exe : g_exeDir + widen(steps[i].exe);
         if (GetFileAttributesW(stepExe.c_str()) == INVALID_FILE_ATTRIBUTES) {
             ++failed;
+            if (!steps[i].optional) ++failedCore;
             addLine(L"!!! " + widen(steps[i].exe) + L" is not next to w3dgui.exe.");
             continue;
         }
         int rc = runStep(stepExe, steps[i], outDir);
         if (g_cancel) break;
+        if (rc != 0 && !steps[i].retryArg.empty()) {   // e.g. the graphics card failed: once more on the processor alone
+            addLine(L"The step ended with code " + std::to_wstring(rc) + L"; trying again with " + widen(steps[i].retryArg) + L" (first log kept as " + widen(steps[i].logFile) + L").");
+            w3gui::Step again = steps[i];
+            again.args.push_back(again.retryArg);
+            again.logFile += ".retry.txt";
+            rc = runStep(stepExe, again, outDir);
+            if (g_cancel) break;
+        }
         if (rc != 0) {
             ++failed;
+            if (!steps[i].optional) ++failedCore;
             wchar_t hex[16];
             std::swprintf(hex, 16, L"0x%08X", (unsigned)rc);
             const wchar_t* what = (unsigned)rc == 0xC0000005u ? L" = access violation (the converter crashed)"

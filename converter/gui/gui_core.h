@@ -35,7 +35,9 @@ struct Step {
     std::string logFile;              // in the output folder
     std::vector<std::string> args;    // for w3dconv.exe
     std::string exe;                  // 6.54e: another program next to w3dgui.exe (w3docc.exe); empty = w3dconv.exe
-    bool needsPack = false;           // 6.54e: skipped when an earlier step failed (the pack it reads may be missing / broken)
+    bool needsPack = false;           // 6.54e: skipped when an earlier core step failed (the pack it reads may be missing / broken)
+    bool optional = false;            // an extra after the packs (horizon, visibility): its failure does not skip the steps after it
+    std::string retryArg;             // tried once more with this added when the step fails (w3docc: --no-gpu, the processor alone)
 };
 
 // 6.54e: the capitals of a continent, for the PVS (render space x y, radius; as pvs_cities.bat)
@@ -50,6 +52,8 @@ inline Step pvsStep(const std::string& packPath, const std::string& packName, in
     Step p;
     p.exe = "w3docc.exe";
     p.needsPack = true;
+    p.optional = true;
+    p.retryArg = "--no-gpu";
     p.title = "Visibility (PVS) of the capitals in " + packName + ":";
     p.logFile = "log_pvs_" + packName.substr(0, packName.find('.')) + ".txt";
     p.args = {"--pvs", packPath};
@@ -67,6 +71,8 @@ inline Step pvsDungeonStep(const std::string& outDir) {
     Step p;
     p.exe = "w3docc.exe";
     p.needsPack = true;
+    p.optional = true;
+    p.retryArg = "--no-gpu";
     p.title = "Visibility (PVS) of the dungeons and raids";
     p.logFile = "log_pvs_dungeons.txt";
     p.args = {"--pvs-dungeons", outDir};
@@ -77,6 +83,7 @@ inline Step hlodStep(const std::string& packPath, const std::string& packName) {
     Step p;
     p.exe = "w3docc.exe";
     p.needsPack = true;
+    p.optional = true;
     const std::string base = packName.substr(0, packName.find('.'));
     p.title = "Horizon meshes of " + packName + " (report: " + base + ".hlod.txt)";
     p.logFile = "log_hlod_" + base + ".txt";

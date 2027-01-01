@@ -1,5 +1,5 @@
-// Parity scripts: the Scourge Invasion stages 1-3 and 5 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
-// scripts/world/scourge_invasion.cpp; stage 5 is game event 81's instance bosses).
+// Parity scripts: the Scourge Invasion stages 1-5 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// scripts/world/scourge_invasion.cpp; stage 4 is the Argent Dawn, stage 5 game event 81's instance bosses).
 // ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
 // Included by offline_spells_test.cpp after its Harness / CHECK helpers.
 #pragma once
@@ -10,13 +10,25 @@
 static int scourgeTests(const WorldData& data) {
     std::string err;
     printf("\n== the Scourge Invasion: the pack ==\n");
-    CHECK(data.scourgeSpawns.size() == 2477, "SCIN carries the six attacked zones' and event 81's spawns (%zu)",
+    CHECK(data.scourgeSpawns.size() == 2520, "SCIN carries the zones, the Argent Dawn and event 81's bosses (%zu)",
           data.scourgeSpawns.size());
     int perEvent[6] = {0, 0, 0, 0, 0, 0};
-    for (const auto& sp : data.scourgeSpawns) if (sp.event >= 90 && sp.event <= 95) ++perEvent[sp.event - 90];
+    int argentEvent[5] = {0, 0, 0, 0, 0};   // 17 emissaries, 96 / 97 / 98 victory tiers, 99 done
+    for (const auto& sp : data.scourgeSpawns) {
+        if (sp.event >= 90 && sp.event <= 95) ++perEvent[sp.event - 90];
+        if (sp.event == 17) ++argentEvent[0];
+        if (sp.event >= 96 && sp.event <= 99) ++argentEvent[sp.event - 95];
+    }
     CHECK(perEvent[0] == 510 && perEvent[1] == 540 && perEvent[2] == 360 && perEvent[3] == 359 &&
           perEvent[4] == 350 && perEvent[5] == 353,
           "per zone (%d %d %d %d %d %d)", perEvent[0], perEvent[1], perEvent[2], perEvent[3], perEvent[4], perEvent[5]);
+    CHECK(argentEvent[0] == 8 && argentEvent[1] == 7 && argentEvent[2] == 7 && argentEvent[3] == 7 &&
+          argentEvent[4] == 14,
+          "Argent spawns per event (%d %d %d %d %d)", argentEvent[0], argentEvent[1], argentEvent[2],
+          argentEvent[3], argentEvent[4]);
+    for (const auto& sp : data.scourgeSpawns)
+        if (sp.event == 17)
+            CHECK(sp.entry == 16285 || sp.entry == 16359, "event 17 carries only emissaries (%u)", sp.entry);
     for (uint32_t e : {16995u, 16398u, 16386u, 16401u, 16421u, 16136u, 16172u, 16356u, 16299u, 16141u, 16298u,
                        14697u, 16380u, 16379u})
         CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
@@ -98,6 +110,38 @@ static int scourgeTests(const WorldData& data) {
             CHECK(data.spellInfo(s) != nullptr, "boss aura/script spell %u is in the pack", s);
         CHECK(data.texts.count(2384) != 0 && data.texts.count(12429) != 0,
               "Sever's and Lady Falther'ess's EventAI texts are in the pack");
+    }
+
+    // stage 4: the Argent Dawn emissaries and champions
+    for (uint32_t e : {16285u, 16359u, 16384u, 16395u, 16433u, 16434u, 16435u, 16436u, 16786u, 16787u})
+        CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+    CHECK(data.gameObject(181256) != nullptr, "the Argent Dawn Banner is in the pack");
+    for (uint32_t s : {28319u, 28320u, 28321u, 30088u, 30089u, 30090u})
+        CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    for (uint32_t i : {23194u, 23195u, 23196u})
+        CHECK(data.item(i) != nullptr, "Mark of the Dawn %u is in the pack", i);
+    for (uint32_t t : {12109u, 12176u, 12198u, 12201u, 12203u, 12205u, 12207u, 12398u, 12434u, 12476u, 12477u, 12478u})
+        CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+    for (uint32_t t : {8434u, 8471u, 8480u, 8481u, 8482u, 8483u, 8484u, 8486u, 8525u, 8526u, 8527u,
+                       8551u, 8554u, 8555u, 8573u, 8593u, 8594u})
+        CHECK(data.npcTexts.count(t) != 0, "npc text %u is in the pack", t);
+    {
+        // the champions' one DB menu, its three entry-gated options and their scripts, as dumped
+        for (uint32_t e : {16384u, 16395u, 16433u, 16434u, 16435u, 16436u}) {
+            auto gm = data.gossipMenuOf.find(e);
+            CHECK(gm != data.gossipMenuOf.end() && gm->second == 7230, "champion %u's gossip menu is 7230", e);
+        }
+        auto go = data.gossipOptions.find(7230);
+        CHECK(go != data.gossipOptions.end() && go->second.size() == 3, "menu 7230 has its three options");
+        if (go != data.gossipOptions.end())
+            for (const auto& o : go->second)
+                CHECK((o.script == 72301 && o.condition == 7200) || (o.script == 72302 && o.condition == 7201) ||
+                      (o.script == 72303 && o.condition == 7202),
+                      "option script %u under condition %u", o.script, o.condition);
+        for (uint32_t c : {7200u, 7201u, 7202u}) {
+            auto cd = data.conditions.find(c);
+            CHECK(cd != data.conditions.end() && cd->second.type == 16, "condition %u is source-entry", c);
+        }
     }
 
     auto count = [&](World& w, uint32_t entry) {
@@ -400,6 +444,165 @@ static int scourgeTests(const WorldData& data) {
                 CHECK(find(w, 14684) != nullptr && w.scourgeBossUp(14684), "Balzaphon stands in Stratholme");
                 CHECK(find(w, 14682) == nullptr, "Sever is gone with the map change");
             }
+            w.profiles_[0].mapId = 0;
+            w.inst_.map = 0;
+        }
+    }
+
+    // stage 4: the emissary's gossip, the victory tiers, the end of the invasion
+    printf("\n== the Argent Emissary ==\n");
+    uint32_t gossipText = 0;
+    std::vector<uint32_t> gossipOptIds;
+    h.session.setSink([&](uint16_t op, const Bytes& b) {
+        if (op == 0x17D && b.size() >= 16) {   // SMSG_GOSSIP_MESSAGE
+            gossipText = b[8] | b[9] << 8 | b[10] << 16 | (uint32_t)b[11] << 24;
+            gossipOptIds.clear();
+            size_t o = 12;
+            const uint32_t n = b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24; o += 4;
+            for (uint32_t i = 0; i < n && o + 6 <= b.size(); ++i) {
+                gossipOptIds.push_back(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24);
+                o += 6;
+                while (o < b.size() && b[o]) ++o;
+                ++o;
+            }
+        }
+        h.gs.handle(op, b, h.now);
+    });
+    auto argentSpawn = [&](int event, uint32_t entry) -> const WorldData::ScourgeSpawn* {
+        for (const auto& sp : data.scourgeSpawns)
+            if (sp.event == event && sp.entry == entry && !sp.isGo && sp.map == 0) return &sp;
+        return nullptr;
+    };
+    auto goArgent = [&](int event, uint32_t entry) {
+        const auto* sp = argentSpawn(event, entry);
+        CHECK(sp != nullptr, "an Argent spawn for event %d entry %u on the Eastern Kingdoms", event, entry);
+        if (sp) goTo(sp->x + 5.0f, sp->y, sp->z);
+        return sp;
+    };
+    w.savedVariables_[17000] = 49;              // victories: no champion tier yet
+    w.savedVariables_[17000 + 90] = 2;          // Winterspring: two necropolises remain
+    CHECK(w.scourgeArgentTier() == 0, "at 49 victories no tier stands");
+    CHECK(w.scourgeWorldState(2219) == 49 && w.scourgeWorldState(2284) == 2 && w.scourgeWorldState(2282) == 0,
+          "the world-state counts (won %u, Winterspring %u, Plaguelands %u)",
+          w.scourgeWorldState(2219), w.scourgeWorldState(2284), w.scourgeWorldState(2282));
+    goArgent(17, 16285);
+    Entity* emissary = find(w, 16285);
+    CHECK(emissary != nullptr, "the Argent Emissary stands in the capital");
+    if (emissary) {
+        const uint64_t eg = emissary->guid;
+        h.session.argentHelloForTest(eg);
+        h.session.flushForTest();
+        CHECK(gossipText == 8434 && gossipOptIds.size() == 4 && gossipOptIds[0] == 34001 &&
+              gossipOptIds[3] == 34004, "his hello is text 8434 with the four questions (%u, %zu opts)",
+              gossipText, gossipOptIds.size());
+        CHECK(h.session.argentSelectForTest(eg, 34001, h.now), "what's happening");
+        h.session.flushForTest();
+        CHECK(gossipText == 8471 && gossipOptIds.size() == 1 && gossipOptIds[0] == 34005,
+              "answered with text 8471 and the way back (%u)", gossipText);
+        CHECK(h.session.argentSelectForTest(eg, 34005, h.now), "another question");
+        h.session.flushForTest();
+        CHECK(gossipText == 8434, "back at the hello (%u)", gossipText);
+        CHECK(h.session.argentSelectForTest(eg, 34003, h.now), "where are we battling");
+        h.session.flushForTest();
+        CHECK(gossipText == 8573 && gossipOptIds.size() == 7 && gossipOptIds[0] == 34010 &&
+              gossipOptIds[6] == 34005, "the zone menu, upstream's order (%u, %zu opts)",
+              gossipText, gossipOptIds.size());
+        CHECK(h.session.argentSelectForTest(eg, 34006, h.now), "Winterspring, still attacked");
+        h.session.flushForTest();
+        CHECK(gossipText == 8480 && gossipOptIds.size() == 1 && gossipOptIds[0] == 34003,
+              "its remaining count is quoted (%u)", gossipText);
+        CHECK(h.session.argentSelectForTest(eg, 34011, h.now), "the Eastern Plaguelands, won");
+        h.session.flushForTest();
+        CHECK(gossipText == 8481, "free of Scourge (%u)", gossipText);
+        CHECK(h.session.argentSelectForTest(eg, 34004, h.now), "how many battles have we won");
+        h.session.flushForTest();
+        CHECK(gossipText == 8551 || gossipText == 8554 || gossipText == 8555,
+              "one of the three random answers (%u)", gossipText);
+    }
+    // level 60 only, like the rest of the event
+    w.player()->level = 59;
+    h.run(2500);
+    CHECK(count(w, 16285) == 0, "at 59 the emissary is not there");
+    w.player()->level = 60;
+    h.run(2500);
+    CHECK(count(w, 16285) >= 1, "at 60 he stands again");
+
+    printf("\n== the champions at 50, 100 and 150 victories ==\n");
+    auto championMark = [&](uint32_t entry, uint32_t wantText, uint32_t wantItem, const char* what) {
+        Entity* champ = find(w, entry);
+        CHECK(champ != nullptr, "%s stands his post", what);
+        if (!champ) return;
+        const uint64_t cg = champ->guid;
+        CHECK(h.session.dbGossipHelloForTest(cg, *champ, h.now), "%s opens his menu", what);
+        h.session.flushForTest();
+        CHECK(gossipText == wantText && gossipOptIds.size() == 1,
+              "%s greets with text %u and one option (%u, %zu)", what, wantText, gossipText, gossipOptIds.size());
+        const uint32_t before = w.countPlayerItem(wantItem);
+        CHECK(h.session.dbGossipSelectForTest(cg, *champ, 0, h.now), "asking %s for his mark", what);
+        h.run(2000);
+        CHECK(w.countPlayerItem(wantItem) == before + 3, "%s hands over three of item %u (%u -> %u)",
+              what, wantItem, before, w.countPlayerItem(wantItem));
+    };
+    goArgent(96, 16395);
+    CHECK(count(w, 16395) == 0, "at 49 victories no Paladin yet");
+    w.savedVariables_[17000] = 50;
+    CHECK(w.scourgeArgentTier() == 96, "at 50 the first tier stands");
+    h.run(2500);
+    championMark(16395, 8526, 23195, "the Argent Dawn Paladin");
+    goArgent(96, 16384);
+    championMark(16384, 8527, 23194, "the Argent Dawn Initiate");
+    w.savedVariables_[17000] = 100;
+    CHECK(w.scourgeArgentTier() == 97, "at 100 the second tier stands");
+    goArgent(97, 16433);
+    CHECK(count(w, 16395) == 0 && count(w, 16384) == 0, "the first tier has left");
+    championMark(16433, 8525, 23196, "the Argent Dawn Crusader");
+    w.savedVariables_[17000] = 150;
+    CHECK(w.scourgeArgentTier() == 98, "at 150 the last tier stands");
+    goArgent(98, 16434);
+    CHECK(count(w, 16433) == 0, "the second tier has left");
+    championMark(16434, 8525, 23196, "the Argent Dawn Champion");
+    goArgent(99, 16786);
+    CHECK(count(w, 16786) >= 1, "the Argent Quartermaster remains");
+    CHECK(countGo(w, 181256) >= 1, "under his Argent Dawn Banner");
+
+    printf("\n== 150 victories: the invasion is done ==\n");
+    goArgent(17, 16285);
+    CHECK(count(w, 16285) == 0 && count(w, 16359) == 0, "the emissaries have gone home");
+    w.scourgeCheck(h.now, unixNow);
+    active = 0;
+    for (int z = 0; z < 6; ++z) if (w.scourgeZoneActive(z)) ++active;
+    CHECK(active == 0, "no zone is attacked any more (%d)", active);
+    int left = 0;
+    for (int z = 0; z < 6; ++z) left += (int)w.scourgeRemaining(z);
+    CHECK(left == 0, "no necropolises remain anywhere (%d)", left);
+    w.savedVariables_[171519] = (uint32_t)unixNow - 10;   // Stormwind would be due
+    goTo(-8578.15f + 15.0f, 886.382f, 87.3148f);
+    h.run(3000);
+    CHECK(find(w, 16394) == nullptr && find(w, 16382) == nullptr, "no Pallid Horror comes to Stormwind");
+    CHECK(!w.scourgeCityActive(1), "the city attacks are over");
+
+    // ...and the instance bosses go with it: Sever stands at 149, is dismissed at 150, stays gone
+    printf("\n== 150 victories: the instance bosses are dismissed ==\n");
+    {
+        const WorldData::ScourgeSpawn* severSpawn = nullptr;
+        for (const auto& sp : data.scourgeSpawns) if (sp.event == 81 && sp.entry == 14682) severSpawn = &sp;
+        CHECK(severSpawn != nullptr, "Sever's spawn is in SCIN");
+        if (severSpawn) {
+            w.savedVariables_[17000] = 149;
+            w.profiles_[0].mapId = 33;
+            w.inst_.map = 33;
+            w.instanceDone_[33].clear();   // a fresh instance, so the earlier kill does not lock him out
+            goTo(severSpawn->x + 10.0f, severSpawn->y, severSpawn->z);
+            h.run(2000);
+            CHECK(find(w, 14682) != nullptr && w.scourgeBossUp(14682), "at 149 victories Sever stands");
+            w.savedVariables_[17000] = 150;
+            h.run(2500);
+            CHECK(find(w, 14682) == nullptr && !w.scourgeBossUp(14682),
+                  "at 150 victories Sever is dismissed");
+            goTo(severSpawn->x + 400.0f, severSpawn->y, severSpawn->z);
+            goTo(severSpawn->x + 10.0f, severSpawn->y, severSpawn->z);
+            h.run(2000);
+            CHECK(find(w, 14682) == nullptr, "and he does not come back while the invasion is done");
             w.profiles_[0].mapId = 0;
             w.inst_.map = 0;
         }

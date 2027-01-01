@@ -1,36 +1,44 @@
-"""Add the Scourge Invasion's attacked-zone camps and instance bosses to an existing world pack, from a vMaNGOS
-world dump, without rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1 and 5):
+"""Add the Scourge Invasion's spawns to an existing world pack, from a vMaNGOS world dump, without
+rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stages 1, 4 and 5):
 
 * SCIN: the creature and gameobject spawns of game events 90-95 (the six attacked zones: Winterspring, Tanaris,
   Azshara, the Blasted Lands, the Eastern Plaguelands, the Burning Steppes) - the Necropolis objects and their
   health/proxy/relay helpers, the summoning circles (a Necrotic Shard each), the minion finders and the camp
-  doodads. The exporter drops these spawns (the event is disabled in the database and hardcoded in the core:
-  HardcodedEvents::ScourgeInvasionEvent starts a zone, the script in src/scripts/world/scourge_invasion.cpp runs
-  it), so they ride in their own section and net/offline/offline_scourge.cpp materializes a camp only while its
-  zone is under attack and the player is near. Event 17's spawns (the low-level invasion minions and the Argent
-  Dawn emissaries) are not taken: the six low-level quests are cut and the rest of that set is a later stage.
-  Stage 5 adds event 81 ("Boss in instance activation"): Sever (Shadowfang Keep), Lady Falther'ess (Razorfen
-  Downs), Revanchion (Dire Maul), Lord Blackwood (Scholomance) and Balzaphon (Stratholme), materialized only in
-  their instance for a level 60 character. The event's sixth row (guid 2350, Scorn of the Scarlet Monastery) has
-  no creature spawn in the dump, so there is nothing to take for him - upstream has the same hole. The bosses'
-  AI rides too: their CAI1 records (with spell list), CSPL spell lists, EventAI events/scripts and equipment
-  pairs, the same rows a full export writes (add_creature_ai.py alone would drop the spell lists).
-* The creature templates the camps need that the pack lacks (16995 Mouth of Kel'Thuzad, 16398 Necropolis Proxy,
-  16386 Necropolis Relay, stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom, and stage 3's city-attack
-  16394 Pallid Horror / 16382 Patchwork Terror / 16383 Flameshocker, and stage 5's instance bosses 14682 Sever /
-  14686 Lady Falther'ess / 14690 Revanchion / 14695 Lord Blackwood / 14684 Balzaphon; built the way
-  add_creatures.py builds
-  one) and the gameobject templates of the SCIN objects (the Necropolises, circles, undead fires and skull
-  piles). The cultist's gossip menu/option/script, its 8-runes condition, the Necrotic Rune item and the
-  Shadow's loot ride in a full export (the engine names the entries); a pack patched only by this script still
-  needs those rows from a rebuild if it lacks them. The city attacks need no spawns (HardcodedEvents summons
-  the Pallid at a hardcoded spot on a special waypoint path the pack already carries); their CAI1 records
-  (template auras) come from add_creature_ai.py --ids 16394 16382 16383.
+  doodads - plus stage 4's Argent Dawn: event 17's emissaries only (16285 Argent Emissary, 16359 Argent
+  Messenger; the rest of event 17 is the cut low-level quests' set), the victory-tier champions of events
+  96/97/98 and event 99's quartermasters/outfitters and banners, plus stage 5's event 81
+  ("Boss in instance activation"): Sever (Shadowfang Keep), Lady Falther'ess (Razorfen Downs),
+  Revanchion (Dire Maul), Lord Blackwood (Scholomance) and Balzaphon (Stratholme), materialized only
+  in their instance for a level 60 character. The event's sixth row (guid 2350, Scorn of the Scarlet
+  Monastery) has no creature spawn in the dump, so there is nothing to take for him - upstream has
+  the same hole. The bosses' AI rides too: their CAI1 records (with spell list), CSPL spell lists,
+  EventAI events/scripts and equipment pairs, the same rows a full export writes (add_creature_ai.py
+  alone would drop the spell lists). The exporter drops these spawns (the event
+  is disabled in the database and hardcoded in the core: HardcodedEvents::ScourgeInvasionEvent starts a zone,
+  the script in src/scripts/world/scourge_invasion.cpp runs it), so they ride in their own section and
+  net/offline/offline_scourge.cpp materializes a camp only while its zone is under attack and the player is
+  near, an Argent spawn only while its tier stands and a boss only in its instance.
+* The creature templates those spawns need that the pack lacks (16995 Mouth of Kel'Thuzad, 16398 Necropolis
+  Proxy, 16386 Necropolis Relay, stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom, stage 3's
+  city-attack 16394 Pallid Horror / 16382 Patchwork Terror / 16383 Flameshocker, stage 4's Argent Dawn
+  16285 / 16359 / 16384 / 16395 / 16433 / 16434 / 16435 / 16436 / 16786 / 16787, stage 5's instance
+  bosses 14682 Sever / 14686 Lady Falther'ess / 14690 Revanchion / 14695 Lord Blackwood / 14684
+  Balzaphon; built the way add_creatures.py builds one) and the gameobject templates of the SCIN objects (the Necropolises, circles,
+  undead fires, skull piles, Argent Dawn banners). The cultist's gossip menu/option/script, its 8-runes
+  condition, the Necrotic Rune item and the Shadow's loot ride in a full export (the engine names the
+  entries); a pack patched only by this script still needs those rows from a rebuild if it lacks them. The
+  city attacks need no spawns (HardcodedEvents summons the Pallid at a hardcoded spot on a special waypoint
+  path the pack already carries); their CAI1 records (template auras) come from add_creature_ai.py.
+* GOSP (stage 4): the champions' gossip menu 7230 (its rows, options and menu-of entries) and the npc_text
+  rows of the emissary gossip tree and that menu, appended if the pack lacks them. Their gossip scripts
+  (72301-72303, the Mark of the Dawn casts), conditions (7200-7202) and spells/items already ride in a full
+  export (SCR2/COND carry every script/condition); equipment comes from add_equipment.py, CAI1 records from
+  add_creature_ai.py --ids 16285 16359 16384 16395 16433 16434 16435 16436 16786 16787.
 
 The spells and broadcast texts the engine casts/says by number come with the existing scripts:
-    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28313 28314 28323 28326 28329 28330 28344 28345 28346 28349 28351 28364 28365 28366 28367 28373 28386 28395 28424 28449 28681 28699 29826 31315 7645 7964 8269 8398 12096 12556 14907 15245 16331 16496 16508 16799 16838 17105 17745 20733 21390 21971 22743 28126 28533 11972
-    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 8436 12112 12243 12318 12325 12326 12327 12328 12329 12330 12331 12342 12343 12420 12421 12422 13121 13122 13123 13124 13125 13126 13163 13164 13165 2384 12429
-Idempotent: SCIN is rebuilt whole, templates already in the pack are skipped.
+    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28313 28314 28319 28320 28321 28323 28326 28329 28330 28344 28345 28346 28349 28351 28364 28365 28366 28367 28373 28386 28395 28424 28449 28681 28699 29826 30088 30089 30090 31315 7645 7964 8269 8398 12096 12556 14907 15245 16331 16496 16508 16799 16838 17105 17745 20733 21390 21971 22743 28126 28533 11972
+    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 8436 12109 12112 12176 12180 12198 12199 12200 12201 12202 12203 12204 12205 12206 12207 12209 12243 12299 12300 12301 12302 12318 12325 12326 12327 12328 12329 12330 12331 12342 12343 12398 12399 12402 12403 12420 12421 12422 12434 12435 12474 12475 12476 12477 12478 13121 13122 13123 13124 13125 13126 13163 13164 13165 2384 12429
+Idempotent: SCIN is rebuilt whole, templates, GOSP rows and boss AI rows already in the pack are skipped.
     python3 add_scourge_invasion.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do"""
 import argparse
 import os
@@ -44,23 +52,28 @@ from add_objects import parse_gobj, write_gobj
 
 g, num = ews.g, ews.num
 ZONE_EVENTS = (81, 90, 91, 92, 93, 94, 95)   # instance bosses; Winterspring, Tanaris, Azshara, Blasted Lands, E. Plaguelands, Burning Steppes
-CREATURES = (16995, 16398, 16386, 16230, 16143, 16394, 16382, 16383,
-             14682, 14686, 14690, 14695, 14684)   # Mouth, Proxy, Relay, Cultist, Shadow, Pallid, Patchwork, Flameshocker; Sever, Falther'ess, Revanchion, Blackwood, Balzaphon
+ARGENT_EVENTS = (96, 97, 98, 99)         # 50 / 100 / 150 victories, invasions done (HandleDefendedZones)
+EMISSARIES = (16285, 16359)              # event 17's Argent Emissary / Messenger (the rest of 17 is cut)
+CREATURES = (16995, 16398, 16386, 16230, 16143, 16394, 16382, 16383,   # Mouth, Proxy, Relay, Cultist, Shadow, Pallid, Patchwork, Flameshocker
+             16285, 16359, 16384, 16395, 16433, 16434, 16435, 16436, 16786, 16787,   # stage 4's Argent Dawn
+             14682, 14686, 14690, 14695, 14684)   # stage 5: Sever, Falther'ess, Revanchion, Blackwood, Balzaphon
+CHAMPIONS = (16384, 16395, 16433, 16434, 16435, 16436)   # gossip menu 7230
 BOSSES = (14682, 14686, 14690, 14695, 14684)   # stage 5: the event 81 instance bosses (Scorn 14693 has no spawn in the dump)
+NPC_TEXTS = (8434, 8471, 8480, 8481, 8482, 8483, 8484, 8486, 8525, 8526, 8527, 8551, 8554, 8555, 8573, 8593, 8594)
 
 
 def scourge_rows(tables):
-    """(event, is_go, map, guid, entry, x, y, z, o, rot) for the attacked zones' spawns, sorted."""
+    """(event, is_go, map, guid, entry, x, y, z, o, rot) for the zones', Argent and boss spawns, sorted."""
     rows = []
     for ev_table, sp_table, is_go in (("game_event_creature", "creature", 0),
                                       ("game_event_gameobject", "gameobject", 1)):
         spawns = {int(num(g(r, "guid"))): r for r in tables.get(sp_table, [])}
         for r in tables.get(ev_table, []):
             ev = int(num(g(r, "event")))
-            if ev not in ZONE_EVENTS:
+            if ev not in ZONE_EVENTS + ARGENT_EVENTS + (17,):
                 continue
             s = spawns.get(int(num(g(r, "guid"))))
-            if not s:
+            if not s or (ev == 17 and int(num(g(s, "id", "entry"))) not in EMISSARIES):
                 continue
             rot = [num(g(s, f"rotation{i}")) for i in range(4)] if is_go else [0.0] * 4
             rows.append((ev, is_go, int(num(g(s, "map"))), int(num(g(s, "guid"))),
@@ -415,13 +428,111 @@ def add_boss_ai(sec, tables):
     return added, added_lists, n_ev, add_sc, new_pairs
 
 
+def add_gossip(sec, tables):
+    """GOSP: append the champions' menu 7230 and the emissary npc_texts the pack lacks (stage 4), in the
+    exporter's layout: menu-of pairs, menu rows, options, npc_texts, then the optional npc_gossip tail
+    (kept byte for byte). Returns what was added."""
+    b = sec["GOSP"]
+    p = 0
+
+    def u32():
+        nonlocal p
+        v = struct.unpack_from("<I", b, p)[0]
+        p += 4
+        return v
+
+    def take(n):
+        nonlocal p
+        raw = b[p:p + n]
+        p += n
+        return raw
+
+    def take_str():
+        n = struct.unpack_from("<H", b, p)[0]
+        return take(2 + n)
+
+    menu_of = []
+    for _ in range(u32()):
+        menu_of.append((u32(), u32()))
+    menu_rows = []
+    for _ in range(u32()):
+        menu_rows.append((u32(), u32(), u32(), u32()))
+    options = []
+    for _ in range(u32()):
+        start = p
+        menu, oid = u32(), u32()
+        take(1); take_str(); take(4 + 4 + 4 + 4 + 1 + 4); take_str(); take(4)
+        options.append((menu, oid, b[start:p]))
+    npc_texts = []
+    for _ in range(u32()):
+        start = p
+        tid = u32()
+        take(8 * 8)
+        npc_texts.append((tid, b[start:p]))
+    tail = b[p:]   # the npc_gossip block, if the pack carries one
+    added = []
+    have_menu_of = {e for e, _ in menu_of}
+    for e in CHAMPIONS:
+        if e not in have_menu_of:
+            menu_of.append((e, 7230))
+            added.append(f"menu-of {e}")
+    if not any(m == 7230 for m, *_ in menu_rows):
+        for r in tables.get("gossip_menu", []):
+            if int(num(g(r, "entry"))) == 7230:
+                menu_rows.append((7230, int(num(g(r, "text_id"))), int(num(g(r, "script_id"))),
+                                  int(num(g(r, "condition_id")))))
+                added.append("menu 7230 row")
+    if not any(m == 7230 for m, *_ in options):
+        for r in sorted((r for r in tables.get("gossip_menu_option", [])
+                         if int(num(g(r, "menu_id"))) == 7230), key=lambda r: int(num(g(r, "id")))):
+            o = Bin()
+            o.u32(7230); o.u32(int(num(g(r, "id")))); o.u8(int(num(g(r, "option_icon"))))
+            o.s(str(g(r, "option_text", default="") or "")[:250]); o.u32(int(num(g(r, "option_id"))))
+            o.u32(int(num(g(r, "npc_option_npcflag")))); o.i32(int(num(g(r, "action_menu_id"))))
+            o.u32(int(num(g(r, "action_script_id")))); o.u8(int(num(g(r, "box_coded"))))
+            o.u32(int(num(g(r, "box_money")))); o.s(str(g(r, "box_text", default="") or "")[:250])
+            o.u32(int(num(g(r, "condition_id"))))
+            options.append((7230, int(num(g(r, "id"))), bytes(o.b)))
+            added.append("menu 7230 option")
+    have_texts = {t for t, _ in npc_texts}
+    rows = {int(num(g(r, "ID"))): r for r in tables.get("npc_text", [])}
+    for tid in NPC_TEXTS:
+        if tid in have_texts or tid not in rows:
+            continue
+        r = rows[tid]
+        t = Bin()
+        t.u32(tid)
+        for k in range(8):
+            t.u32(int(num(g(r, f"BroadcastTextID{k}"))))
+            t.f32(num(g(r, f"Probability{k}")))
+        npc_texts.append((tid, bytes(t.b)))
+        added.append(f"npc_text {tid}")
+    out = Bin()
+    out.u32(len(menu_of))
+    for e, m in menu_of:
+        out.u32(e); out.u32(m)
+    out.u32(len(menu_rows))
+    for row in menu_rows:
+        for v in row:
+            out.u32(v)
+    out.u32(len(options))
+    for _, _, raw in options:
+        out.b += raw
+    out.u32(len(npc_texts))
+    for _, raw in npc_texts:
+        out.b += raw
+    out.b += tail
+    sec["GOSP"] = bytes(out.b)
+    return added
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pack")
     ap.add_argument("--sql", nargs="+", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    # load_dump drops the disabled events' spawns (drop_event_spawns); SCIN is exactly those rows for 81 + 90-95.
+    # load_dump drops the disabled events' spawns (drop_event_spawns); SCIN is exactly those rows.
     ews.drop_event_spawns = lambda tables: None
     tables = ews.modernize(ews.load_dump(a.sql))
     rows = scourge_rows(tables)
@@ -434,6 +545,7 @@ def main():
     loot = add_loot_tables(sec, tables)
     go = add_go_templates(sec, tables, {r[4] for r in rows if r[1]})
     ai = add_boss_ai(sec, tables)
+    gossip = add_gossip(sec, tables)
     write_pack(a.out, sec, compress=compressed)
     _, back = read_pack(a.out)
     missing = [k for k in sec if k not in back]
@@ -441,9 +553,10 @@ def main():
         print("sections lost (not in TAGS):", missing)
         return 1
     assert back["SCIN"] == sec["SCIN"], "SCIN round trip"
+    assert back["GOSP"] == sec["GOSP"], "GOSP round trip"
     print(f"{a.out}: SCIN {len(rows)} spawns, creature templates +{crea}, loot tables +{loot}, "
-          f"gameobject templates +{go}, boss AI (CAI1 +{ai[0]}, CSPL +{ai[1]}, EVAI +{ai[2]}, EVSC +{ai[3]}, "
-          f"equipment pairs +{ai[4]})")
+          f"gameobject templates +{go}, gossip +{gossip}, boss AI (CAI1 +{ai[0]}, CSPL +{ai[1]}, "
+          f"EVAI +{ai[2]}, EVSC +{ai[3]}, equipment pairs +{ai[4]})")
     return 0
 
 

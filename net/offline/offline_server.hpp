@@ -215,6 +215,8 @@ public:
     bool dbGossipHelloForTest(uint64_t npc, Entity& v, uint32_t nowMs) { return dbGossipHello(npc, v, nowMs); }
     bool omarionSelectForTest(uint64_t npc, uint32_t opt, uint32_t nowMs) { return omarionSelect(npc, opt, nowMs); }
     void omarionHelloForTest(uint64_t npc) { omarionHello(npc); }
+    bool argentSelectForTest(uint64_t npc, uint32_t opt, uint32_t nowMs) { return argentSelect(npc, opt, nowMs); }
+    void argentHelloForTest(uint64_t npc) { argentHello(npc); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
     AhMarket& ahMarketForTest() { return ahMarket_; }
 private:
@@ -224,6 +226,10 @@ private:
     void omarionMenu(uint64_t npc, uint32_t menu, const std::vector<std::pair<uint32_t, uint32_t>>& opts);
     void omarionHello(uint64_t npc);
     bool omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs);
+    // npc_argent_emissary (scourge_invasion.cpp): a C++ gossip tree of its own (options 34001 .. 34011)
+    void argentMenu(uint64_t npc, uint32_t textId, const std::vector<std::pair<uint32_t, uint32_t>>& opts);
+    void argentHello(uint64_t npc);
+    bool argentSelect(uint64_t npc, uint32_t opt, uint32_t nowMs);
     bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs, const std::string& code = "");
     uint32_t npcGossipTextOf(const Entity& v) const;   // npc_gossip's text for this spawn (0: none)
     uint64_t dbGossipNpc_ = 0;

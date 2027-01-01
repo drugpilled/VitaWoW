@@ -2826,8 +2826,9 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case 71:   // PICKPOCKET (batch K)
             pickpocketEffect(caster, t, nowMs);
             break;
-        case 24:   // CREATE_ITEM
-            createItemEffect(caster, s, k, value, nowMs);
+        case 24:   // CREATE_ITEM: the target player receives it when there is one (an Argent Dawn
+                    // champion casting Create Mark of the Dawn on you), else the caster (conjuring)
+            createItemEffect(t && t->self ? *t : caster, s, k, value, nowMs);
             break;
         case 44: case 118:   // SKILL_STEP / SKILL
             if (caster.self) skillStepEffect(s, k, value);

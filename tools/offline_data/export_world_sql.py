@@ -332,9 +332,17 @@ AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 
 # Dragons of Nightmare (offline_dragons.cpp): the four aggro lines and the dragons' special-ability lines (boss_emeriss.cpp etc.)
 DRAGON_TEXTS = set(range(10880, 10888))
 # Scourge Invasion (offline_scourge.cpp): the Mouth's yells, the Shadow of Doom's lines, the Pallid Horror's
-# yells and Bolvar's / Sylvanas's all-clear. No database script names them, so no text set picked them up.
-SCOURGE_TEXTS = {8436, 12112, 12243, 12318, 12325, 12326, 12327, 12328, 12329, 12330, 12331, 12342, 12343,
-                 12420, 12421, 12422, 13121, 13122, 13123, 13124, 13125, 13126, 13163, 13164, 13165}
+# yells, Bolvar's / Sylvanas's all-clear, and stage 4's Argent emissary gossip + champions' menu lines
+# (broadcast texts; their npc_text rows are SCOURGE_NPC_TEXTS below). No database script names them, so no
+# text set picked them up.
+SCOURGE_TEXTS = {8436, 12109, 12112, 12176, 12180, 12198, 12199, 12200, 12201, 12202, 12203, 12204, 12205,
+                 12206, 12207, 12209, 12243, 12299, 12300, 12301, 12302, 12318, 12325, 12326, 12327, 12328,
+                 12329, 12330, 12331, 12342, 12343, 12398, 12399, 12402, 12403, 12420, 12421, 12422, 12434,
+                 12435, 12474, 12475, 12476, 12477, 12478, 13121, 13122, 13123, 13124, 13125, 13126, 13163,
+                 13164, 13165}
+# npc_argent_emissary's menu bodies + the champions' menu 7230 greetings (npc_text ids; GOSP carries them)
+SCOURGE_NPC_TEXTS = {8434, 8471, 8480, 8481, 8482, 8483, 8484, 8486, 8525, 8526, 8527, 8551, 8554, 8555,
+                     8573, 8593, 8594}
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 # parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
 MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
@@ -513,9 +521,10 @@ def drop_event_spawns(tables):
                 dropped_events.add(e)
         except (TypeError, ValueError):
             pass
-    # The Scourge Invasion's attacked zones (events 90-95) and its instance bosses (event 81): their spawns are
-    # dropped below like the other disabled events', but the offline core runs the event itself
-    # (offline_scourge.cpp), so the rows are kept aside for the SCIN section (build_scourge;
+    # The Scourge Invasion's spawns the core runs itself (offline_scourge.cpp): the instance bosses (81),
+    # the attacked zones (90-95), the victory-tier Argent Dawn (96-99), and event 17's emissaries only
+    # (16285 / 16359 - the rest of event 17 is the cut low-level quests' set). Dropped below like the other
+    # disabled events', but the rows are kept aside for the SCIN section (build_scourge;
     # add_scourge_invasion.py patches a shipped pack the same way).
     scourge = []
     for ev_table, sp_table, is_go in (("game_event_creature", "creature", 0),
@@ -523,10 +532,10 @@ def drop_event_spawns(tables):
         spawns = {int(num(g(r, "guid"))): r for r in tables.get(sp_table, [])}
         for r in tables.get(ev_table, []):
             ev = int(num(g(r, "event")))
-            if ev not in (81, 90, 91, 92, 93, 94, 95):
+            if ev not in (17, 81, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99):
                 continue
             sp = spawns.get(int(num(g(r, "guid"))))
-            if sp:
+            if sp and (ev != 17 or int(num(g(sp, "id", "entry"))) in (16285, 16359)):
                 scourge.append((ev, is_go, sp))
     drop_event_spawns.scourge = scourge
     gates = {}
@@ -551,11 +560,12 @@ def drop_event_spawns(tables):
 
 
 def build_scourge(tables, sec):
-    """SCIN: the Scourge Invasion attacked zones' spawns (game events 90-95) and its instance bosses (event 81,
-    kept aside by drop_event_spawns): u32 n, n x {u16 event, u8 is_go, u16 map, u32 guid, u32 entry, f32 x, y, z, o,
-    f32 rot[4]}. The core materializes a camp only while its zone is under attack and a boss only in its instance
-    (offline_scourge.cpp); the templates ride along through the engine's own NPC_/summon scans and the
-    gameobject set below."""
+    """SCIN: the Scourge Invasion's spawns (event 81 instance bosses, events 90-95 attacked zones, 17's
+    emissaries, 96-99 the Argent Dawn tiers; kept aside by drop_event_spawns): u32 n, n x {u16 event,
+    u8 is_go, u16 map, u32 guid, u32 entry, f32 x, y, z, o, f32 rot[4]}. The core materializes a camp only
+    while its zone is under attack, a boss only in its instance and an Argent spawn only while its tier
+    stands (offline_scourge.cpp); the templates ride along through the engine's own NPC_/summon scans and
+    the gameobject set below."""
     rows = []
     for ev, is_go, sp in getattr(drop_event_spawns, "scourge", []):
         rot = [num(g(sp, f"rotation{i}")) for i in range(4)] if is_go else [0.0] * 4
@@ -1538,6 +1548,7 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     ng_rows = sorted({(I(g(r, "npc_guid", "guid")), I(g(r, "textid", "text_id"))) for r in tables.get("npc_gossip", [])})
     ng_rows = [(guid, t) for guid, t in ng_rows if guid and t in npc_texts]
     text_ids.update(t for _, t in ng_rows)
+    text_ids.update(SCOURGE_NPC_TEXTS)   # stage 4: npc_argent_emissary's menu bodies (a C++ gossip tree)
     trows = [npc_texts[t] for t in sorted(text_ids) if t in npc_texts]
     gb.u32(len(trows))
     for r in trows:

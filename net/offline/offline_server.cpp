@@ -5643,7 +5643,7 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     const uint8_t kind = liquid ? (lf & 0x03) : 0xFF;
     const bool water = liquid && (kind == 0 || kind == 1);
     const uint32_t breathMax = world_.breathIntervalMs();
-    const bool under = alive && !ghost_ && liquid && lvl - p->z > 2.0f && breathMax > 0;   // T3: any liquid drowns
+    const bool under = alive && !ghost_ && liquid && world_.underwaterForBreath(*p, lvl) && breathMax > 0;   // T3: any liquid drowns
     const bool deep = liquid && water && (lf & 0x04) && !onShip_ && !p->flying && g_realm.drowning && (p->alive() || ghost_);
     // (Player::UpdateMirrorTimers: the ENVIRONMENTAL timer runs for magma and for slime alike and hurts as DAMAGE_LAVA; only a
     // liquid entry with a SpellId - Naxxramas's, map 533 here - is exempt, its spell does the damage instead)

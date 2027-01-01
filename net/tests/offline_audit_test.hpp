@@ -3404,6 +3404,43 @@ static int parityAuditTestsT3(const WorldData& data) {
     addAura(990102, 82, 1);
     CHECK(w.breathIntervalMs() == 0, "T3 Water Breathing removes the breath timer");
     dropAura(); dropAura();
+    // PARITY_REMAINING item 11: the breath threshold is the model's collision height, not a fixed
+    // 2.0 yd (Player::UpdateTerainEnvironmentFlags + LIQUID_MAP_UNDER_WATER). Real 1.12.1
+    // CreatureModelData / CreatureDisplayInfo values, through the pack's COLH section: a human man
+    // (display 49) is 2.031 yd, so the liquid gate (surface about 2.11 yd over the feet) decides; a
+    // night elf man (55) is 2.438 yd and keeps breathing at 2.3 yd deep; a tauren man (59) is
+    // 1.653 yd at a native scale of 1.35; a gnome man (1563) is 1.056 yd.
+    {
+        CharacterProfile& pr = w.playerProfileMutable();
+        const uint8_t race0 = pr.race, gender0 = pr.gender;
+        auto near = [](float a, float b) { return std::fabs(a - b) < 0.001f; };
+        pr.race = 1; pr.gender = 0;
+        CHECK(near(w.collisionHeightOf(*p), 2.031f), "T3 human male collision height 2.031 (%.3f)", w.collisionHeightOf(*p));
+        CHECK(!w.underwaterForBreath(*p, p->z + 2.05f) && w.underwaterForBreath(*p, p->z + 2.2f),
+              "T3 a human starts holding his breath past the 2.1 yd liquid gate, not at 2.0");
+        pr.race = 4;   // night elf
+        CHECK(near(w.collisionHeightOf(*p), 2.438f), "T3 night elf male collision height 2.438 (%.3f)", w.collisionHeightOf(*p));
+        CHECK(!w.underwaterForBreath(*p, p->z + 2.3f) && w.underwaterForBreath(*p, p->z + 2.5f),
+              "T3 a night elf man keeps breathing 2.3 yd under, drowns at 2.5");
+        pr.race = 6;   // tauren: 1.653 yd, native scale 1.35 - the gate decides again
+        CHECK(near(w.collisionHeightOf(*p), 1.653f) && !w.underwaterForBreath(*p, p->z + 2.05f) &&
+              w.underwaterForBreath(*p, p->z + 2.2f),
+              "T3 tauren male collision height 1.653, gate-bound (%.3f)", w.collisionHeightOf(*p));
+        // moonkin (form 31): display 15374 is 2.361 yd at native scale 0.9, taken at a night elf's
+        // object scale of 1.0 with no form scale mod - 2.361 / 0.9 = 2.623 yd
+        pr.race = 4;
+        w.spellState(*p).form = 31;
+        CHECK(near(w.collisionHeightOf(*p), 2.623f) && !w.underwaterForBreath(*p, p->z + 2.5f) &&
+              w.underwaterForBreath(*p, p->z + 2.7f),
+              "T3 moonkin collision height 2.623 (%.3f)", w.collisionHeightOf(*p));
+        // cat form (1): display 892 is 2.083 yd at native scale 0.9, form scale mod 0.8 on both the
+        // object scale and the override - 2.083 * (0.8 / 0.9) * 0.8 = 1.481 yd, gate-bound
+        w.spellState(*p).form = 1;
+        CHECK(near(w.collisionHeightOf(*p), 1.481f) && w.underwaterForBreath(*p, p->z + 2.2f),
+              "T3 cat form collision height 1.481 (%.3f)", w.collisionHeightOf(*p));
+        w.spellState(*p).form = 0;
+        pr.race = race0; pr.gender = gender0;
+    }
 
     // T3: liquid timers - drowning pulse at expiry, fatigue at the deep-water surface, lava first tick at 1 s
     int liquidKind = -1; float liquidLevel = 0; uint8_t liquidFlags = 0;

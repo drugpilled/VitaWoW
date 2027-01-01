@@ -107,7 +107,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
     transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
     position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
-11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
+11. Breath threshold: DONE 2027-01-01 (branch parity/r4-breath): no longer a fixed 2.0 yd - the surface must be
+    past the liquid gate (LIQUID_MAP_UNDER_WATER, about 2.11 yd over the feet) and above the model's collision
+    height (Unit::GetCollisionHeight from CreatureModelData, per race / form / transform, pack COLH section).
+    Not ported: gaining a MOD_WATER_BREATHING aura while Water Breathing is up does not restart the bar here
+    (upstream's handler order does), and a breath-interval change mid-drain keeps the remaining time instead of
+    upstream's elapsed time. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
 12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
     the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across
@@ -294,7 +299,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     parent field is 0).
 13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
     against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
-14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell.
+14. Environment (T3): breath threshold DONE 2027-01-01 (parity/r4-breath, item 11 above: per-model collision
+    height from the pack's COLH section, liquid gate and all); one liquid surface per cell.
     Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the
     player and companions (LiquidType 21's SpellId, the only liquid entry that has one; the converted liquid data
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.

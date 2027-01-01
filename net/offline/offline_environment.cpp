@@ -275,8 +275,83 @@ uint32_t World::breathIntervalMs(const Entity& e) const {
         for (int i = 0; i < st->auraCount; ++i)
             for (int k = 0; k < 3; ++k)
                 if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 155)   // MOD_WATER_BREATHING
-                    mult *= (100.0f + (float)st->auras[i].amount[k]) / 100.0f;
+                    // Unit::GetTotalAuraMultiplier: one factor per holder (a stack here is several holders)
+                    for (int s = 0; s < std::max<uint8_t>(1, st->auras[i].stacks); ++s)
+                        mult *= (100.0f + (float)st->auras[i].amount[k]) / 100.0f;
     return (uint32_t)(60000.0f * mult);
+}
+
+// PARITY_REMAINING item 11: Unit::GetCollisionHeight for a player (or companion), following
+// Unit::UpdateModelData and the shapeshift / transform scale handling in SpellAuras.cpp:
+//   m_modelCollisionHeight = collisionHeight / modelScale * (objectScale / nativeScale(display))
+//   GetCollisionHeight     = m_modelCollisionHeight * nativeScaleOverride
+// A player's object scale starts at its race display's native scale (InitPlayerDisplayIds) and the
+// override at 1. A form with a display first SetTransformScale(mod) - object scale and override both
+// take the mod (cat / travel / aquatic / ghost wolf 0.8, the rest 1) - then SetDisplayId(form display).
+// A transform (aura 56) SetDisplayId first, at the object scale it already had, then
+// SetTransformScale(the template's display scale), so the override is that scale. MOD_SCALE (61)
+// scales the object and recomputes the model height, so it multiplies the result either way.
+// The per-display numbers are the pack's COLH section (CreatureModelData / CreatureDisplayInfo of
+// 1.12.1); a display with no row keeps upstream's 2.0 yd default (Unit's constructor, and
+// UpdateModelData's fallback when the model has no usable collision height).
+float World::collisionHeightOf(const Entity& e) const {
+    const CharacterProfile& pr = profileOf(e);
+    const uint32_t nativeDisplay = nativeDisplayOf(pr.race, pr.gender);
+    const WorldData::CollisionHeight* native = data_ ? data_->collisionHeight(nativeDisplay) : nullptr;
+    const float baseScale = native ? native->nativeScale : 1.0f;
+    const UnitSpellState* st = spellStateIf(e);
+    const uint8_t form = st ? st->form : 0;
+    const bool tauren = pr.race == 6;
+    uint32_t formDisplay = 0;
+    float formMod = 1.0f;
+    switch (form) {   // GetShapeshiftDisplayInfo (the displays offline_spells.cpp formDisplay uses)
+        case 1: formDisplay = tauren ? 8571 : 892; formMod = 0.80f; break;    // cat
+        case 3: formDisplay = 632; formMod = 0.80f; break;                     // travel
+        case 4: formDisplay = 2428; formMod = 0.80f; break;                    // aquatic
+        case 5: case 8: formDisplay = tauren ? 2289 : 2281; break;             // bear / dire bear
+        case 16: formDisplay = 4613; formMod = 0.80f; break;                   // ghost wolf
+        case 31: formDisplay = tauren ? 15375 : 15374; break;                  // moonkin
+        case 32: formDisplay = 16031; break;                                   // Spirit of Redemption
+        default: break;
+    }
+    float scaleAura = 1.0f;   // SPELL_AURA_MOD_SCALE (61): HandleAuraModScale
+    uint32_t transformEntry = 0;
+    if (st)
+        for (int i = 0; i < st->auraCount; ++i)
+            for (int k = 0; k < 3; ++k) {
+                if (!(st->auras[i].effMask & (1 << k))) continue;
+                if (st->auras[i].type[k] == 61)
+                    for (int s = 0; s < std::max<uint8_t>(1, st->auras[i].stacks); ++s)
+                        scaleAura *= 1.0f + (float)st->auras[i].amount[k] / 100.0f;
+                if (st->auras[i].type[k] == 56 && st->auras[i].misc[k] > 0)
+                    transformEntry = (uint32_t)st->auras[i].misc[k];
+            }
+    if (transformEntry && data_) {
+        if (const CreatureTemplate* t = data_->creature(transformEntry)) {
+            const float objectScale = baseScale * (formDisplay ? formMod : 1.0f);
+            const float overrideScale = t->scale > 0.0f ? t->scale : 1.0f;
+            if (const WorldData::CollisionHeight* c = data_->collisionHeight(t->displayId))
+                return c->ratio * (objectScale / c->nativeScale) * overrideScale * scaleAura;
+            return 2.0f * overrideScale * scaleAura;
+        }
+    }
+    if (formDisplay) {
+        if (const WorldData::CollisionHeight* c = data_ ? data_->collisionHeight(formDisplay) : nullptr)
+            return c->ratio * (baseScale * formMod / c->nativeScale) * formMod * scaleAura;
+        return 2.0f * formMod * scaleAura;
+    }
+    if (native) return native->ratio * scaleAura;   // objectScale == nativeScale, override 1
+    return 2.0f * scaleAura;
+}
+
+// Player::UpdateTerainEnvironmentFlags: ENVIRONMENT_FLAG_UNDERWATER needs the liquid status
+// LIQUID_MAP_UNDER_WATER - GridMap::getLiquidStatus at z + 0.01, int((level - z) * 10) > 20, so the
+// surface more than about 2.1 yd over the feet - and the surface above z + GetCollisionHeight.
+// Either one alone is not enough: a gnome is gate-bound, a night elf man (2.438 yd) or a moonkin
+// (about 2.62 yd) keeps breathing deeper than the gate.
+bool World::underwaterForBreath(const Entity& e, float liquidLevel) const {
+    if ((int)((liquidLevel - (e.z + 0.01f)) * 10.0f) <= 20) return false;
+    return liquidLevel > e.z + collisionHeightOf(e);
 }
 
 // remainders 24 (T3): a companion's mirror timers, the player's rules (offline_server.cpp
@@ -319,7 +394,7 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
     naxxSlimeTick(bot, liquid && kind == 3 && lvl > bot.z && currentMap() == 533, nowMs);
     if (!g_realm.drowning || bot.flying || bot.tramRide) return;
     const uint32_t breathMax = breathIntervalMs(bot);
-    const bool under = liquid && lvl - bot.z > 2.0f && breathMax > 0;
+    const bool under = liquid && underwaterForBreath(bot, lvl) && breathMax > 0;
     const bool deep = liquid && water && (lf & 0x04);
     const bool lava = liquid && (kind == 2 || (kind == 3 && currentMap() != 533)) && lvl > bot.z - 0.1f;   // (slime hurts as lava, except Naxxramas's own: its spell does it)
     const uint32_t lvlRand = (uint32_t)std::max(1, (int)bot.level - 1);

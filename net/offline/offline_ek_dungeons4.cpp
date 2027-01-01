@@ -39,7 +39,6 @@ constexpr uint32_t NPC_MAGMUS = 9938, NPC_DOOMREL = 9039, NPC_HURLEY = 9537, NPC
 constexpr uint32_t NPC_JAIL_DUGHAL = 9022, NPC_JAIL_TOBIAS = 9679, NPC_JAIL_OGRABISI = 9677, NPC_JAIL_SHILL = 9678,
                    NPC_JAIL_CREST = 9680, NPC_JAIL_JAZ = 9681;
 constexpr uint32_t kSeven[7] = {9035, 9038, 9040, 9037, 9036, 9034, 9039};   // Anger'rel, Seeth'rel, Dope'rel, Gloom'rel, Vile'rel, Hate'rel, Doom'rel
-constexpr uint32_t kPatrons[3] = {9545, 9547, 9554};
 constexpr uint32_t GO_GOLEM_ROOM_N = 170573, GO_GOLEM_ROOM_S = 170574, GO_THRONE_ROOM = 170575, GO_TOMB_ENTER = 170576, GO_TOMB_EXIT = 170577,
                    GO_CHEST_SEVEN = 169243, GO_SECRET_DOOR = 174553, GO_THUNDERBREW_KEG = 164911, GO_ALE_MUG = 165738, GO_BOAR = 165739;
 constexpr int32_t YELL_MAGMUS = 5430;
@@ -248,14 +247,7 @@ void World::ekDied4(Entity& e, uint32_t nowMs) {
         if (e.entry == NPC_MAGMUS) setInstData(BRD_IRON_HALL, DONE, nowMs);
         if (e.entry == NPC_DOOMREL && instData(BRD_TOMB) == IN_PROGRESS) setInstData(BRD_TOMB, DONE, nowMs);
         if (e.entry == NPC_DOOMGRIP) setInstData(BRD_DOOMGRIP, DONE, nowMs);
-        if (e.entry == NPC_PLUGGER) {   // the bar turns on you
-            instData_[map][BRD_PLUGGER] = DONE;
-            for (Entity& p : pool_)
-                if (p.used && p.objType == 3 && p.alive() && std::find(std::begin(kPatrons), std::end(kPatrons), p.entry) != std::end(kPatrons)) {
-                    p.faction = FACTION_DARK_IRON; emit(SimEvent::UnitField, p.guid, 0, 35, (int32_t)p.faction, 0, 0);
-                    if (p.standState) setStandState(p, 0);
-                }
-        }
+        if (e.entry == NPC_PLUGGER) pluggerDiedBar(nowMs);   // patrons hostile, Rocknot/Nagmara gone, Phalanx + patrol
         return;
     }
     if (map == kMapBRS) {

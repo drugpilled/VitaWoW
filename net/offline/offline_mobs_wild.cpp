@@ -1,9 +1,10 @@
 // offline_mobs_wild.cpp - more vMaNGOS ScriptNames with no engine code (docs/PARITY_SCRIPTS_TRIAGE.md), round 3:
 //   npc_mistress_nagmara (Blackrock Depths, with Rocknot's second walk: Potion of Love - the gossip once quest 4201 is
 //   handed in, or the hand-in itself; she follows Rocknot, says her two lines, gives him the potion, they walk to the stair
-//   under the bar and kiss for ever; TYPE_NAGMARA rides the instance save), mob_maws (Azshara: the patrol ronde round
-//   the Swirling Maelstrom, Rampage / Frenzy, Dark Water under 20 %, the 30 s no-damage reset, his death broadcast),
-//   npc_mission_possible_but_not_probable (Barrens: Venture Co. mobs that take an extra
+//   under the bar and kiss for ever; TYPE_NAGMARA rides the instance save), npc_rocknot's quest-4295 barrel walk with
+//   mob_phalanx and the bar patrol (blackrock_depths.cpp / instance_blackrock_depths.cpp), mob_maws (Azshara: the patrol
+//   ronde round the Swirling Maelstrom, Rampage / Frenzy, Dark Water under 20 %, the 30 s no-damage reset, his death
+//   broadcast), npc_mission_possible_but_not_probable (Barrens: Venture Co. mobs that take an extra
 //   spell from a rogue's Garrote / Rupture / Eviscerate / Ambush).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -19,8 +20,17 @@ namespace {
 constexpr uint32_t CF_TRIGGERED_W = 0x2u;   // CastFlags (aiTryCast)
 
 // Blackrock Depths
-constexpr uint32_t NPC_NAGMARA = 9500, NPC_ROCKNOT = 9503, GO_BAR_DOOR = 170571, QUEST_POTION_LOVE = 4201;
-constexpr uint32_t kMapBRD = 230, TYPE_NAGMARA = 32;   // blackrock_depths.h (its slot 13 in the instance script's save)
+constexpr uint32_t NPC_NAGMARA = 9500, NPC_ROCKNOT = 9503, NPC_PHALANX = 9502, GO_BAR_DOOR = 170571, QUEST_POTION_LOVE = 4201;
+constexpr uint32_t QUEST_ROCKNOT_ALE = 4295, GO_KEG = 170607, GO_KEG_TRAP = 171941;
+constexpr uint32_t TYPE_ROCKNOT = 2, TYPE_PATROL = 31, TYPE_PLUGGER = 34, MAP_BRD = 230;
+constexpr uint32_t ENC_NOT_STARTED = 0, ENC_IN_PROGRESS = 1, ENC_DONE = 3;
+constexpr int32_t SAY_GOT_BEER = 5172, SAY_MORE_BEER = 5166, SAY_BARREL_1 = 5167, SAY_BARREL_2 = 5168, SAY_BARREL_3 = 5169;
+constexpr int32_t SAY_PISSED_1 = 5263, SAY_PISSED_2 = 5265, SAY_PISSED_3 = 5264, SAY_ROCKNOT_DESPAWN = 5281;
+constexpr int32_t YELL_PHALANX = 5300, YELL_PATROL_1 = 5389, YELL_PATROL_2 = 5390;
+constexpr uint32_t SPELL_DRUNKEN_RAGE = 14872, SPELL_THUNDERCLAP = 15588, SPELL_FIREBALL_VOLLEY = 15285, SPELL_MIGHTY_BLOW = 14099;
+constexpr uint32_t SPELL_NAGMARA_VANISH = 15341;
+constexpr uint32_t kBarPatrons[3] = {9545, 9547, 9554};
+constexpr uint32_t TYPE_NAGMARA = 32;   // blackrock_depths.h (its slot 13 in the instance script's save)
 constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 3, SPECIAL = 4;
 constexpr uint32_t SAY_NAGMARA_1 = 5000, SAY_NAGMARA_2 = 5001, TEXTEMOTE_NAGMARA = 5002, TEXTEMOTE_ROCKNOT = 5003;
 constexpr uint32_t SPELL_POTION_LOVE = 14928, SPELL_NAGMARA_ROCKNOT = 15064;
@@ -39,6 +49,13 @@ constexpr RockPt kRock[] = {
     {886.067f, -218.29f, -49.7059f, 0},      {880.825f, -221.389f, -49.9562f, 1000}};
 constexpr int kRockN = (int)(sizeof(kRock) / sizeof(kRock[0]));   // index 0 = point 0, index k = point k + 8
 constexpr int kRockDoor = 8, kRockLast = kRockN - 1;              // point 16 opens the bar door; point 33 is the stair
+constexpr RockPt kBarrel[] = {   // script_waypoint 9503 points 0-8 (the barrel walk; 9-33 are Nagmara's, in kRock)
+    {885.185f, -194.007f, -43.4584f, 0}, {885.185f, -194.007f, -43.4584f, 0},
+    {872.764f, -185.606f, -43.7037f, 5000}, {867.923f, -188.006f, -43.7037f, 5000},
+    {863.296f, -190.795f, -43.7037f, 5000}, {856.14f, -194.653f, -43.7037f, 5000},
+    {851.879f, -196.928f, -43.7037f, 15000}, {877.035f, -187.048f, -43.7037f, 0},
+    {891.198f, -197.924f, -43.6204f, 0}};
+constexpr int kBarrelN = (int)(sizeof(kBarrel) / sizeof(kBarrel[0]));
 
 // the Barrens
 constexpr uint32_t NPC_DRONE = 7310, NPC_PATROLLER = 7308, NPC_LOOKOUT = 7307, NPC_PUZIK = 7288;
@@ -75,15 +92,13 @@ void World::tickNagmara(uint32_t nowMs) {
         // their spawns again with their flags, as upstream, and the event can run again);
         // IN_PROGRESS loads as NOT_STARTED; SPECIAL survives the load and Rocknot's
         // UpdateEscortAI starts the walk from it.
-        const auto mi = instData_.find(kMapBRD);
+        const auto mi = instData_.find(MAP_BRD);
         const uint32_t saved = mi != instData_.end() && mi->second.count(TYPE_NAGMARA) ? mi->second.at(TYPE_NAGMARA) : NOT_STARTED;
         if (saved == DONE && !n.doorRestored) {
             for (Entity& go : goPool_)
                 if (go.used && go.entry == GO_BAR_DOOR) { if (go.goState != 0) setObjectState(go, 0); n.doorRestored = true; }
-        } else if (saved == DONE && currentMap() != kMapBRD) {
-            n.doorRestored = false;   // left again: the next entry re-opens it, as a load does
         } else if (saved == IN_PROGRESS && !n.done) {
-            instData_[kMapBRD][TYPE_NAGMARA] = NOT_STARTED;   // Load: IN_PROGRESS -> NOT_STARTED
+            instData_[MAP_BRD][TYPE_NAGMARA] = NOT_STARTED;   // Load: IN_PROGRESS -> NOT_STARTED
         } else if (saved == SPECIAL) {
             Entity* nag = nullptr;
             for (Entity& e : pool_) if (e.used && e.objType == 3 && e.entry == NPC_NAGMARA && e.alive()) { nag = &e; break; }
@@ -91,7 +106,7 @@ void World::tickNagmara(uint32_t nowMs) {
             if (nagmara_.phase == 1) {
                 nagmara_.phase = 0;
                 nagmara_.walking = true; nagmara_.walkIdx = -1; nagmara_.walkAt = nowMs;
-                instData_[kMapBRD][TYPE_NAGMARA] = IN_PROGRESS;
+                instData_[MAP_BRD][TYPE_NAGMARA] = IN_PROGRESS;
             }
         }
         return;
@@ -108,7 +123,7 @@ void World::tickNagmara(uint32_t nowMs) {
     if (n.walking && nowMs >= n.walkAt) {
         Brain& b = brain(*rock, nowMs);
         if (n.walkIdx < 0) {   // Start: the first point is point 0
-            instData_[kMapBRD][TYPE_NAGMARA] = IN_PROGRESS;   // Rocknot's UpdateEscortAI takes SPECIAL to IN_PROGRESS
+            instData_[MAP_BRD][TYPE_NAGMARA] = IN_PROGRESS;   // Rocknot's UpdateEscortAI takes SPECIAL to IN_PROGRESS
             n.walkIdx = 0;
             b.scriptMove = 1; b.scriptHasZ = false; b.scriptX = kRock[0].x; b.scriptY = kRock[0].y; b.scriptZ = kRock[0].z;
             n.arrived = false;
@@ -159,13 +174,13 @@ void World::tickNagmara(uint32_t nowMs) {
         case 3:   // the potion; Rocknot's escort takes over from here
             if (!data_ || !data_->spellInfo(SPELL_POTION_LOVE) || aiTryCast(*nag, nag, SPELL_POTION_LOVE, 0, 100, nowMs) == 0) {
                 n.phase = 0;
-                instData_[kMapBRD][TYPE_NAGMARA] = SPECIAL;   // SetData(TYPE_NAGMARA, SPECIAL): Rocknot starts from this
+                instData_[MAP_BRD][TYPE_NAGMARA] = SPECIAL;   // SetData(TYPE_NAGMARA, SPECIAL): Rocknot starts from this
                 nag->scriptFollowTarget = rock->guid;
                 n.walking = true; n.walkIdx = -1; n.walkAt = nowMs + 2500;   // SetData(SPECIAL), then Start after its 2.5 s delay
             }
             break;
         case 4:   // the lovers face each other; the event is DONE
-            instData_[kMapBRD][TYPE_NAGMARA] = DONE;   // SetData(TYPE_NAGMARA, DONE): the save upstream writes
+            instData_[MAP_BRD][TYPE_NAGMARA] = DONE;   // SetData(TYPE_NAGMARA, DONE): the save upstream writes
             face(*nag, *rock); face(*rock, *nag);
             n.timerAt = nowMs + 4000;
             n.phase = 5;
@@ -198,10 +213,190 @@ bool World::mobsWildGossipSelect(Entity& e, uint32_t nowMs) {
     return true;
 }
 
+
+// ---------------------------------------------------------------- Rocknot's barrel walk, Phalanx, the patrol
+namespace {
+uint32_t barDataOf(const World& w, uint32_t type) {
+    auto m = w.instData_.find(MAP_BRD);
+    if (m == w.instData_.end()) return ENC_NOT_STARTED;
+    auto t = m->second.find(type);
+    return t == m->second.end() ? ENC_NOT_STARTED : t->second;
+}
+}  // namespace
+
+void World::phalanxActivate(Entity& ph, uint32_t nowMs) {
+    BarEvent& b = bar_;
+    if (b.phalanxActive || !ph.alive()) return;   // mob_phalanxAI::Activate runs once
+    b.phalanxActive = true; b.phalanx = ph.guid; b.phalanxMove = 1;
+    const uint32_t plugger = barDataOf(*this, TYPE_PLUGGER);
+    if (plugger == ENC_DONE || plugger == ENC_IN_PROGRESS) {
+        b.patrolAt = nowMs + 10000;               // m_uiCallPatrolTimer
+        instData_[MAP_BRD][TYPE_PLUGGER] = ENC_DONE;
+    }
+    aiSay(ph, YELL_PHALANX, 14, nullptr);
+    ph.homeX = 868.122f; ph.homeY = -223.884f; ph.homeZ = -43.695f; ph.homeO = 2.06059f;
+    ph.faction = 14; emit(SimEvent::UnitField, ph.guid, 0, 35, 14, 0, 0);
+    Brain& br = brain(ph, nowMs);
+    br.scriptMove = 1; br.scriptHasZ = false; br.scriptX = 865.555f; br.scriptY = -219.056f; br.scriptZ = -43.70f;
+    b.thunderAt = nowMs + 12000; b.volleyAt = nowMs + 15000; b.blowAt = nowMs + 15000;
+}
+
+void World::pluggerDiedBar(uint32_t nowMs) {
+    instData_[MAP_BRD][TYPE_PLUGGER] = ENC_IN_PROGRESS;
+    for (Entity& p : pool_)   // the patrons turn hostile and stand
+        if (p.used && p.objType == 3 && p.alive() &&
+            std::find(std::begin(kBarPatrons), std::end(kBarPatrons), p.entry) != std::end(kBarPatrons)) {
+            p.faction = 54; emit(SimEvent::UnitField, p.guid, 0, 35, 54, 0, 0);   // Dark Iron
+            if (p.standState) setStandState(p, 0);
+        }
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive()) continue;
+        if (e.entry == NPC_ROCKNOT) {
+            if (!hasAuraFrom(e, SPELL_NAGMARA_ROCKNOT)) aiSay(e, SAY_ROCKNOT_DESPAWN, -1, player_);
+            e.despawnMs = nowMs + 1;
+        } else if (e.entry == NPC_NAGMARA) {
+            if (data_ && data_->spellInfo(SPELL_NAGMARA_VANISH)) aiTryCast(e, &e, SPELL_NAGMARA_VANISH, CF_TRIGGERED_W, 100, nowMs);
+            e.despawnMs = nowMs + 1000;
+        }
+    }
+    nagmara_ = NagmaraEvent();
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.entry == NPC_PHALANX && e.alive()) { phalanxActivate(e, nowMs); break; }
+}
+
+void World::tickRocknotBar(uint32_t nowMs) {
+    BarEvent& b = bar_;
+    Entity* rock = entity(b.rocknot);
+    // the hand-in emote timer: cheer for beers 1-2, the barrel walk on the third
+    if (b.emoteAt && nowMs >= b.emoteAt) {
+        b.emoteAt = 0;
+        if (rock && rock->alive()) {
+            if (b.ale >= 3) {
+                aiSay(*rock, SAY_MORE_BEER, -1, player_);
+                b.walking = true; b.walkIdx = -1; b.arrived = false; b.walkAt = nowMs;
+            } else creatureEmote(*rock, 4);   // EMOTE_ONESHOT_CHEER
+        }
+    }
+    // the escort walk, points 0-8
+    if (b.walking && rock && rock->alive() && nowMs >= b.walkAt) {
+        Brain& br = brain(*rock, nowMs);
+        auto goTo = [&](int idx) {
+            b.walkIdx = idx; b.arrived = false;
+            br.scriptMove = 1; br.scriptHasZ = false;
+            br.scriptX = kBarrel[idx].x; br.scriptY = kBarrel[idx].y; br.scriptZ = kBarrel[idx].z;
+        };
+        if (b.walkIdx < 0) goTo(0);
+        else if (br.scriptMove == 2 || (!rock->moving && br.scriptMove == 1 &&
+                 std::hypot(rock->x - br.scriptX, rock->y - br.scriptY) <= 1.0f)) {
+            if (!b.arrived) {
+                b.arrived = true;
+                b.walkAt = nowMs + kBarrel[b.walkIdx].waitMs;
+                switch (b.walkIdx) {   // WaypointReached
+                    case 2: case 5: aiSay(*rock, SAY_BARREL_1, -1, player_); break;
+                    case 3: case 4: aiSay(*rock, SAY_BARREL_2, -1, player_); break;
+                    case 6:
+                        if (data_ && data_->spellInfo(SPELL_DRUNKEN_RAGE))
+                            aiTryCast(*rock, rock, SPELL_DRUNKEN_RAGE, CF_TRIGGERED_W, 100, nowMs);
+                        b.breakKegAt = nowMs + 2000;
+                        break;
+                    case 8:   // home: the escort pauses, facing his spot
+                        b.walking = false; br.scriptMove = 2; rock->moving = false; rock->o = 3.21141f;
+                        break;
+                    default: break;
+                }
+            } else if (nowMs >= b.walkAt && b.walkIdx + 1 < kBarrelN) goTo(b.walkIdx + 1);
+        } else if (br.scriptMove == 0) goTo(b.walkIdx);
+    }
+    // the keg breaks, then the door and the trap, then the bar reacts
+    if (b.breakKegAt && nowMs >= b.breakKegAt) {
+        b.breakKegAt = 0; b.doorAt = nowMs + 1000; b.reactAt = nowMs + 5000;
+        if (Entity* keg = nearestGo(GO_KEG, 848.3f, -197.2f, 40.0f)) setObjectState(*keg, 0);   // GO_STATE_ACTIVE
+    }
+    if (b.doorAt && nowMs >= b.doorAt) {
+        b.doorAt = 0;
+        if (Entity* door = nearestGo(GO_BAR_DOOR, 870.7f, -228.9f, 60.0f); door && door->goState == 1)
+            setObjectState(*door, 2);   // GO_STATE_ACTIVE_ALTERNATIVE, when closed
+        if (rock && rock->alive()) aiSay(*rock, SAY_BARREL_3, -1, player_);
+        if (Entity* trap = nearestGo(GO_KEG_TRAP, 848.1f, -194.9f, 40.0f)) setObjectState(*trap, 0);
+    }
+    if (b.reactAt && nowMs >= b.reactAt) {
+        b.reactAt = 0;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == NPC_PHALANX && e.alive()) { phalanxActivate(e, nowMs); break; }
+        instData_[MAP_BRD][TYPE_ROCKNOT] = ENC_DONE;
+        for (Entity& p : pool_) {   // patrons near the barrel complain (18 yd of the trap, not below it)
+            if (!p.used || p.objType != 3 || !p.alive() ||
+                std::find(std::begin(kBarPatrons), std::end(kBarPatrons), p.entry) == std::end(kBarPatrons)) continue;
+            if (std::hypot(p.x - 848.1f, p.y + 194.9f) > 18.0f || p.z <= -43.7f - 1.0f) continue;
+            const uint32_t roll = rng_.below(5);
+            aiSay(p, roll < 2 ? SAY_PISSED_1 : roll < 4 ? SAY_PISSED_2 : SAY_PISSED_3, -1, player_);
+        }
+    }
+    // Phalanx: walk to his post, then his fight timers
+    if (b.phalanxActive) if (Entity* ph = entity(b.phalanx); ph && ph->alive()) {
+        Brain& br = brain(*ph, nowMs);
+        if (b.phalanxMove == 1 && (br.scriptMove == 2 ||
+            (!ph->moving && br.scriptMove == 1 && std::hypot(ph->x - br.scriptX, ph->y - br.scriptY) <= 1.0f))) {
+            b.phalanxMove = 2;
+            br.scriptMove = 1; br.scriptHasZ = false; br.scriptX = ph->homeX; br.scriptY = ph->homeY; br.scriptZ = ph->homeZ;
+        } else if (b.phalanxMove == 2 && (br.scriptMove == 2 ||
+                   (!ph->moving && br.scriptMove == 1 && std::hypot(ph->x - br.scriptX, ph->y - br.scriptY) <= 1.0f))) {
+            b.phalanxMove = 0; br.scriptMove = 2; ph->moving = false; ph->o = ph->homeO;
+        }
+        Entity* victim = entity(ph->victim);
+        if (victim && victim->alive() && !br.evading) {
+            if (nowMs >= b.thunderAt && aiTryCast(*ph, ph, SPELL_THUNDERCLAP, 0, 100, nowMs) == 0) b.thunderAt = nowMs + 10000;
+            if (ph->maxHp && ph->hp * 100 < (int32_t)ph->maxHp * 51 && nowMs >= b.volleyAt &&
+                aiTryCast(*ph, victim, SPELL_FIREBALL_VOLLEY, 0, 100, nowMs) == 0) b.volleyAt = nowMs + 15000;
+            if (nowMs >= b.blowAt && aiTryCast(*ph, victim, SPELL_MIGHTY_BLOW, 0, 100, nowMs) == 0) b.blowAt = nowMs + 10000;
+        }
+    }
+    // the bar patrol, 10 s after Phalanx was called
+    if (b.patrolAt && nowMs >= b.patrolAt) {
+        b.patrolAt = 0; b.patrolStage = 1; b.patrolYellAt = nowMs + 20000;   // fallback if the walk stalls
+        instData_[MAP_BRD][TYPE_PATROL] = ENC_IN_PROGRESS;
+        if (Entity* door = nearestGo(GO_BAR_DOOR, 870.7f, -228.9f, 60.0f); door && door->goState != 0)
+            setObjectState(*door, 0);
+        auto jitter = [&] { return (float)rng_.below(401) / 100.0f - 2.0f; };
+        const struct { uint32_t entry; } kPatrol[3] = {{8911}, {8895}, {8895}};
+        for (const auto& m : kPatrol) {
+            Entity* e = summonCreature(m.entry, 872.706f + jitter(), -232.549f + jitter(), -43.7525f, 0, 0, nowMs);
+            if (!e) continue;
+            e->homeX = 865.565f + jitter(); e->homeY = -219.747f + jitter(); e->homeZ = -43.7033f; e->homeO = 0;
+            Brain& br = brain(*e, nowMs);
+            br.scriptMove = 1; br.scriptHasZ = false; br.scriptX = e->homeX; br.scriptY = e->homeY; br.scriptZ = e->homeZ;
+            if (m.entry == 8895 && !b.patrolOfficer) b.patrolOfficer = e->guid;
+        }
+    }
+    if (b.patrolStage == 1) {
+        Entity* off = entity(b.patrolOfficer);
+        const bool arrived = off && std::hypot(off->x - 865.565f, off->y + 219.747f) <= 4.0f;
+        if (arrived || nowMs >= b.patrolYellAt) {
+            if (off && off->alive()) aiSay(*off, YELL_PATROL_1, 14, nullptr);
+            b.patrolStage = 2; b.patrolYellAt = nowMs + 3000;
+        }
+    } else if (b.patrolStage == 2 && nowMs >= b.patrolYellAt) {
+        if (Entity* off = entity(b.patrolOfficer); off && off->alive()) aiSay(*off, YELL_PATROL_2, 14, nullptr);
+        b.patrolStage = 0;
+        instData_[MAP_BRD][TYPE_PATROL] = ENC_DONE;
+    }
+}
+
 // ---------------------------------------------------------------- quest rewarded: Nagmara's potion quest
 void World::mobsWildQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs) {
     if (id == QUEST_POTION_LOVE && ender && ender->objType == 3 && ender->entry == NPC_NAGMARA && ender->alive())
         nagmaraStart(*ender, nowMs);   // QuestRewarded_npc_mistress_nagmara
+    if (id == QUEST_ROCKNOT_ALE && ender && ender->objType == 3 && ender->entry == NPC_ROCKNOT && ender->alive()) {
+        // QuestRewarded_npc_rocknot: each hand-in is a beer; the third (GetData SPECIAL) starts the barrel walk
+        if (barDataOf(*this, TYPE_ROCKNOT) == ENC_DONE || bar_.ale >= 3) return;
+        if (barDataOf(*this, TYPE_ROCKNOT) == ENC_NOT_STARTED && !bar_.walking) bar_.ale = 0;   // a fresh instance
+        instData_[MAP_BRD][TYPE_ROCKNOT] = ENC_IN_PROGRESS;
+        if (player_) ender->o = std::atan2(player_->y - ender->y, player_->x - ender->x);
+        aiSay(*ender, SAY_GOT_BEER, -1, player_);
+        bar_.rocknot = ender->guid;
+        bar_.emoteAt = nowMs + 1500;
+        ++bar_.ale;
+    }
 }
 
 // ---------------------------------------------------------------- a spell that hit a creature: Mission: Possible But Not Probable
@@ -345,6 +540,7 @@ void World::tickMobsWild(uint32_t nowMs) {
     if (!player_ || !data_) return;
     tickNagmara(nowMs);
     tickMaws(nowMs);
+    tickRocknotBar(nowMs);
 }
 
 }  // namespace offline

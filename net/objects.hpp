@@ -123,6 +123,7 @@ struct WorldObject {
     uint32_t emoteMs = 0, emote = 0; // SMSG_EMOTE: a one-shot Emotes.dbc id
     uint32_t castGoMs = 0;           // a spell went off (SMSG_SPELL_GO)
     uint32_t customAnimMs = 0;       // game objects: SMSG_GAMEOBJECT_CUSTOM_ANIM (the bobber's splash when a fish bites)
+    uint32_t customAnimId = 0;       // ...and which custom animation (go_bay_of_storms cycles 0, 1, 2)
     uint32_t castGoSpell = 0;
     // Game objects (stage 5.41): when GAMEOBJECT_STATE last changed (local ms; 0 = it was like that when we first saw it),
     // so the door / chest animation plays only for a change we saw happen.

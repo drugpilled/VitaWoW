@@ -208,7 +208,7 @@ for dp, _, fs in os.walk(ROOT):
         getai = {}
         for m in re.finditer(r'CreatureAI\s*\*\s*(\w+)\s*\([^)]*\)\s*\{[^}]*?new\s+(\w+)', s):
             getai[m.group(1)] = m.group(2)
-        for m in re.finditer(r'->\s*Name\s*=\s*"(\w+)"\s*;([^}]*?)GetAI\s*=\s*&?(\w+)', s, flags=re.S):
+        for m in re.finditer(r'->\s*Name\s*=\s*"(\w+)"\s*;((?:(?!RegisterSelf)[^}])*?)GetAI\s*=\s*&?(\w+)', s, flags=re.S):
             name, fn = m.group(1), m.group(3)
             st = getai.get(fn)
             if not st or st not in structs: continue
@@ -245,7 +245,7 @@ for dp, _, fs in os.walk(ROOT):
             i = m.end() - 1
             structs[m.group(1)] = s[i:block(s, i) + 1]
         getai = {m.group(1): m.group(2) for m in re.finditer(r'CreatureAI\s*\*\s*(\w+)\s*\([^)]*\)\s*\{[^}]*?new\s+(\w+)', s)}
-        for m in re.finditer(r'->\s*Name\s*=\s*"(\w+)"\s*;([^}]*?)GetAI\s*=\s*&?(\w+)', s, flags=re.S):
+        for m in re.finditer(r'->\s*Name\s*=\s*"(\w+)"\s*;((?:(?!RegisterSelf)[^}])*?)GetAI\s*=\s*&?(\w+)', s, flags=re.S):
             st = getai.get(m.group(3))
             if st in structs:
                 jd = method(structs[st], 'JustDied')

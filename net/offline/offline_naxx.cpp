@@ -663,8 +663,164 @@ void World::tickNaxx(uint32_t nowMs) {
             if (group.empty()) { n.thadPhase = 0; n.charges.clear(); }
         }
     }
+    tickNaxxTrash(nowMs);
     tickNaxx2(nowMs);
 }
+
+// ---------------------------------------------------------------- parity r2: the small scripts of the wings
+// instance_naxxramas.cpp / boss_loatheb.cpp / boss_kelthuzad.cpp trash AIs: mob_rottingMaggotAI (Rotting / Diseased Maggot),
+// mob_shadow_fissureAI, mob_spiritOfNaxxramasAI (the portal; its Shadow Bolt Volley is the pack's spell list),
+// mob_naxxramasPlagueSlimeAI, mob_dark_touched_warriorAI
+void World::tickNaxxTrash(uint32_t nowMs) {
+    constexpr uint32_t NPC_ROT_MAGGOT = 16057, NPC_DIS_MAGGOT = 16056, NPC_FISSURE = 16129, NPC_SPIRIT = 16449, NPC_SHADE = 16164,
+                       NPC_PORTAL = 16420, NPC_DT_WARRIOR = 16156, NPC_STEED = 16067;
+    constexpr uint32_t SPELL_RETCHING_PLAGUE = 30079, SPELL_VOID_BLAST = 27812, SPELL_PORTAL_OF_SHADOWS = 28384, SPELL_STEALTH_DETECT = 18950;
+    auto& n = inst_.naxx;
+    for (Entity& o : pool_) {
+        if (!o.used || o.objType != 3 || o.petOwner) continue;
+        if (o.entry != 16056 && o.entry != 16057 && o.entry != 16129 && o.entry != 16449 && o.entry != 16164 && o.entry != 16243 &&
+            o.entry != 16783 && o.entry != 16784 && o.entry != 16785 && o.entry != 16156) continue;
+        // (a creature's own tick makes its brain, whose spell timers roll random numbers: waiting for it here keeps the
+        // boss fights' random stream where it was)
+        Brain* bp = nullptr;
+        if (auto bi = brains_.find(o.guid); bi != brains_.end() && bi->second.init) bp = &bi->second;
+        if (!bp) continue;
+        switch (o.entry) {
+            case NPC_ROT_MAGGOT: case NPC_DIS_MAGGOT: {
+                if (!o.alive()) break;
+                // MoveInLineOfSight: only within 1.5 yd; SetNoCallAssistance(true) in the constructor and on every aggro
+                o.aggroOverride = 1.5f;
+                Brain& b = *bp;
+                b.noCallAssist = true;
+                if (!b.inCombat || !o.victim) break;
+                if (o.entry == NPC_DIS_MAGGOT && !hasAuraFrom(o, SPELL_RETCHING_PLAGUE))
+                    castSpell(o, SPELL_RETCHING_PLAGUE, o.guid, nullptr, nowMs, true, 0);
+                // GetDistance(aggroPossition) > 40 yd: EnterEvadeMode (the aggro position is where the fight began)
+                if (std::sqrt((o.x - b.startX) * (o.x - b.startX) + (o.y - b.startY) * (o.y - b.startY) + (o.z - b.startZ) * (o.z - b.startZ)) > 40.0f)
+                    aiEnterEvade(o, b, nowMs);
+                break;
+            }
+            case NPC_FISSURE: {   // 3 s after it appears Void Blast, gone 2.25 s later; it never fights
+                if (!o.alive()) break;
+                auto& t = n.trash[o.guid];
+                Brain& b = *bp;
+                b.combatMovement = false; b.meleeAttack = false;
+                o.aggroOverride = 0.1f;   // (MoveInLineOfSight and AttackStart do nothing)
+                if (!t[0]) { t[0] = nowMs + 3000; t[2] = 0; }
+                if (!t[2] && nowMs >= t[0]) {
+                    t[2] = 1;
+                    castSpell(o, SPELL_VOID_BLAST, o.guid, nullptr, nowMs, true, 0);
+                    o.despawnMs = nowMs + 2250;   // ForcedDespawn(2250)
+                }
+                break;
+            }
+            case NPC_SPIRIT: case NPC_SHADE: {
+                auto& t = n.trash[o.guid];
+                uint64_t& portal = n.spiritPortal[o.guid];
+                auto despawnPortal = [&]() {
+                    if (!portal) return;
+                    if (Entity* p = entity(portal); p && p->used) p->despawnMs = nowMs + 1;
+                    portal = 0;
+                };
+                if (!o.alive()) { despawnPortal(); t[0] = 0; break; }   // JustDied: DespawnPortal
+                if (!t[2]) { t[2] = 1; castSpell(o, SPELL_STEALTH_DETECT, o.guid, nullptr, nowMs, true, 0); }   // the constructor
+                const Brain& b = *bp;
+                if (!b.inCombat || !o.victim) { despawnPortal(); t[0] = 0; break; }   // Reset: the portal timer starts over
+                if (!t[0]) t[0] = nowMs + 5000;
+                if (t[0] != 1 && nowMs >= t[0] && !portal) {
+                    // summon the Portal of Shadows for a minute; it casts 28384 on itself (28383 is only the summoner's visual)
+                    if (Entity* p = summonCreature(NPC_PORTAL, o.x, o.y, o.z, 0, 60000, nowMs)) {
+                        portal = p->guid;
+                        castSpell(*p, SPELL_PORTAL_OF_SHADOWS, p->guid, nullptr, nowMs, true, 0);
+                        t[0] = 1;   // once per fight (portalTimer = 0)
+                    } else t[0] = nowMs + 1000;
+                }
+                break;
+            }
+            case 16243: case 16783: case 16784: case 16785: {   // Plague Slime: a new colour every 9-12 s, calls for help in 10 yd
+                if (!o.alive()) break;
+                auto& t = n.trash[o.guid];
+                // (a hash of the guid and the clock, not rng_: the wing's many slimes must not move the bosses' random stream)
+                auto mix = [&]() { uint64_t z = (o.guid ^ ((uint64_t)nowMs * 0x9E3779B97F4A7C15ull)) + 0x9E3779B97F4A7C15ull; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (uint32_t)((z ^ (z >> 31)) >> 16); };
+                auto changeColor = [&]() {
+                    const uint32_t spell = 28987u + (mix() >> 7) % 4u;
+                    if (t[1]) removeAurasOf(o, t[1], nowMs);
+                    castSpell(o, spell, o.guid, nullptr, nowMs, true, 0);   // the look of the slime the spell names
+                    t[1] = spell;
+                    if (o.scale != 2.0f) {   // SetObjectScale(2.0f): UpdateEntry and the spells screw up the scale
+                        o.scale = 2.0f;
+                        emit(SimEvent::UnitField, o.guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(o.scale), 0, 0);
+                    }
+                };
+                const Brain& b = *bp;
+                const bool fighting = b.inCombat && o.victim;
+                if (!t[2]) { t[2] = 1; changeColor(); }   // Reset() in the constructor
+                if (!fighting) {
+                    if (t[0]) { t[0] = 0; changeColor(); t[2] = 1; }   // the fight ended: Reset() again
+                    t[2] &= ~2u;   // (no call for help pending: the next fight calls once)
+                    break;
+                }
+                if (!(t[2] & 2u)) { t[2] |= 2u; callForHelp(o, 10.0f, nowMs); }   // Aggro: CallForHelp(10)
+                if (!t[0] || nowMs >= t[0]) {   // colorChangeTimer starts at 0 and runs in combat only
+                    t[0] = nowMs + 9000 + (mix() >> 5) % 3001u;
+                    changeColor();
+                }
+                break;
+            }
+            case NPC_DT_WARRIOR: {   // at 50 % health flees (once) to the nearest Skeletal Steed within 100 yd
+                if (!o.alive()) break;
+                auto& t = n.trash[o.guid];
+                Brain& b = *bp;
+                if (!b.inCombat || !o.victim) { t[2] = 0; break; }   // Reset: hasFled = false
+                if (t[2] || pctOf(o) >= 50.0f) break;
+                t[2] = 1;
+                Entity* v = entity(o.victim);
+                const UnitSpellState* st = spellStateIf(o);
+                if (!v || hasAuraTypeRaw(o, 92) || (st && st->confused)) break;   // SPELL_AURA_PREVENTS_FLEEING
+                Entity* horse = nullptr; float bd = 100.0f;
+                for (Entity& h : pool_)
+                    if (h.used && h.objType == 3 && h.entry == NPC_STEED && h.alive()) {
+                        const float d = std::sqrt((o.x - h.x) * (o.x - h.x) + (o.y - h.y) * (o.y - h.y) + (o.z - h.z) * (o.z - h.z));
+                        if (d < bd) { bd = d; horse = &h; }
+                    }
+                if (!horse) break;
+                b.seekAssist = true; b.fleePause = false;   // MoveSeekAssistance(the horse's position), run
+                b.fleeX = horse->x; b.fleeY = horse->y;
+                b.fleeFrom = v->guid;
+                b.fleeUntilMs = nowMs + 30000;
+                o.target = 0;   // SetTargetGuid(0)
+                cancelSpellCast(o, 35, nowMs);
+                break;
+            }
+            default: break;
+        }
+    }
+}
+
+// go_anub_door (boss_anubrekhan.cpp anub_doorAI::OnUse): the first use makes Anub'Rekhan greet or taunt; the door then takes no more uses
+void World::anubDoorFirstUse(Entity& go, uint32_t nowMs) {
+    if (go.goFlags & 0x10u) return;
+    if (Entity* a = aqBossNear(NPC_ANUB, 400.0f); a && a->alive()) {
+        constexpr int32_t kSay[5] = {13004, 13006, 13007, 13008, 13009};   // SAY_GREET, SAY_TAUNT1..4 (PickRandomValue)
+        aiSay(*a, kSay[rng_.below(5)], -1, nullptr);
+    }
+    go.goFlags |= 0x10u;   // GO_FLAG_NO_INTERACT: the first use still opens it (the flag is read before OnUse), the next is refused
+    (void)nowMs;
+}
+
+// mob_craftsman_omarion: LearnCraftIfCan - Argent Dawn (529) at least minRank (6 Revered, 7 Exalted), 300 in the craft, not known yet
+bool World::omarionCraftOption(uint16_t skill, uint32_t learnSpell, uint32_t knowSpell, uint8_t minRank, uint32_t nowMs) {
+    if (!player_ || repRank(529) < minRank || skillValue(skill) < 300 || knowsWholeSpell(knowSpell)) return false;
+    castSpell(*player_, learnSpell, player_->guid, nullptr, nowMs, true, 0);
+    return true;
+}
+
+bool World::omarionBook(uint32_t nowMs) {
+    if (!player_ || countPlayerItem(22719, true) >= 1) return false;   // HasItemCount(22719, 1, true)
+    addItemToPlayer(22719, 1, nowMs);
+    return true;
+}
+
 
 // ---------------------------------------------------------------- wave 2: the Military Quarter, the Frostwyrm Lair
 void World::tickNaxx2(uint32_t nowMs) {

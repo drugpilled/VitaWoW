@@ -18,9 +18,11 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset when the escort ends instead of by GO respawn.
 3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). Not ported: Kolkar Ambusher/Waylayer have no EventAI (templates and loot only); the caravan only runs while the world holds it.
 4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
-5. About 100 ScriptNames with no reference in the engine (static scan, each to be confirmed): world dragons Ysondre, Lethon,
-   Emeriss, Taerar and their Shade / whelps / druids / dream fog, Naxxramas trash and doors, Scholomance ghosts, Silithus / AQ
-   mobs, and many quest NPCs and objects (names in section 3, item 6 below).
+5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
+   DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
+   dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
+   dragons between the four spawns. STILL OPEN: Naxxramas trash and doors, Scholomance / Stratholme ghosts and corpses, Silithus /
+   AQ mobs and the quest NPCs and objects marked GAP in the triage table.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

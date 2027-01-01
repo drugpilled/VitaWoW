@@ -2452,6 +2452,7 @@ void World::openBossDoors(uint32_t creatureEntry) {
 }
 
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    if (e.entry >= 14887 && e.entry <= 15302) dragonDied(e, nowMs);   // parity scripts: the Dragons of Nightmare and what they summoned
     if (data_ && !data_->bossDoors.empty() && data_->bossDoors.count(e.entry)) openBossDoors(e.entry);   // batch H
     if (inst_.map) instanceDied(e, nowMs);
     auto it = brains_.find(e.guid);

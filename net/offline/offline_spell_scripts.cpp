@@ -133,6 +133,7 @@ int32_t World::scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Enti
 
 // ---- dummy / script effects done here: true = handled (the engine's own effect is skipped)
 bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs) {
+    if (dragonScriptEffect(caster, s, k, t, nowMs)) return true;   // (Aura of Nature)
     if (k == 0 && t && (s.id == 19411 || s.id == 20474)) {   // Magmadar's Lava Bomb (SpellEffects.cpp EffectDummy): the victim summons the bomb at their feet
         castSpell(*t, s.id == 19411 ? 20494 : 20495, t->guid, nullptr, nowMs, true, 0);
         return true;

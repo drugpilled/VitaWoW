@@ -1,0 +1,151 @@
+# Parity: the ScriptNames the static scan flagged, confirmed one by one
+
+Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference in the engine. This is the confirmation: every ScriptName on a `creature_template` / `gameobject_template` row of the 2021 vMaNGOS dump whose script name, and whose entry numbers, appear nowhere in `net/`, `tools/offline_data/*.py` or the extracted JSON files (131 scripts: 95 creature, 36 object), checked against the vMaNGOS C++ in `src/scripts`.
+
+Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
+
+Counts: PORTED 6, GAP 34, GAP (minor) 29, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+
+Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
+
+## Method and two findings about the extractors
+
+* A name or entry number in the engine was only taken as proof when the code it sits in does what the vMaNGOS script does; many number hits are coincidences (a quest id that is also a spell id).
+* `extract_boss_scripts.py` keys the scripts it reads by the **file name** for instance scripts (`instance_naxxramas`, `instance_temple_of_ahnqiraj`), while `export_world_sql.py` looks a creature's list up by its **script name**. So the timed casts it extracted for `spirit_of_naxxramas_ai` (Shadow Bolt Volley 28599) and `mob_qiraji_mindslayer` (26044 / 26048 / 26079) never reach those creatures. Fixing it means rebuilding the whole pack from the dump (CAI1 / CSPL), which this branch cannot do; recorded here for the next pack rebuild.
+* `escort_scripts.json`'s `__hooks__` carries gossip / quest hooks for `npc_plucky_johnson`, `go_table_theka` and two area triggers, so those are not gaps.
+
+## The table
+
+| script | entries | vMaNGOS does | engine status | verdict |
+|---|---|---|---|---|
+| `boss_dragon_of_nightmare` | 14887, 14888, 14889, 14890 | Ysondre / Lethon / Emeriss / Taerar: Mark + Aura of Nature, Seeping Fog, Noxious Breath, Tail Sweep, Summon Player, a special at 75 / 50 / 25 % | nothing: the four stood as plain creatures (no spells in the pack) | PORTED |
+| `go_putrid_shroom` | 180517 | Putrid Mushroom (Emeriss's dead): trap object, deleted after 2 min 1 s | the object is in the pack, nothing summons it; the trap spell was missing | PORTED |
+| `npc_demented_druid` | 15260 | Ysondre's druid spirit: Curse of Thorns, Moonfire, Silence | no AI | PORTED |
+| `npc_dream_fog` | 15224 | Dream Fog guardian: aura 24777 (sleeps what it touches), retargets the dragon's threat every 6-10 s | no AI | PORTED |
+| `npc_shade_of_taerar` | 15302 | Shade of Taerar: Acid Breath, Poison Cloud; three dead end Taerar's banishment | no AI | PORTED |
+| `npc_spirit_shade` | 15261 | Lethon's Spirit Shade: after 2.5 s runs to him, Dark Offering heals him, gone | no AI | PORTED |
+| `boss_mushgog` | 11447 | Mushgog (Feralas): Spore Cloud, Roots, Thorn Volley, Invocation, Enrage; Grinniblix announces; 1 in 6 a Black Lotus | not extracted (the extractor misses it); no casts | GAP |
+| `go_beached_quest` | 175226, 175227, 175230, 175233, 176190, 176191 ... | Darkshore beached sea creatures: accepting quests 4722-4733 gives the item (12289 / 12292 / 12242) | no script | GAP |
+| `go_dusty_rug` | 1728 | Hillsbrad Dusty Rug: on quest reward the farmers walk to the tainted keg and drink | no script | GAP |
+| `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | GAP |
+| `go_mark_of_detonation` | 177668 | EPL Mark of Detonation: the explosives spell kills the nearest scourge structure trigger, credit, fires | no script | GAP |
+| `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | GAP |
+| `go_suppression` | 179784 | Blackwing Lair's Suppression Device: used, disables for a while, otherwise vents every 30-120 s a trap spell (hurts the Lashlayer room) | no script | GAP |
+| `LazyPeons` | 10556 | Lazy Peons (Durotar, Lazy Peons 5441): sleep aura, wake_up spell gives credit and the peon walks to the lumber pile, works 2 min, goes back to sleep | no script | GAP |
+| `mob_craftsman_omarion` | 16365 | Master Craftsman Omarion: gossip trees for the Argent Dawn Naxxramas crafts (Icebane, Glacial, Polar), requirement skill 225 + rank | gossip menus 8507 / 8516 exist in the dump but the script's option tree is not built; BC texts 12279 | GAP |
+| `mob_diseased_maggot` | 16056 | Loatheb's Diseased Maggot: Retching Plague aura kept up, evades 40 yd from its pull, aggro only within 1.5 yd, no call for help | no script; the maggots (16056/16057) use the database's plain melee | GAP |
+| `mob_qiraji_mindslayer` | 15246 | Qiraji Mindslayer (AQ40): Mind Flay / Mind Blast / Insanity on timers; on death casts 26049 on the nearest player | timers are in boss_scripts.json under the file key instance_temple_of_ahnqiraj - no creature has that script name, so the list is unused: the creature only melees | GAP |
+| `mob_restless_soul` | 11122 | Stratholme Restless Soul (Ghost Hunting): hit by the Egan's Blaster 17368 it dies 5 s later, credits the shooter, leaves a Freed Soul that follows him | no script | GAP |
+| `mob_rotting_maggot` | 16057 | same struct without the Retching Plague | as above | GAP |
+| `mob_shadow_fissure` | 16129 | Kel'Thuzad's Shadow Fissure: 3 s after it appears Void Blast, gone 2.25 s later | KT is ported in offline_naxx.cpp (Shadow Fissure spell cast by KT); the fissure creature's own Void Blast is not | GAP |
+| `mob_yenniku` | 2530 | Yenniku (Stranglethorn 592): hit by the Bloodscalp's... spell 3607 under quest 592, stunned friendly 60 s, then hostile again | no script | GAP |
+| `mobs_spectral_ghostly_citizen` | 10384, 10385 | Spectral / Ghostly Citizen: Haunting Phantoms every 20 s; tagged by the Blaster it dies in 5 s and 1 in n leaves a Restless Soul; emotes (dance, rude, wave, ...) get replies | no script | GAP |
+| `npc_captured_arkonarin` | 11016 | Captured Arko'narin (Felwood) escort | item 2 in PARITY_REMAINING | GAP |
+| `npc_caravan_mule` | 16232 | EPL Caravan mule: passive until attacked; the whole caravan turns hostile together | no script | GAP |
+| `npc_cork_gizelton` | 11625 | Cork Gizelton (Desolace): caravan escort | item 3 in PARITY_REMAINING | GAP |
+| `npc_enraged_foulweald` | 12921 | Ashenvale Enraged Foulweald (Totem Mound event): Corrupted Strength, walks to Karang's banner and destroys it | no script | GAP |
+| `npc_Geologist_Larksbane` | 15183 | Silithus Geologist Larksbane: the Field Duty / crystal quest talk, ~15 timed lines and the crystal objects | no script | GAP |
+| `npc_guard_didier` | 16226 | EPL Guard Didier: when the mule dies he walks home, says and leaves | no script | GAP |
+| `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | GAP |
+| `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | no script | GAP |
+| `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | GAP |
+| `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
+| `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | GAP |
+| `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |
+| `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | GAP |
+| `npc_rigger_gizelton` | 11626 | Rigger Gizelton: quest accept resumes Cork's path | item 3 in PARITY_REMAINING | GAP |
+| `npc_shakes_o_breen` | 2610 | Shakes O'Breen (Arathi) escort | item 1 in PARITY_REMAINING: not in ESC2 (the extractor misses the struct) | GAP |
+| `npc_threshwackonator` | 6669 | Threshwackonator (Darkshore): follower - gossip starts it, hostile at Gelkak | no script | GAP |
+| `npc_unstable_corpse` | 10480 | Scholomance Unstable Corpse: Dark Plague aura on aggro (12038), Explosion on death | no script | GAP |
+| `spirit_of_naxxramas_ai` | 16164, 16449 | Spirit of Naxxramas: Shadow Bolt Volley every 10 s, a portal 5 s into the fight (summon 16420 + 28384), leaves with it | spell 28599 is in boss_scripts.json under the file key instance_naxxramas, which no creature's script name matches: unused; no portal | GAP |
+| `dark_touched_warriorAI` | 16156 | Dark Touched Warrior (Naxxramas horse riders): at 50 % health flees to the nearest 16067 horse | no script | GAP (minor) |
+| `go_anub_door` | 181126 | Anub'Rekhan's door: the first use makes him greet / taunt, the door then cannot be used | the door is opened by the Naxxramas door table; the greeting is missing | GAP (minor) |
+| `go_bay_of_storms` | 180670 | Azshara Bay of Storms object: plays an animation 0..2 every 3-8 s | cosmetic | GAP (minor) |
+| `go_containment_coffer` | 122088 | Containment coffer: despawns after 20 s | object stays up (cosmetic) | GAP (minor) |
+| `go_corrupted_plant` | 164885, 164886, 164887, 164888, 171939, 171942 ... | Felwood corrupted plants: quest reward lets the plant be cleansed | no script | GAP (minor) |
+| `go_door_lever_dm` | 101833 | Deadmines lever: refuses when the Defias door is open | no script | GAP (minor) |
+| `go_forged_seal` | 175322 | Dustwallow forged seal: despawns after 3 min | no script (objects stay) | GAP (minor) |
+| `go_herod_lever` | 101855 | Scarlet Monastery lever: toggles Herod's door 101854 | FALSE POSITIVE in part: the door is opened at Herod's death (offline_ek_dungeons.cpp); the lever is not | GAP (minor) |
+| `go_panther_cage` | 176195 | Thousand Needles cage: opening during quest 5151 frees an Enraged Panther that attacks | no script | GAP (minor) |
+| `go_sandworm_base` | 180795 | AQ sandworm base: first use plays the animation, the second removes it | no script | GAP (minor) |
+| `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not | GAP (minor) |
+| `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | GAP (minor) |
+| `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | GAP (minor) |
+| `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | no script | GAP (minor) |
+| `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | GAP (minor) |
+| `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | no script (the slime pools' damage is done: remainders 54) | GAP (minor) |
+| `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | GAP (minor) |
+| `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | GAP (minor) |
+| `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | GAP (minor) |
+| `npc_goblin_land_mine` | 7527 | Goblin Land Mine: armed after 10 s, detonates within 5 yd of an enemy, gone in 70 s | no script | GAP (minor) |
+| `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | no script | GAP (minor) |
+| `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | GAP (minor) |
+| `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | GAP (minor) |
+| `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | GAP (minor) |
+| `npc_screecher_spirit` | 8612 | Feralas Screecher Spirit: gossip text 2039, credit, becomes unselectable | no script | GAP (minor) |
+| `npc_shahram` | 10718 | Shahram: casts a blessing / curse of Shahram on the player, then leaves | no script (the Shahram quest item summon) | GAP (minor) |
+| `npc_spectral_projection` | 11263 | Scholomance Spectral Projection (Viewing Room): when hit by Projection Leech the caster heals 1000 and it vanishes | no script | GAP (minor) |
+| `npc_target_dummy` | 2673, 2674, 12426, 16111 | Engineering target dummies: spawn effect, passive spell, vanish after 15 s | no script | GAP (minor) |
+| `TotemGlebe` | 5925 | Totem of Glebe: removes any aura but its own buff | no script | GAP (minor) |
+| `npc_ame01` | 9623 | Ame 01 (Un'Goro): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_arei` | 9598 | Arei (Felwood) escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_dalinda_malem` | 5644 | Dalinda Malem (Desolace): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_daphne_stilwell` | 6182 | Daphne Stilwell (Westfall): escort quest 1651 | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_grark_lorkrub` | 9520 | Grark Lorkrub (Burning Steppes 4121): escort with three ambushes | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_keeper_remulos` | 11832 | Keeper Remulos (Moonglade): the Eranikus event | ESCORT / events: in escort_scripts.json (the long event is only partly there) | ESCORT (ESC2) |
+| `npc_kinelory` | 2713 | Kinelory (Arathi): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_lakota_windsong` | 10646 | Lakota Windsong (Thousand Needles): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_paoka_swiftmountain` | 10427 | Paoka Swiftmountain: escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_rinji` | 7780 | Rin'ji (Hinterlands): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_rocknot` | 9503 | Rocknot (BRD): escort to the barrel with ale quest | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_ruul_snowhoof` | 12818 | Ruul Snowhoof (Ashenvale): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_stinky_ignatz` | 4880 | Stinky Ignatz (Dustwallow): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_therylune` | 3584 | Therylune (Darkshore): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_wizzlecranks_shredder` | 3439 | Wizzlecrank's Shredder (Barrens): escort | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `npc_yehkinya` | 8579 | Yehkinya (Tanaris): escort after the Hakkar quest | ESCORT: in escort_scripts.json | ESCORT (ESC2) |
+| `go_arathi_cannon_fire` | 113529 | Arathi cannon: use returns true, nothing | FALSE POSITIVE: nothing to port | FALSE POSITIVE |
+| `go_sapphiron_birth` | 181356 | Sapphiron's bones: used by a player - he is born (TYPE_SAPPHIRON SPECIAL) | FALSE POSITIVE: offline_naxx.cpp starts the birth by proximity (sapOn / sapBorn, line ~872) | FALSE POSITIVE |
+| `go_table_theka` | 142715 | Zul'Farrak table: quest 2936 credit, gossip text 1653 | FALSE POSITIVE: HOOK in escort_scripts.json (go / quest 2936) | FALSE POSITIVE |
+| `npc_corrupted_whelp` | 14022, 14023, 14024, 14025 | BWL Corrupted Whelps (14022-25): plain melee, no AI beyond ScriptedAI | FALSE POSITIVE: nothing to port (melee only; the database's spells apply) | FALSE POSITIVE |
+| `npc_plucky_johnson` | 6626 | Plucky Johnson: chicken form, the phrase quest 1950 | FALSE POSITIVE: HOOK in escort_scripts.json (gossip, quest 1950) | FALSE POSITIVE |
+| `spell_anchor` | 16137 | Gothik's anchor triggers: the three anchor spells hop trigger to trigger and spawn the spectral trainee / death knight / rider on a random skull | FALSE POSITIVE: Gothik is hand-ported (offline_naxx.cpp) and spawns the spectral waves directly | FALSE POSITIVE |
+| `go_av_beacon` | 178545, 178547, 178549, 178605, 178724, 178725 ... | Alterac Valley | ACCEPTED: battleground | ACCEPTED |
+| `go_av_landmine` | 179324, 179325 | Alterac Valley | ACCEPTED: battleground | ACCEPTED |
+| `go_bells` | 175885, 176573 | Hourly bells (Hourly Bells event): plays the city bell sound, n rings by the hour | ACCEPTED: holiday-like event, sound only | ACCEPTED |
+| `go_cheer_speaker` | 180749 | Fireworks show cheers | ACCEPTED: sound only (PARITY_GAPS holidays row) | ACCEPTED |
+| `go_darkmoon_faire_music` | 180335 | Darkmoon music | ACCEPTED: sound only | ACCEPTED |
+| `go_elemental_invasion_rift_air` | 179667 | Elemental Invasion rift (world event) | ACCEPTED: world event not run offline | ACCEPTED |
+| `go_elemental_invasion_rift_earth` | 179664 | Elemental Invasion rift | ACCEPTED: world event | ACCEPTED |
+| `go_elemental_invasion_rift_fire` | 179666 | Elemental Invasion rift | ACCEPTED: world event | ACCEPTED |
+| `go_elemental_invasion_rift_water` | 179665 | Elemental Invasion rift | ACCEPTED: world event | ACCEPTED |
+| `go_firework_rocket` | 180851, 180854, 180855, 180856, 180857, 180858 ... | Firework rocket | ACCEPTED: holiday visual | ACCEPTED |
+| `go_lunar_festival_firecracker` | 180763, 180764, 180870, 180871, 180872, 180873 | Lunar firecracker | ACCEPTED: holiday visual (PARITY_GAPS holidays row) | ACCEPTED |
+| `go_silithyste` | 181597 | Silithyst mound: gives the Silithyst aura (29519) and removes the mound | ACCEPTED: part of the Silithus outdoor PvP (multiplayer only) | ACCEPTED |
+| `npc_aqwar_ch_attack` | 15878 | Cenarion Hold Qiraji attack waves of the AQ war effort | ACCEPTED: realm-wide war-effort event (multiplayer only), see item 6 in PARITY_REMAINING | ACCEPTED |
+| `npc_av_trigger_for_quest` | 14026, 14027, 14028, 14029, 14030, 14031 | Alterac Valley | ACCEPTED: battleground | ACCEPTED |
+| `npc_AV_troops_chief` | 13446, 13449 | Alterac Valley troop chiefs | ACCEPTED: battleground | ACCEPTED |
+| `npc_cannonball_runner` | 11199 | Darkmoon cannonball runner (cannon pet): fires 24832 at random targets | ACCEPTED: Darkmoon Faire pet | ACCEPTED |
+| `npc_etendard` | 14465, 14466, 14751, 14752 | Battleground banner | ACCEPTED: battleground | ACCEPTED |
+| `npc_ironforge_infantry` | 15861 | War effort infantry: plain AI | ACCEPTED: war-effort event | ACCEPTED |
+| `npc_kwee_peddlefeet` | 16075 | Kwee Q. Peddlefeet: Love is in the Air popularity contest, /kiss smitten | ACCEPTED: multiplayer vote (PARITY_GAPS holidays row) | ACCEPTED |
+| `npc_orgrimmar_infantry` | 15853 | war effort infantry | ACCEPTED: war-effort event | ACCEPTED |
+| `npc_orgrimmar_rifleman` | 15855 | war effort rifleman | ACCEPTED: war-effort event | ACCEPTED |
+| `npc_pallid_horror` | 16382, 16394 | Scourge Invasion Pallid Horror | ACCEPTED: Scourge Invasion event (holiday-like, multiplayer pacing) | ACCEPTED |
+| `npc_priestess` | 15634 | war effort priestess | ACCEPTED: war-effort event | ACCEPTED |
+| `npc_ram_wolf_master` | 13616, 13617 | Alterac Valley | ACCEPTED: battleground | ACCEPTED |
+| `npc_res_fixes` | 13856, 13857 | Resurrection Fixer (GM tool): clears sickness, repairs | ACCEPTED: GM utility | ACCEPTED |
+| `npc_resonating_Crystal` | 15769 | Resonating Crystal (war effort): Whisperings of C'Thun when more than one player is near | ACCEPTED: war-effort event | ACCEPTED |
+| `npc_riggle_bassbait` | 15077 | Riggle Bassbait: Stranglethorn Fishing Extravaganza announcements | ACCEPTED: holiday tournament (PARITY_GAPS holidays row) | ACCEPTED |
+| `npc_spirit_guide` | 13116, 13117 | Battleground spirit guide | ACCEPTED: battleground | ACCEPTED |
+| `npc_steam_tonk` | 15328 | Darkmoon Steam Tonk: dies when not possessed | ACCEPTED: Darkmoon Faire | ACCEPTED |
+| `npc_tonk_mine` | 15368 | Darkmoon Tonk mine: armed after 3 s, blows up on a tonk | ACCEPTED: Darkmoon Faire | ACCEPTED |
+| `npc_worldboss_a_av` | 13419 | Alterac Valley world boss (Ivus) | ACCEPTED: battleground | ACCEPTED |
+| `npc_worldboss_h_av` | 13256 | Alterac Valley world boss (Lokholar) | ACCEPTED: battleground | ACCEPTED |
+| `scourge_invasion_cultist_engineer` | 16230 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_go_circle` | 181136 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_go_necropolis` | 181154, 181215, 181223, 181373, 181374 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_minion_spawner` | 16306, 16336, 16338 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_mouth` | 16995 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis` | 16401 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis_health` | 16421 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis_relay` | 16386 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |

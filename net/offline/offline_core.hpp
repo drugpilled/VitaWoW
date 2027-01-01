@@ -3174,10 +3174,11 @@ public:
     void dragonDied(Entity& e, uint32_t nowMs);
     void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
     bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
-    // parity scripts: the Scourge Invasion, stages 1-2 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
+    // parity scripts: the Scourge Invasion, stages 1-3 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
     // + scripts/world/scourge_invasion.cpp): the six attacked zones in rotation for a level 60 character, their
-    // Necropolises and Necrotic Shard camps, and the Cultist Engineers / Shadow of Doom at a damaged shard.
-    // City attacks, the Argent Dawn and the event quests are later stages (docs/PARITY_REMAINING.md item 10).
+    // Necropolises and Necrotic Shard camps, the Cultist Engineers / Shadow of Doom at a damaged shard, and the
+    // Stormwind / Undercity Pallid Horror attacks. The Argent Dawn and the event quests are later stages
+    // (docs/PARITY_REMAINING.md item 10).
     struct ScourgeCamp {
         int zone = -1, necro = -1;                       // indices into scourgeZones_ / its necropolises
         int circle = -1, relay = -1, proxy = -1;         // indices into data_->scourgeSpawns
@@ -3212,6 +3213,14 @@ public:
         std::vector<ScourgeCamp> camps;
     };
     ScourgeZone scourgeZones_[6];
+    // stage 3: a city attack (0 Undercity, 1 Stormwind - upstream's attackPoints order)
+    struct ScourgeCity {
+        uint64_t pallidGuid = 0;
+        std::vector<uint64_t> flameshockers;
+        std::unordered_map<uint64_t, uint32_t> flameTouchMs, flameDespawnMs;
+        uint32_t yellMs = 0, guardMs = 0, summonMs = 0, guardScanMs = 0;
+    };
+    ScourgeCity scourgeCities_[2];
     bool scourgeBuilt_ = false;
     uint32_t scourgeNextCheckMs_ = 0, scourgeNextMatMs_ = 0;
     void scourgeBuild();                                 // group SCIN spawns into zones / necropolises / camps
@@ -3222,7 +3231,8 @@ public:
     uint32_t scourgeVictories() const;
     bool scourgeDamageGate(const Entity& src, const Entity& dst) const;   // true: the blow does nothing
     void scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs);  // gossip script 7166: 8 runes -> Shadow of Doom
-    void scourgeDied(Entity& e, uint32_t nowMs);                          // a Cultist Engineer / Shadow of Doom died
+    void scourgeDied(Entity& e, uint32_t nowMs);   // a Cultist Engineer / Shadow of Doom / Pallid Horror / Flameshocker died
+    bool scourgeCityActive(int city) const { return city >= 0 && city < 2 && scourgeCities_[city].pallidGuid != 0; }
 private:
     void scourgeSummonCultists(int zone, int camp, uint32_t nowMs);
     void scourgeClearCultists(ScourgeCamp& c, uint32_t nowMs);            // cultists + their shields go
@@ -3230,6 +3240,7 @@ private:
     void scourgeZoneWon(int zone, uint32_t nowMs, int64_t unixNow);
     void scourgeCampDied(int zone, int camp, uint32_t nowMs, int64_t unixNow);
     void scourgeMaterialize(uint32_t nowMs);
+    void scourgeCityTick(uint32_t nowMs, int64_t unixNow);   // stage 3: the Pallid Horror city attacks
     void scourgeDematerializeZone(int zone, uint32_t nowMs);
     void scourgeDespawn(uint64_t guid, uint32_t nowMs);
 public:

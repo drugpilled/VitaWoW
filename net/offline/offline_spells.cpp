@@ -31,7 +31,7 @@ inline float frand(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
 
 // SpellEffects (1.12)
 enum : uint32_t {
-    E_INSTAKILL = 1, E_SCHOOL_DAMAGE = 2, E_DUMMY = 3, E_TELEPORT = 5, E_APPLY_AURA = 6, E_POWER_DRAIN = 8, E_LEECH = 9,
+    E_INSTAKILL = 1, E_SCHOOL_DAMAGE = 2, E_DUMMY = 3, E_TELEPORT = 5, E_TELEPORT_FACE_CASTER = 43, E_APPLY_AURA = 6, E_POWER_DRAIN = 8, E_LEECH = 9,
     E_HEAL = 10, E_WEAPON_NOSCHOOL = 17, E_RESURRECT = 18, E_EXTRA_ATTACKS = 19, E_CREATE_ITEM = 24, E_PERSISTENT_AREA = 27,
     E_LEAP = 29, E_ENERGIZE = 30, E_WEAPON_PERCENT = 31, E_AREA_AURA_PARTY = 35, E_LEARN_SPELL = 36, E_DISPEL = 38,
     E_WEAPON_DAMAGE = 58, E_POWER_BURN = 62, E_THREAT = 63, E_TRIGGER_SPELL = 64, E_HEAL_MAX_HEALTH = 67,
@@ -2650,6 +2650,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             break;
         }
+        case E_TELEPORT_FACE_CASTER:   // Jin'do's Banish (24466): the target to spell_target_position (EffectTeleportUnitsFaceCaster)
         case E_TELEPORT:   // WoWVita step 5: the hearthstone, mage portals (spell_target_position) ...
             teleportEffect(caster, *t, s, k, nowMs);   // remainders 19: the unit target moves (a portal's user), not the caster
             break;

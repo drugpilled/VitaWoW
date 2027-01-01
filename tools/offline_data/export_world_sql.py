@@ -195,7 +195,8 @@ ESCORT_PORT_QUESTS = {5943}   # the quest Rigger gives (QuestAccept_npc_rigger_g
 ESCORT_PORT_SUMMONED_GIVERS = {11626}
 ESCORT_PORT_TEXTS = {6372, 854, 863,   # Shakes: his yell, the naga's, his shout before the last wave
                      7506, 7475, 7330, 7331, 7332, 7333, 7505, 7474, 7310, 7311, 7312, 7334,   # the caravan's talk
-                     6466, 6802, 6801}   # Arko'narin: Trey's accusation, her lines when she fights
+                     6466, 6802, 6801,   # Arko'narin: Trey's accusation, her lines when she fights
+                     1032, 1033, 1628, 1629, 1856, 7124}   # Wizzlecrank's start lines; Galen Goodward's attacked / disappear / periodic lines (parity r12)
 # Scripts whose lines the engine's own (older, hand-written) scripts already say: left out of ESC2 so a rebuild does not say them twice
 ESC2_ENGINE_SPEAKS = {"npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_marshal_windsor", "npc_stitches",
                       "npc_tobias_seecher", "watcher_selkin"}

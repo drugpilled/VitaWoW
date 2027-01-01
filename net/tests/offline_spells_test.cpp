@@ -6346,6 +6346,16 @@ naxx:
             auto cnt = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++c; } return c; };
             safe(500);
             // mob_diseased_maggot / mob_rotting_maggot
+            // (the companions are paused, not gone: one left standing by the test spot after Kel'Thuzad is a
+            //  fair 1.5 yd pull, and the check below would blame the maggot for aggroing it - so stand every
+            //  companion well away, and clear any other bystander near the spot, before asking who it pulls)
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) w.setPosition(*b, p->x - 60.0f, p->y, p->z, 0);
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* x = w.byIndex(i);
+                if (!x || !x->used || !x->alive() || x->guid == p->guid) continue;
+                const float dx = x->x - (p->x + 8.0f), dy = x->y - (p->y + 1.5f);
+                if (dx * dx + dy * dy < 15.0f * 15.0f) { w.setPosition(*x, p->x - 60.0f, p->y, p->z, 0); x->pausedUntilMs = 0xFFFFFFFFu; x->victim = 0; }
+            }
             Entity* dm = mk(16056, 60, 0);   // (far: the first tick does not pull it; the script's 1.5 yd is set from then on)
             Entity* rm = mk(16057, 60, 3);
             safe(1000);
@@ -6353,7 +6363,10 @@ naxx:
             if (rm) w.setPosition(*rm, p->x + 8, p->y + 3, p->z, 0);
             safe(1500);
             CHECK(dm && rm && dm->aggroOverride == 1.5f && rm->aggroOverride == 1.5f && !dm->victim && !rm->victim,
-                  "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu %llu, player %llu)", dm ? (unsigned long long)dm->victim : 0ull, rm ? (unsigned long long)rm->victim : 0ull, (unsigned long long)p->guid);
+                  "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu/%u %llu/%u, player %llu)",
+                  dm ? (unsigned long long)dm->victim : 0ull, dm && dm->victim && w.entity(dm->victim) ? w.entity(dm->victim)->entry : 0u,
+                  rm ? (unsigned long long)rm->victim : 0ull, rm && rm->victim && w.entity(rm->victim) ? w.entity(rm->victim)->entry : 0u,
+                  (unsigned long long)p->guid);
             CHECK(dm && rm && w.brain(*dm, h.now).noCallAssist && w.brain(*rm, h.now).noCallAssist, "the maggots do not call for help");
             hitIt(dm); hitIt(rm);
             CHECK(dm && w.engineHasAuraForTest(*dm, 30079), "the Diseased Maggot keeps Retching Plague up");

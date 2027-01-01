@@ -1232,6 +1232,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (engineChar(e)) {   // (step 8: a companion keeps its passives like the player)
             for (int i = st.auraCount - 1; i >= 0; --i)
                 if (!st.auras[i].passive) { st.auras[i] = st.auras[--st.auraCount]; st.auras[st.auraCount] = EAura(); }
+            breathAuraChanged(e, 82, false);   // the breath multiplier from what is left (passives)
             releaseHeldCooldowns(e, nowMs);   // (parity audit F7: the auras went without their fade: the "on event" cooldowns start)
             st.castSpell = st.channelSpell = 0;
             st.areas.clear();

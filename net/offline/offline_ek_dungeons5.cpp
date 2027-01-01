@@ -1483,6 +1483,36 @@ void World::tickHakkar(uint32_t nowMs) {
 // and the delusion target is tracked here so the Shades can be hurt by the
 // right player until the aura itself lands with the bundle.
 void World::tickJindo(uint32_t nowMs) {
+    // mob_shade_of_jindo, hand-run (it ran from the extracted spell list, whose casting-delay
+    // gate, target pick and retry-on-failure are not the script's): Reset seeds Shadow Shock
+    // (24458) at 1 s and the invisible aura (24307); UpdateAI then casts it at the Shade's own
+    // victim and rearms 2 s whether the cast landed or not (DoCastSpellIfCan's result is
+    // ignored), the timer holding while it has no victim, and a hexed victim's threat is wiped
+    // every tick. Melee stays with the generic AI, as upstream's DoMeleeAttackIfReady.
+    for (Entity& s : pool_) {
+        if (!s.used || s.objType != 3 || s.entry != NPC_SHADE_OF_JINDO || !s.alive()) continue;
+        kdStripExtracted(s, 24458, nowMs);
+        MobAux& a = mobs_[s.guid];
+        if (a.stage == 0) {   // Reset
+            a.stage = 1;
+            a.t = nowMs + 1000;
+            a.t2 = nowMs;
+            if (!hasAura(s, 24307)) castSpell(s, 24307, s.guid, nullptr, nowMs, true, 0);
+            continue;
+        }
+        const uint32_t dt = nowMs >= a.t2 ? nowMs - a.t2 : 0;
+        a.t2 = nowMs;
+        if (!s.victim) { a.t += dt; continue; }   // no victim: UpdateAI returns, the timer holds
+        Entity* sv = entity(s.victim);
+        if (!sv || !sv->alive()) { a.t += dt; continue; }
+        if (hasAura(*sv, 17172))   // the hexed victim's threat, wiped
+            for (int i = 0; i < s.threatCount; ++i)
+                if (s.threat[i].who == sv->guid) s.threat[i].value = s.threat[i].temp = 0;
+        if (nowMs >= a.t) {
+            aiTryCast(s, sv, 24458, 0, 100, nowMs);
+            a.t = nowMs + 2000;   // rearmed on the attempt, landed or not
+        }
+    }
     Entity* j = nearestOfEntry(NPC_JINDO, player_->x, player_->y, 600.0f);
     if (!j || !j->alive() || j->summoned) return;
     auto despawnSummons = [&]() {
@@ -1542,14 +1572,6 @@ void World::tickJindo(uint32_t nowMs) {
             ek_.jinWashedGuid = 0;
         }
     }
-    // Shades: invisible, Shadow Shock on the extracted timer, off the hexed
-    for (uint64_t g : ek_.jinSummons) {
-        Entity* s = entity(g);
-        if (!s || !s->alive() || s->entry != NPC_SHADE_OF_JINDO || !s->victim) continue;
-        if (Entity* sv = entity(s->victim); sv && hasAura(*sv, 17172))
-            for (int i = 0; i < s->threatCount; ++i)
-                if (s->threat[i].who == sv->guid) s->threat[i].value = s->threat[i].temp = 0;
-    }
     // Brain Wash Totem: mind-controls a random attacker (needs two on the list)
     Entity* totem = nullptr;
     for (uint64_t g : ek_.jinSummons)
@@ -1601,6 +1623,8 @@ void World::tickJindo(uint32_t nowMs) {
             if (Entity* s = summonCreature(NPC_SHADE_OF_JINDO, t->x, t->y, t->z, 0, 0, nowMs)) {
                 ek_.jinSummons.push_back(s->guid);
                 castSpell(*s, 24307, s->guid, nullptr, nowMs, true, 0);   // Shade passive (invisible)
+                MobAux& sa = mobs_[s->guid];   // mob_shade_of_jindo Reset: Shadow Shock in 1 s
+                sa.stage = 1; sa.t = nowMs + 1000; sa.t2 = nowMs;
                 for (int i = 0; i < j->threatCount; ++i)   // AddThreatsOf
                     if (Entity* at = entity(j->threat[i].who); at && at->alive()) addThreat(*s, at->guid, j->threat[i].value);
                 ekHostileTo(*s, *t);

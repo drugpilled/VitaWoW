@@ -43,9 +43,17 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
-   whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Jinxed Hoodoo Pile (the engine
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: Jinxed Hoodoo Pile (the engine
    refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, the escorts'
    leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
+   DONE 2027-01-01 (Silithus worker; offline_mobs_silithus.cpp, test ONLY_MOBS, pack patch add_mobs_data.py + add_script_texts.py):
+   Geologist Larksbane (15183: "The Calling" turned in, three Glyphed Crystal Prisms, his 26 timed lines with Baristolth's answer, flags
+   back) and Krug Skullsplit's Field Duty Papers event (15612: gossip starts it, nine lines, Merok and Shai step to their posts, the
+   Hunter-Killer 15620 walks its 16 points and attacks Krug with Thunderclap / Charge / Cleave / Fear, Shai's Flash Heal, its death
+   completes the event, 30 min reset, Hunter-Killer gone or Krug dead resets). NOT exact: Krug's two gossip pages ("Continue." then "Very
+   well, let's go!") are one option; the Hunter-Killer waits for arrival at each point instead of upstream's distance timer; Merok has no
+   script upstream either (commented out); the prisms' Use does nothing (no spell); Krug's script_texts ride in the pack as broadcast
+   texts 1780131-1780139. Nothing has run on a Vita.
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,

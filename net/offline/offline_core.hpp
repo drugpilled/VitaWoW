@@ -3143,6 +3143,22 @@ public:
     bool mobsTrapBlocked(const Entity& trap, const Entity& who) const;
     void mobsMiscSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
     void tickMobsMisc(uint32_t nowMs);
+    // Silithus Field Duty (offline_mobs_silithus.cpp): Geologist Larksbane's crystal talk, Krug Skullsplit's papers event
+    struct SilAux { uint8_t stage = 0, n = 0; uint32_t t = 0, t2 = 0, t3 = 0, t4 = 0, last = 0; bool speech = false, grunt = false, reached = false;
+                    uint64_t shai = 0, merok = 0, hk = 0; std::vector<uint64_t> list; };
+    std::unordered_map<uint64_t, SilAux> sil_;
+    std::vector<std::pair<uint64_t, uint64_t>> scriptFoes_;   // two creatures a script sets on each other (the pack's hostility only knows creature vs player): Hunter-Killer vs Krug
+    void silQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs);
+    const char* silGossipText(const Entity& e) const;
+    bool silGossipSelect(Entity& e, uint32_t nowMs);
+    void silDied(Entity& e, uint32_t nowMs);
+    void tickMobsSilithus(uint32_t nowMs);
+    void silLarksbane(Entity& e, SilAux& a, uint32_t nowMs);
+    void silKrug(Entity& e, SilAux& a, uint32_t nowMs);
+    void silKrugStart(Entity& e, SilAux& a, uint32_t nowMs);
+    void silKrugReset(Entity& e, SilAux& a, uint32_t nowMs);
+    void silHunterKiller(Entity& e, SilAux& a, uint32_t nowMs);
+    void silHealer(Entity& e, SilAux& a, uint32_t spell, uint32_t nowMs);
     void tickMobPets(uint32_t nowMs);   // offline_mobs_pets.cpp: the engineering toys and novelty pets
     bool mobsScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     void jubjubTo(Entity& j, Entity& mug, uint32_t nowMs);

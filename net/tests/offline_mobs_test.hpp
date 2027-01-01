@@ -298,6 +298,110 @@ static int mobsTests(const WorldData& data) {
             tg->despawnMs = h.now + 1;
         }
     }
+    {   printf("\n== Silithus: Geologist Larksbane's story, Krug Skullsplit's papers ==\n");
+        for (uint32_t e : {15183u, 15180u, 15612u, 15613u, 15615u, 15616u, 15620u})
+            CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        CHECK(data.gameObject(180514) != nullptr, "the Glyphed Crystal Prism is in the pack");
+        for (uint32_t sp : {15588u, 25821u, 11427u, 25815u, 17138u}) CHECK(data.spellInfo(sp) != nullptr, "spell %u is in the pack", sp);
+        for (uint32_t t = 10829; t <= 10854; ++t) if (t != 10834 && t != 10835) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+        CHECK(data.texts.count(10762) != 0, "text 10762 is in the pack");
+        for (uint32_t t = 1780131; t <= 1780139; ++t) CHECK(data.texts.count(t) != 0, "Krug's line %u is in the pack", t);
+        {   const auto& t5 = data.texts.at(1780135);
+            CHECK(t5.chatType == 2, "Krug's fifth line is an emote (%d)", (int)t5.chatType); }
+
+        // Larksbane: The Calling turned in
+        Entity* lk = w.summonCreature(15183, p->x + 12, p->y + 12, p->z, 0, 0, h.now);
+        CHECK(lk != nullptr, "Larksbane stands");
+        if (lk) {
+            const uint64_t g = lk->guid;
+            lk->npcFlags |= 3;
+            w.silQuestRewarded(8312, lk, h.now);
+            CHECK(w.sil_.find(g) == w.sil_.end() || w.sil_[g].stage == 0, "another quest starts nothing");
+            w.silQuestRewarded(8315, lk, h.now);
+            CHECK(!(w.entity(g)->npcFlags & 3), "turned in: no quests, no talk");
+            auto prisms = [&]() { int n = 0; for (Entity& o : w.goPool_) if (o.used && o.entry == 180514 && o.despawnMs > h.now + 1000) ++n; return n; };
+            CHECK(prisms() == 3, "three prisms stand (%d)", prisms());
+            CHECK(w.sil_[g].stage == 1, "the story waits for its first line");
+            h.run(4200); keepAlive();
+            CHECK(w.sil_[g].stage == 2, "his first line is said after 4 s (%u)", (unsigned)w.sil_[g].stage);
+            h.run(60000); keepAlive();
+            CHECK(w.sil_[g].stage > 6 && w.sil_[g].stage < 28, "the story goes on (%u)", (unsigned)w.sil_[g].stage);
+            CHECK(prisms() == 3, "the prisms stay through the story");
+            h.run(200000); keepAlive();
+            CHECK(w.sil_[g].stage == 0, "the story ends (%u)", (unsigned)w.sil_[g].stage);
+            CHECK(prisms() == 0, "the prisms are gone (%d)", prisms());
+            CHECK((w.entity(g)->npcFlags & 3) == 3, "he gives quests and talks again");
+            w.entity(g)->despawnMs = h.now + 1;
+        }
+
+        // Krug
+        w.forceQuestForTest(8731);
+        p->x = -7655.0f; p->y = 625.0f; p->z = -47.0f;   // (summons far from the player are culled: stand by the Hunter-Killer's road)
+        Entity* kr = w.summonCreature(15612, p->x - 20, p->y - 20, p->z, 0, 0, h.now);
+        Entity* me = w.summonCreature(15613, p->x - 22, p->y - 20, p->z, 0, 0, h.now);
+        Entity* sh = w.summonCreature(15615, p->x - 22, p->y - 22, p->z, 0, 0, h.now);
+        Entity* gr = w.summonCreature(15616, p->x - 25, p->y - 22, p->z, 0, 0, h.now);
+        CHECK(kr && me && sh && gr, "Krug, Merok, Shai and a grunt");
+        if (kr && me && sh && gr) {
+            const uint64_t kg = kr->guid, mg = me->guid, sg = sh->guid;
+            kr->npcFlags |= 3;
+            CHECK(w.silGossipText(*kr) != nullptr, "with Field Duty under way Krug offers to begin");
+            CHECK(w.worldGossipText(*kr) != nullptr, "and the world's gossip carries it");
+            CHECK(w.silGossipSelect(*kr, h.now), "the gossip starts the event");
+            CHECK(w.silGossipText(*w.entity(kg)) == nullptr, "not twice");
+            CHECK(!(w.entity(kg)->npcFlags & 2), "Krug is no quest giver meanwhile");
+            uint64_t hg = w.sil_[kg].hk;
+            Entity* hk = hg ? w.entity(hg) : nullptr;
+            CHECK(hk && hk->entry == 15620, "the Hunter-Killer comes");
+            if (hk) CHECK(hk->faction == 35, "friendly while it walks (%u)", hk->faction);
+            h.run(300); keepAlive();
+            h.run(9800); keepAlive();
+            CHECK(w.sil_[kg].n == 1, "Krug's first line after 10 s (%u)", (unsigned)w.sil_[kg].n);
+            h.run(40000); keepAlive();
+            CHECK(w.sil_[kg].n >= 6, "the speech goes on (%u)", (unsigned)w.sil_[kg].n);
+            CHECK(w.entity(mg) && w.entity(sg) && std::fabs(w.entity(mg)->homeX - (-7542.45f)) < 0.1f && std::fabs(w.entity(sg)->homeX - (-7553.46f)) < 0.1f,
+                  "Merok and Shai are sent to their posts");
+            // the Hunter-Killer reaches the camp
+            hk = w.entity(hg);
+            if (hk) {
+                hk->x = kr->x + 8; hk->y = kr->y; hk->z = kr->z;
+                w.brain(*hk, h.now).scriptMove = 0;
+                w.sil_[hg].n = 16;
+                h.run(300); keepAlive();
+                hk = w.entity(hg);
+                CHECK(hk && hk->faction == 14, "at the camp it turns hostile (%u)", hk ? hk->faction : 0u);
+                bool onList = false;
+                if (hk) for (int i = 0; i < hk->threatCount; ++i) if (hk->threat[i].who == kg) onList = true;
+                CHECK(hk && (hk->victim == kg || onList), "and goes for Krug (victim %llx)", hk ? (unsigned long long)hk->victim : 0ull);
+                if (hk) {   // Krug's death is a reset, the Hunter-Killer's the end
+                    hk->hp = 0; w.onDeath(*hk, *w.player(), h.now); w.aiJustDied(*hk, w.player(), h.now);
+                    CHECK(w.sil_[kg].stage == 2, "its death completes the event");
+                    CHECK((w.entity(kg)->npcFlags & 2) != 0, "Krug is a quest giver again");
+                    CHECK(w.silGossipText(*w.entity(kg)) == nullptr, "no second start while it is done");
+                    h.run(3300); keepAlive();
+                    CHECK(!w.sil_[kg].grunt, "the grunts have shouted");
+                    w.sil_[kg].t2 = h.now;
+                    h.run(300); keepAlive();
+                    CHECK(w.sil_[kg].stage == 0, "thirty minutes on it can be run again");
+                    CHECK(w.silGossipText(*w.entity(kg)) != nullptr && (w.entity(kg)->npcFlags & 1), "and Krug offers it");
+                }
+            }
+            // a Hunter-Killer that vanishes resets the event
+            w.silGossipSelect(*w.entity(kg), h.now);
+            hg = w.sil_[kg].hk;
+            CHECK(w.sil_[kg].stage == 1 && hg, "started again");
+            if (Entity* x = w.entity(hg)) x->despawnMs = h.now + 1;
+            h.run(500); keepAlive();
+            CHECK(w.sil_[kg].stage == 0, "the Hunter-Killer gone: the event resets");
+            // Krug's death resets it too
+            w.silGossipSelect(*w.entity(kg), h.now);
+            CHECK(w.sil_[kg].stage == 1, "started a third time");
+            w.entity(kg)->hp = 0; w.onDeath(*w.entity(kg), *w.player(), h.now); w.aiJustDied(*w.entity(kg), w.player(), h.now);
+            CHECK(w.sil_[kg].stage == 0, "Krug dead: the event resets");
+            for (uint64_t g : {kg, mg, sg}) if (Entity* x = w.entity(g)) x->despawnMs = h.now + 1;
+            if (gr) gr->despawnMs = h.now + 1;
+        }
+    }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

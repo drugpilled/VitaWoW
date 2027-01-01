@@ -373,6 +373,8 @@ bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (&a == &b) return false;
     if (a.flying || b.flying) return false;     // WoWVita step 5: on a flight path nothing fights
     if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6
+    for (const auto& f : scriptFoes_)   // a script's two enemies (Silithus: the Hunter-Killer and Krug Skullsplit)
+        if ((f.first == a.guid && f.second == b.guid) || (f.first == b.guid && f.second == a.guid)) return true;
 
     // WoWVita step 7: a creature whose faction has a reputation is hostile to the party at hostile or hated
     // (GetFactionReactionTo: at war, neutral at best)

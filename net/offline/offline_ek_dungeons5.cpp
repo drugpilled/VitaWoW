@@ -1240,6 +1240,13 @@ void World::tickArlokk(uint32_t nowMs) {
         if (!a) return;
         ek_.arlGuid = a->guid;
     }
+    {   // prowlers despawn 15 s after they leave combat: push the deadline out by each tick spent fighting
+        const uint32_t delta = ek_.arlOocLast && nowMs > ek_.arlOocLast && nowMs - ek_.arlOocLast <= 5000 ? nowMs - ek_.arlOocLast : 0;
+        ek_.arlOocLast = nowMs;
+        if (delta) for (auto& [g, at] : ek_.arlProwlers)
+            if (Entity* e = entity(g); e && e->alive() && e->despawnMs && (e->victim || e->threatCount || brain(*e, nowMs).inCombat))
+                e->despawnMs += delta;
+    }
     // mob_prowler: retarget the marked player every 2 s; gone with Arlokk
     for (size_t i = 0; i < ek_.arlProwlers.size();) {
         Entity* pr = entity(ek_.arlProwlers[i].first);
@@ -1282,6 +1289,7 @@ void World::tickArlokk(uint32_t nowMs) {
     if (!ek_.arlAggro) {   // Aggro + Reset timers
         ek_.arlAggro = true; ek_.arlPhase2 = false; ek_.arlVanished = false; ek_.arlMarked = 0;
         aiSay(*a, 10461, -1, nullptr);   // SAY_AGGRO
+        naxxZone(*a);                    // SetInCombatWithZone
         ekObjectState(GO_ARLOKK_FORCE_FIELD, 1);
         ek_.arlPainAt = nowMs + 8000; ek_.arlBackAt = nowMs + 6000; ek_.arlMarkAt = nowMs + 35000;
         ek_.arlThrashAt = 5000 + rng_.below(4001); ek_.arlRavageAt = 15000;   // (panther timers: remaining, tick in phase)
@@ -1321,7 +1329,8 @@ void World::tickArlokk(uint32_t nowMs) {
         Entity* target = (marked && marked->alive()) ? marked : randomAttacker();
         const float spots[2][3] = {{-11532.7998f, -1649.6734f, 41.48f}, {-11532.9970f, -1606.4840f, 41.2979f}};
         for (const auto& s : spots)
-            if (Entity* pr = summonCreature(NPC_PROWLER, s[0], s[1], s[2], 0, 0, nowMs)) {
+            // TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 15000: the clock only runs while the prowler is not fighting
+            if (Entity* pr = summonCreature(NPC_PROWLER, s[0], s[1], s[2], 0, 15000, nowMs)) {
                 ek_.arlProwlers.push_back({pr->guid, nowMs + 2000});
                 castSpell(*pr, 22766, pr->guid, nullptr, nowMs, true, 0);   // Reset: Sneak
                 if (target) ekHostileTo(*pr, *target);

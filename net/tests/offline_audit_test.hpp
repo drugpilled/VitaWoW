@@ -81,6 +81,7 @@ static int parityAuditTests(const WorldData& data) {
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
+    if (getenv("ONLY_REM36")) return parityAuditTestsRem36(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
@@ -11450,12 +11451,21 @@ static int parityAuditTestsRem36(const WorldData& data) {
         w.applyDamage(*p, *ar, 1000, 0, 0, h.now);
         safe(1000);
         CHECK(ar->victim != 0 && w.ek_.arlAggro, "the gong summons Arlokk and she fights");
+        { bool onList = false; for (int i = 0; i < ar->threatCount; ++i) onList = onList || ar->threat[i].who == p->guid;
+          CHECK(onList, "SetInCombatWithZone: the player is on her threat list"); }
         CHECK(w.ek_.arlVanishAt > h.now + 20000, "vanish seeded at 35 s");
         w.ek_.arlPainAt = w.ek_.arlBackAt = h.now + 600000;
         w.ek_.arlMarkAt = h.now; w.ek_.arlSummonAt = h.now;
         safe(1500);
         CHECK(w.ek_.arlMarked != 0 && w.entity(w.ek_.arlMarked) && (w.entity(w.ek_.arlMarked)->self || w.entity(w.ek_.arlMarked)->bot), "Mark of Arlokk picks a player");
         CHECK(count(15101) >= 2, "two prowlers answer (%d)", count(15101));
+        { bool timed = false, inCombat = false;   // TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 15000
+          for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first)) { timed = timed || pr->despawnMs != 0; inCombat = inCombat || pr->victim != 0 || pr->threatCount > 0; }
+          CHECK(timed, "the prowlers carry a despawn clock");
+          if (inCombat) { const uint32_t before = [&]{ for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first); pr && (pr->victim || pr->threatCount)) return pr->despawnMs; return 0u; }();
+                          safe(3000);
+                          uint32_t after = 0; for (const auto& pp : w.ek_.arlProwlers) if (Entity* pr = w.entity(pp.first); pr && (pr->victim || pr->threatCount)) { after = pr->despawnMs; break; }
+                          CHECK(after == 0 || after > before, "and it is held back while they fight"); } }
         w.ek_.arlSummonAt = h.now + 600000;
         w.ek_.arlVanishAt = h.now;
         safe(1000);

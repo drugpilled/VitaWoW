@@ -2303,6 +2303,7 @@ public:
         uint32_t arlPainAt = 0, arlBackAt = 0, arlMarkAt = 0, arlThrashAt = 0, arlGougeAt = 0;
         uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
         float arlDmgMin = 0, arlDmgMax = 0;
+        uint32_t arlOocLast = 0;   // last tick, for the prowlers' out-of-combat despawn
         bool arlPanthered = false;   // she has been the panther once this fight: her +35 % damage and 1.7 scale stay (boss_arlokk)
         std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
         bool hakAggro = false;

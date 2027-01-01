@@ -30,6 +30,12 @@ TEXTS += [12118]
 TEXTS += [10167]
 SPELLS += [4044, 4048, 19809, 4507, 4092, 4043, 13260, 13259, 13168, 23060, 9591, 24207, 23845, 14813, 14823]
 OBJECTS += [165578]
+# Silithus Field Duty (offline_mobs_silithus.cpp): Larksbane's 25 broadcast texts, the Hunter-Killer, the prisms, the fighters' spells,
+# and Krug's nine script_texts (-1780131 .. -1780139: no broadcast text exists for them, they ride under the positive number)
+TEXTS += [10762] + list(range(10829, 10834)) + list(range(10836, 10855))
+SPELLS += [15588, 25821, 11427, 25815, 17138]
+CREATURES += [15620]
+SCRIPT_TEXTS = list(range(1780131, 1780140))
 
 
 def run(*args):
@@ -48,6 +54,8 @@ def main():
         cur, nxt = os.path.join(tmp, "a.w3do"), os.path.join(tmp, "b.w3do")
         shutil.copyfile(a.pack, cur)
         run("add_texts.py", cur, "--sql", *a.sql, "--out", nxt, "--ids", *TEXTS)
+        shutil.move(nxt, cur)
+        run("add_script_texts.py", cur, "--sql", *a.sql, "--out", nxt, "--ids", *SCRIPT_TEXTS)
         shutil.move(nxt, cur)
         run("add_creatures.py", cur, "--sql", *a.sql, "--out", nxt, "--ids", *CREATURES)
         shutil.move(nxt, cur)

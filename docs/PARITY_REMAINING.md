@@ -51,7 +51,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    sleep), Mushgog (Spore Cloud / Roots / Thorn Volley timers, Invocation pull, Enrage, Griniblix's yell, 1-in-6 Black
    Lotus) and the Jinxed Hoodoo Pile (Will of Hakkar on a player within 5 yd, zone combat, dies when the charm ends;
    the earlier refusal root-caused: `canAttack` checked the attacker's own not-selectable/immune flags as well as the
-   target's, so the pile could not cast on anyone - now only the target's targetability counts, as upstream, and
+   target's, so the pile could not cast on anyone - a script's cast now checks only the target's targetability
+   (`canCastOn`, as upstream), while `canAttack` stays symmetric so a scripted out-of-reach boss's generic AI
+   stays quiet, and
    24178 was also missing from the pack; the dump has no spawn of 15047, so it is tested by summoning it). Not
    modelled: a mind-controlled player
    keeps their own hands (a charmed companion turns, as with the other boss mind controls).

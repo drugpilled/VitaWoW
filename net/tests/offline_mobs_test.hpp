@@ -361,7 +361,7 @@ static int mobsTests(const WorldData& data) {
             CHECK(mush && std::hypot(p->x - mush->x, p->y - mush->y) < 3.0f,
                   "the Invocation pulls the player onto Mushgog");
             CHECK(w.worldScripts_.count(g) && w.worldScripts_[g].flag2, "Griniblix announced the fight");
-            h.run(6000); keepAlive();
+            for (int i = 0; i < 12; ++i) { h.run(500); keepAlive(); }   // (chunked: a recalc mid-run resets the 2B maxHp, and an unattended 6 s lets Mushgog kill the tester and evade, wiping the auras under test)
             p = w.player();
             mush = w.entity(g);
             CHECK(w.hasAura(*p, 12747) || w.hasAura(*p, 22948), "Roots / Spore Cloud landed on the player");

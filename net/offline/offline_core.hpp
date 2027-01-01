@@ -1543,8 +1543,16 @@ public:
     float meleeReachOf(const Entity& a, const Entity& b) const;   // vMaNGOS GetCombatReachToTarget: max(5, combatReach + combatReach + 1.333)
     float distance(const Entity& a, const Entity& b) const;
     bool hostileTowards(const Entity& a, const Entity& b) const;
-    // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back)
+    // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back).
+    // Both must be targetable: a not-selectable / passive creature (a boss in a scripted out-of-reach
+    // phase, a blizzard summon) neither attacks nor is attacked, which is what keeps its generic AI
+    // quiet while its script runs.
     bool canAttack(const Entity& a, const Entity& b) const;
+    // A script's own cast is the exception upstream (IsValidAttackTarget checks only the target), so
+    // castSpell gates on this instead: the not-selectable Jinxed Hoodoo Pile still charms the player
+    // who comes near, without letting every flagged creature's generic AI loose on the group.
+    bool canCastOn(const Entity& a, const Entity& b) const;
+    bool canAttackImpl(const Entity& a, const Entity& b, bool attackerTargetable) const;
     uint64_t highestThreatTarget(const Entity& e) const;
     uint64_t selectNextVictim(const Entity& e) const;      // parity audit F6 (ThreatContainer::selectNextVictim + taunt)
     bool secondaryThreatTarget(const Entity& t) const;     // Unit::IsSecondaryThreatTarget

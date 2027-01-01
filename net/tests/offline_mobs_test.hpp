@@ -336,11 +336,12 @@ static int mobsTests(const WorldData& data) {
 
         // Krug
         w.forceQuestForTest(8731);
-        p->x = -7655.0f; p->y = 625.0f; p->z = -47.0f;   // (summons far from the player are culled: stand by the Hunter-Killer's road)
-        Entity* kr = w.summonCreature(15612, p->x - 20, p->y - 20, p->z, 0, 0, h.now);
-        Entity* me = w.summonCreature(15613, p->x - 22, p->y - 20, p->z, 0, 0, h.now);
-        Entity* sh = w.summonCreature(15615, p->x - 22, p->y - 22, p->z, 0, 0, h.now);
-        Entity* gr = w.summonCreature(15616, p->x - 25, p->y - 22, p->z, 0, 0, h.now);
+        const float oldX = p->x, oldY = p->y, oldZ = p->z;
+        p->x = -7548.0f; p->y = 715.0f; p->z = -17.0f;   // (summons far from the player are culled: stand by the Hunter-Killer's road)
+        Entity* kr = w.summonCreature(15612, p->x - 6, p->y, p->z, 0, 0, h.now);
+        Entity* me = w.summonCreature(15613, p->x - 8, p->y + 3, p->z, 0, 0, h.now);
+        Entity* sh = w.summonCreature(15615, p->x - 8, p->y - 3, p->z, 0, 0, h.now);
+        Entity* gr = w.summonCreature(15616, p->x - 10, p->y, p->z, 0, 0, h.now);
         CHECK(kr && me && sh && gr, "Krug, Merok, Shai and a grunt");
         if (kr && me && sh && gr) {
             const uint64_t kg = kr->guid, mg = me->guid, sg = sh->guid;
@@ -364,15 +365,14 @@ static int mobsTests(const WorldData& data) {
             // the Hunter-Killer reaches the camp
             hk = w.entity(hg);
             if (hk) {
-                hk->x = kr->x + 8; hk->y = kr->y; hk->z = kr->z;
-                w.brain(*hk, h.now).scriptMove = 0;
-                w.sil_[hg].n = 16;
-                h.run(300); keepAlive();
+                for (int k = 0; k < 400 && hk && hk->faction != 14; ++k) { h.run(100); keepAlive(); hk = w.entity(hg); }   // it walks the last points
+                h.run(200); keepAlive();
                 hk = w.entity(hg);
                 CHECK(hk && hk->faction == 14, "at the camp it turns hostile (%u)", hk ? hk->faction : 0u);
                 bool onList = false;
                 if (hk) for (int i = 0; i < hk->threatCount; ++i) if (hk->threat[i].who == kg) onList = true;
                 CHECK(hk && (hk->victim == kg || onList), "and goes for Krug (victim %llx)", hk ? (unsigned long long)hk->victim : 0ull);
+                CHECK(w.scriptFoes_.size() == 1 && w.canAttack(*hk, *w.entity(kg)) && w.canAttack(*w.entity(kg), *hk), "the two are enemies");
                 if (hk) {   // Krug's death is a reset, the Hunter-Killer's the end
                     hk->hp = 0; w.onDeath(*hk, *w.player(), h.now); w.aiJustDied(*hk, w.player(), h.now);
                     CHECK(w.sil_[kg].stage == 2, "its death completes the event");
@@ -401,6 +401,7 @@ static int mobsTests(const WorldData& data) {
             for (uint64_t g : {kg, mg, sg}) if (Entity* x = w.entity(g)) x->despawnMs = h.now + 1;
             if (gr) gr->despawnMs = h.now + 1;
         }
+        p->x = oldX; p->y = oldY; p->z = oldZ;   // (the next sections stand where they did)
     }
     {   printf("\n== Blackwing Lair: the Suppression Device vents, use disables it ==\n");
         CHECK(data.gameObject(179784) != nullptr && data.spellInfo(22247) != nullptr,

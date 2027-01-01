@@ -83,6 +83,8 @@ struct CreatureSeen {
     bool isGo = false;
     uint8_t goState = 1;         // 0 active (open, pressed), 1 ready (closed), 2 alternative
     uint32_t goStateMs = 0;      // when the state changed in front of us (0 = it was like that when first seen)
+    uint32_t goCustomAnimMs = 0; // SMSG_GAMEOBJECT_CUSTOM_ANIM last seen (0 = never)
+    uint32_t goCustomAnimId = 0; // its animation id (0, 1, 2 for go_bay_of_storms)
     bool tilted = false;
     float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // model -> render rotation when tilted (row-major)
 };

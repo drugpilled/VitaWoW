@@ -131,13 +131,14 @@ bool GameSession::handleWater(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_GAMEOBJECT_CUSTOM_ANIM: {
             const uint64_t g = r.u64();
+            const uint32_t animId = r.u32();
             if (r.bad) return true;
             if (g && g == fishingBobber()) {   // a fish bites: catch it now
                 fishBiteGuid = g;
                 fishBiteMs = nowMs ? nowMs : 1;
                 ++fishBites;
             }
-            if (WorldObject* o = objects.find(g)) o->customAnimMs = nowMs ? nowMs : 1;
+            if (WorldObject* o = objects.find(g)) { o->customAnimMs = nowMs ? nowMs : 1; o->customAnimId = animId; }
             return true;
         }
         case SMSG_FISH_NOT_HOOKED:

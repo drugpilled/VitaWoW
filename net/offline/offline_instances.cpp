@@ -68,6 +68,59 @@ constexpr uint32_t UF_FLAGS = 46, UF_FACTION = 35, UF_NPC_FLAGS = 147;
 constexpr uint32_t FLAG_NOT_SELECTABLE = 0x02000000u, FLAG_PASSIVE = 0x2u;
 }  // namespace
 
+// T6: InstanceData::IsEncounterInProgress. Only seven raid scripts override it upstream
+// (Molten Core, Blackwing Lair, Onyxia's Lair, Zul'Gurub, both Ahn'Qiraj raids, Naxxramas);
+// each scans its m_auiEncounter slots for IN_PROGRESS (1), most also for SPECIAL (4) -
+// Blackwing Lair scans only slots 0..7 (before TYPE_VAEL_EVENT, so the scepter run in slot 9
+// never counts) and Onyxia's Lair and Blackwing Lair do not count SPECIAL. The engine keeps
+// those slots in instData_ where its scripts maintain them (Zul'Gurub does; most raids do
+// not), so a boss-rank creature of that map in combat with the party counts too.
+bool World::encounterInProgress(uint32_t map) const {
+    struct Raid { uint32_t map, slots; bool special; };
+    static constexpr Raid kRaids[] = {
+        {249, 1, false},    // Onyxia's Lair: DATA_ONYXIA_EVENT
+        {309, 13, true},    // Zul'Gurub
+        {409, 10, true},    // Molten Core
+        {469, 8, false},    // Blackwing Lair: slots before TYPE_VAEL_EVENT
+        {509, 7, true},     // Ruins of Ahn'Qiraj
+        {531, 10, true},    // Temple of Ahn'Qiraj
+        {533, 15, true},    // Naxxramas
+    };
+    const Raid* raid = nullptr;
+    for (const Raid& r : kRaids) if (r.map == map) raid = &r;
+    if (!raid) return false;
+    if (auto it = instData_.find(map); it != instData_.end())
+        for (const auto& [type, value] : it->second)
+            if (type < raid->slots && (value == 1 || (raid->special && value == 4))) return true;
+    if (currentMap() != map || !player_) return false;
+    for (const Entity& e : pool_) {
+        if (!e.used || !e.alive() || e.objType != 3 || e.self || e.bot || e.playerLike || e.rank != 3) continue;
+        if (e.victim == player_->guid || isCompanion(e.victim)) return true;
+        for (int i = 0; i < e.threatCount; ++i)
+            if (e.threat[i].who == player_->guid || isCompanion(e.threat[i].who)) return true;
+    }
+    return false;
+}
+
+// T6: DungeonMap::CanEnter's encounter block (patch 1.11 anti graveyard-rush): a living
+// player may not zone into a raid while an encounter is in progress and a group member is
+// in combat inside that instance (Group::InCombatToInstance); the transfer aborts with
+// TRANSFER_ABORT_ZONE_IN_COMBAT. Zoning out, combat resurrection, soulstones and
+// reincarnate are not gated by it upstream, and neither are they here. Offline the
+// companions leave with the player, so nobody is left fighting inside while the player is
+// out - the block then simply never fires, exactly as upstream's group check would not.
+bool World::encounterBlocksEntry(uint32_t map) const {
+    if (!data_) return false;
+    const auto mi = data_->mapInfo.find(map);
+    if (mi == data_->mapInfo.end() || mi->second.type != 2) return false;   // raids only (IsRaid)
+    if (!encounterInProgress(map)) return false;
+    if (currentMap() != map || !player_) return false;   // nobody of the group is inside
+    if (inCombatWith(*player_)) return true;
+    for (int i = 0; i < kMaxGroup; ++i)
+        if (const Entity* b = bot(i); b && b->alive() && inCombatWith(*b)) return true;
+    return false;
+}
+
 bool World::scriptedBossLocked(uint32_t entry) const {
     if (std::find(scriptedDone_.begin(), scriptedDone_.end(), entry) != scriptedDone_.end()) return true;
     auto it = instanceDone_.find(inst_.map);

@@ -2517,6 +2517,8 @@ public:
     void importInstances(const std::vector<SavedInstance>& saved, uint32_t nowMs, int64_t unixNow, uint32_t curMap);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
     bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
+    bool encounterInProgress(uint32_t map) const;   // T6: InstanceData::IsEncounterInProgress (the raid scripts that override it)
+    bool encounterBlocksEntry(uint32_t map) const;   // T6: DungeonMap::CanEnter's encounter block (raid + encounter + group in combat inside)
     void mcRuneUsed(Entity& go, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void tickCthunWhispers(uint32_t nowMs);

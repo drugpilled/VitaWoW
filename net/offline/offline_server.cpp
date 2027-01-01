@@ -6684,40 +6684,80 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         send(0x2B8, w.b);   // SMSG_AREA_TRIGGER_MESSAGE
     };
     if (trace) trace("area trigger " + std::to_string(id) + " -> map " + std::to_string(t.map) + " (" + t.name + ")");
-    // vMaNGOS walks MapEntry.parent from the corpse's map: a ghost at the BRD/UBRS door whose body
-    // is in MC/BWL may enter (the pack's parent column is all zero, so the two nested pairs are named)
-    bool corpseInside = ghost_ && corpse_.set && corpse_.map == t.map;
-    if (ghost_ && corpse_.set && !corpseInside) {
-        uint32_t m = corpse_.map;
-        for (int hop = 0; hop < 4 && m && m != t.map; ++hop) {
-            auto mi = data_->mapInfo.find(m);
-            uint32_t parent = mi != data_->mapInfo.end() ? mi->second.parent : 0;
-            if (!parent) parent = m == 409 ? 230 : m == 469 ? 229 : 0;   // MC in BRD, BWL in UBRS
-            m = parent;
+    // T6: vMaNGOS HandleAreaTriggerOpcode's ghost rules. A ghost may zone into a dungeon
+    // only when its corpse is in that dungeon or in one nested inside it: the parent chain
+    // is walked from the corpse's map (the pack's parent column is all zero, so the two
+    // nested pairs are named - Molten Core in Blackrock Depths, Blackwing Lair in Upper
+    // Blackrock Spire). When the door leads to the parent, the landing is swapped for the
+    // corpse map's own entrance trigger (ObjectMgr::GetMapEntranceTrigger), so the ghost
+    // lands at the inner entrance, not at the parent door.
+    const AreaTeleport* tp = &t;
+    bool ghostToCorpse = false;
+    if (ghost_ && data_->isInstance(t.map)) {
+        bool found = false;
+        if (corpse_.set && data_->hasMap(corpse_.map)) {
+            uint32_t m = corpse_.map;
+            for (int hop = 0; hop < 4 && m; ++hop) {
+                if (m == t.map) { found = true; break; }
+                auto mi = data_->mapInfo.find(m);
+                uint32_t parent = mi != data_->mapInfo.end() ? mi->second.parent : 0;
+                if (!parent) parent = m == 409 ? 230 : m == 469 ? 229 : 0;   // MC in BRD, BWL in UBRS
+                if (!parent) break;
+                m = parent;
+            }
         }
-        corpseInside = m == t.map && corpse_.map != t.map;
-        if (corpseInside && !data_->hasMap(corpse_.map)) corpseInside = false;
+        if (!found) {
+            const auto mi = data_->mapInfo.find(t.map);
+            message("You cannot enter " + (mi != data_->mapInfo.end() && !mi->second.name.empty() ? mi->second.name : t.name) +
+                    " while in ghost form.");
+            return;
+        }
+        if (t.map != corpse_.map) {
+            // the inner entrance: upstream takes the first trigger into the corpse's map;
+            // here the choice is made steady - no required condition first, then lowest id
+            // (Molten Core's three entrances share one landing; the Blackrock Depths portal
+            // is the one without an attunement condition)
+            const AreaTeleport* inner = nullptr;
+            uint32_t innerId = 0;
+            for (const auto& [tid, tt] : data_->areaTeleports) {
+                if (tt.map != corpse_.map) continue;
+                if (!inner || (inner->condition && !tt.condition) ||
+                    ((inner->condition != 0) == (tt.condition != 0) && tid < innerId)) {
+                    inner = &tt;
+                    innerId = tid;
+                }
+            }
+            if (inner) tp = inner;
+        }
+        ghostToCorpse = tp->map == corpse_.map;
     }
     if (!p->alive() && !ghost_) return;
-    if (ghost_ && !corpseInside && data_->isInstance(t.map)) { message("You can't enter while dead."); return; }
-    // vMaNGOS HandleAreaTriggerOpcode: level and required_condition both gate, ghosts included
-    // (a ghost whose corpse is inside already passed them alive, so it is exempt)
-    if (!corpseInside && t.reqLevel && p->level < t.reqLevel) {
-        message(t.message.empty() ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter." : t.message);
+    // vMaNGOS HandleAreaTriggerOpcode: the (possibly swapped) trigger's level and
+    // required_condition both gate, ghosts included
+    if (tp->reqLevel && p->level < tp->reqLevel) {
+        message(tp->message.empty() ? "You must be at least level " + std::to_string(tp->reqLevel) + " to enter." : tp->message);
         return;
     }
-    if (!corpseInside && t.condition && !world_.conditionMet(t.condition, p, p)) {
-        if (!t.message.empty()) message(t.message);
+    if (tp->condition && !world_.conditionMet(tp->condition, p, p)) {
+        if (!tp->message.empty()) message(tp->message);
         return;
     }
-    if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
-    if (t.map != mapId_ && !corpseInside && world_.instanceEntryTooMany(t.map, nowMs)) {
+    if (tp->map != mapId_ && !data_->hasMap(tp->map)) { message("That place is not in this world pack."); return; }
+    // Player::TeleportTo revives a ghost zoning into its corpse's map at half health,
+    // before the entry checks - so a blocked ghost is left alive at the outside entrance
+    if (ghostToCorpse) resurrect(50, false, nowMs);
+    if (tp->map != mapId_ && world_.instanceEntryTooMany(tp->map, nowMs)) {
         Writer w; w.u8(3); send(0x40, w.b);   // SMSG_TRANSFER_ABORTED: TRANSFER_ABORT_TOO_MANY_INSTANCES
         return;
     }
-    if (t.map == mapId_) ghostTeleport(t.x, t.y, t.z, nowMs);
-    else transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
-    if (corpseInside) resurrect(50, false, nowMs);   // a ghost whose body is inside comes back at the door
+    // DungeonMap::CanEnter: no zoning into a raid while an encounter is in progress and
+    // the group is in combat inside (the player is alive here - a ghost was just revived)
+    if (tp->map != mapId_ && world_.encounterBlocksEntry(tp->map)) {
+        Writer w; w.u8(5); send(0x40, w.b);   // SMSG_TRANSFER_ABORTED: TRANSFER_ABORT_ZONE_IN_COMBAT
+        return;
+    }
+    if (tp->map == mapId_) ghostTeleport(tp->x, tp->y, tp->z, nowMs);
+    else transferTo(tp->map, tp->x, tp->y, tp->z, tp->o, nowMs);
 }
 
 void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -8703,6 +8743,8 @@ void OfflineSession::travelTick(uint32_t nowMs) {
             w.u32(0);
             send(MSG_MOVE_TELEPORT_ACK, w.b);
             if (trace) trace("teleport within the map");
+        } else if (data_->hasMap(t.map) && world_.encounterBlocksEntry(t.map)) {
+            Writer w; w.u8(5); send(0x40, w.b);   // T6: DungeonMap::CanEnter, as at the door
         } else if (data_->hasMap(t.map)) {
             transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
         } else {

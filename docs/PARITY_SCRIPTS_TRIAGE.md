@@ -4,7 +4,7 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 58, GAP 9, GAP (minor) 2, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 60, GAP 8, GAP (minor) 1, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
@@ -30,7 +30,7 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_foulweald_totem_mound` | 178206 | Ashenvale totem mound: starts the Foulweald event (two Foulweald, 170 s timer) | no script | PORTED |
 | `go_mark_of_detonation` | 177668 | EPL Mark of Detonation: the explosives spell kills the nearest scourge structure trigger, credit, fires | no script | PORTED |
 | `go_supply_crate` | 176307, 176308, 176309 | Stratholme plagued supply crates (176307-9): opening spawns 1-4 plagued critters / insects / worms at random | no script | PORTED |
-| `go_suppression` | 179784 | Blackwing Lair's Suppression Device: used, disables for a while, otherwise vents every 30-120 s a trap spell (hurts the Lashlayer room) | no script | GAP |
+| `go_suppression` | 179784 | Blackwing Lair's Suppression Device: vents its trap spell (22247) every 5 s; used, disables for 30-120 s, and for the instance's lifetime once Broodlord Lashlayer is dead | PORTED: offline_mobs_misc.cpp (vent timer, use disables, TYPE_LASHLAYER DONE on his death); not ported: the aura's stealth exclusion (`spell_bwl_suppression_aura`) | PORTED |
 | `LazyPeons` | 10556 | Lazy Peons (Durotar, Lazy Peons 5441): sleep aura, wake_up spell gives credit and the peon walks to the lumber pile, works 2 min, goes back to sleep | no script | GAP |
 | `mob_craftsman_omarion` | 16365 | Master Craftsman Omarion: gossip trees for the Argent Dawn Naxxramas crafts (Icebane, Glacial, Polar), requirement skill 225 + rank | PORTED 2027-01-01: gossip tree in offline_server.cpp (skill 225 options, Revered gloves / wrists / Handbook, Exalted chests / cloak, skill 300 + learn spell 28212 ... 28249); not ported: the laugh emote on hello, the unused spit line | PORTED |
 | `mob_diseased_maggot` | 16056 | Loatheb's Diseased Maggot: Retching Plague aura kept up, evades 40 yd from its pull, aggro only within 1.5 yd, no call for help | PORTED 2027-01-01: offline_naxx.cpp tickNaxxTrash: 1.5 yd aggro, no call for help, Retching Plague 30079 kept up, evades 40 yd from the pull; spell added to the pack (add_spells.py) | PORTED |
@@ -65,13 +65,13 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `go_corrupted_plant` | 164885, 164886, 164887, 164888, 171939, 171942 ... | Felwood corrupted plants: quest reward lets the plant be cleansed | no script | PORTED |
 | `go_door_lever_dm` | 101833 | Deadmines lever: refuses when the Defias door is open | no script | PORTED |
 | `go_forged_seal` | 175322 | Dustwallow forged seal: despawns after 3 min | no script (objects stay) | PORTED |
-| `go_herod_lever` | 101855 | Scarlet Monastery lever: toggles Herod's door 101854 | FALSE POSITIVE in part: the door is opened at Herod's death (offline_ek_dungeons.cpp); the lever is not | GAP (minor) |
+| `go_herod_lever` | 101855 | Scarlet Monastery lever: toggles Herod's door 101854 | PORTED: offline_mobs_misc.cpp (UseDoorOrButton / ResetDoorOrButton on the nearest door within 40 yd); the door also still opens at Herod's death (offline_ek_dungeons.cpp) | PORTED |
 | `go_panther_cage` | 176195 | Thousand Needles cage: opening during quest 5151 frees an Enraged Panther that attacks | no script | PORTED |
 | `go_sandworm_base` | 180795 | AQ sandworm base: first use plays the animation, the second removes it | no script | PORTED |
 | `go_scarlet_cannon` | 176216, 176217 | Stratholme's Scarlet cannon: spawns the cannonball object and uses it | FALSE POSITIVE for the boss: Cannon Master Willey's gate is done by the dungeon script; the player-used cannon is not (now: Cannon Fire 17278 lands at its spell_target_position, `offline_ek_dungeons3.cpp`) | PORTED |
 | `go_transpolyporter` | 142172, 142176 | Gnomish Transpolyporter: only works with item 9173 | no script | PORTED |
 | `go_unforged_seal` | 175321 | Dustwallow unforged seal: despawns on use or after 3 min | no script | PORTED |
-| `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | offline_mobs_wild.cpp: hidden and immune until no 7078 scorpion lives within 30 yd, then she walks to her exit | PORTED |
+| `mob_annora` | 11073 | Annora (Uldaman): invisible and immune until the 7078 scorpions within 30 yd are dead, then walks out | PORTED: offline_mobs_misc.cpp (hidden + immune to player/NPC, walks to (-164.3657, 210.7687, -49.572); the immune flags stay, as upstream never clears them) | PORTED |
 | `mob_freed_soul` | 11136 | Freed Soul: says one of five lines on spawning | no script | PORTED |
 | `naxxramas_plague_slime_ai` | 16243, 16783, 16784, 16785 | Plague slimes: every 9-12 s change colour (28987-28990, scale 2), call for help in 10 yd | PORTED 2027-01-01: colour at once and every 9-12 s in combat (spells 28987-28990, added to the pack), scale 2, call for help 10 yd; not ported: UpdateEntry (stats / faction of the named slime; only the look changes) | PORTED |
 | `npc_emerald_dragon_whelp` | 8776 | Emerald Whelpling pet: Acid Spit every 2 s | no script | PORTED |

@@ -3140,11 +3140,12 @@ public:
     void tickMobsEpl(uint32_t nowMs);
     bool mobsMiscObject(Entity& go, uint32_t nowMs);                                                 // offline_mobs_misc.cpp
     bool mobsUseBlocked(const Entity& go) const;
+    bool mobsScriptUse(Entity& go, uint32_t nowMs);   // GameObjectAI::OnUse answering true (Suppression Device, Herod's lever)
     bool mobsTrapBlocked(const Entity& trap, const Entity& who) const;
     void mobsMiscSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
     void tickMobsMisc(uint32_t nowMs);
     void tickMobPets(uint32_t nowMs);   // offline_mobs_pets.cpp: the engineering toys and novelty pets
-    // offline_mobs_wild.cpp: Nagmara and Rocknot's walk, Annora, the Jinxed Hoodoo Pile, Mushgog, the Mission: Possible mobs
+    // offline_mobs_wild.cpp: Nagmara and Rocknot's walk, the Jinxed Hoodoo Pile, Mushgog, the Mission: Possible mobs
     struct NagmaraEvent {
         uint8_t phase = 0;            // npc_mistress_nagmaraAI::m_uiPhase
         bool walking = false, done = false, arrived = false;   // Rocknot's second walk; TYPE_NAGMARA == DONE

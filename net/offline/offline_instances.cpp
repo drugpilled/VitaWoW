@@ -1363,6 +1363,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         castSpell(e, SPELL_BA_EXPLOSION, e.guid, nullptr, nowMs, true, 0);
     // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
     // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
+    if (e.entry == 12017 && inst_.map == kMapBWL) instData_[469][2] = 3;   // TYPE_LASHLAYER DONE (go_suppression never rearms after)
     if (e.entry == 10439) instData_[329][4] = 3;          // Ramstein (STR_RAMSTEIN DONE, also set by ekDied3)
     if (e.entry == 15517) instData_[531][15517] = 3;      // Ouro
     if (e.entry == 11143) instData_[329][7] = 3;          // Postmaster Malown

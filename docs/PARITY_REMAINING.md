@@ -44,17 +44,21 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
    whelp, Jubjub, Pat's Hellfire guy. NOT done (first pass): Geologist Larksbane, Krug Skullsplit (big multi-NPC events), the escorts'
-   leftovers (Jinxed Hoodoo Pile, Mushgog, Nagmara, Annora and the Mission Possible mobs: see round 3 below). Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
+   leftovers (Jinxed Hoodoo Pile, Mushgog, Nagmara and the Mission Possible mobs: see round 3 below). Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
    DONE 2027-01-01 (round 3, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_wild_data.py`): Mistress Nagmara
    (the Potion of Love gossip once quest 4201 is done, or the hand-in itself; she goes to Rocknot, says her lines, gives him the potion, they
-   walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever), Annora (hidden and immune until the 7078 scorpions
-   within 30 yd are dead), the Jinxed Hoodoo Pile (Will of Hakkar on a player within 5 yd, dies when the aura is gone), Mushgog (Spore Cloud,
+   walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever), the Jinxed Hoodoo Pile (Will of Hakkar on a player within 5 yd, dies when the aura is gone), Mushgog (Spore Cloud,
    Roots, Thorn Volley, Enrage, the Invocation pull, Grinniblix's yell, 1 in 6 a Black Lotus; hand-ported because the extractor misses it) and
    the Mission: Possible mobs (7288, 7307, 7308, 7310). NOT done / approximations: Rocknot's own quest-4295 barrel walk and Phalanx (no one starts
    his path except the potion); the event state is kept for the session, not in the instance save; a player cannot be charmed by a creature in
-   the engine, so the Will of Hakkar aura lands but does not take control, and the pile does not SetInCombatWithZone; Annora re-hides only
-   when she is back on her spawn point; the Black Lotus stays 24 h, not for ever. Nothing has run on a Vita.
+   the engine, so the Will of Hakkar aura lands but does not take control, and the pile does not SetInCombatWithZone; the Black Lotus stays 24 h, not for ever. Nothing has run on a Vita.
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
+   DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
+   already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
+   and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
+   `go_herod_lever` (toggles Herod's door 101854, which also still opens at his death) and `mob_annora` (invisible and
+   immune until the 7078 scorpions within 30 yd are dead, then walks out; her immune flags stay, as upstream never
+   clears them). Not ported: the Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`).
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

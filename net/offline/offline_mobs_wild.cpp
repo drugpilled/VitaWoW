@@ -1,8 +1,7 @@
 // offline_mobs_wild.cpp - more vMaNGOS ScriptNames with no engine code (docs/PARITY_SCRIPTS_TRIAGE.md), round 3:
 //   npc_mistress_nagmara (Blackrock Depths, with Rocknot's second walk: Potion of Love - the gossip once quest 4201 is
 //   handed in, or the hand-in itself; she follows Rocknot, says her two lines, gives him the potion, they walk to the stair
-//   under the bar and kiss for ever), mob_annora (Uldaman: invisible and immune until the 7078 scorpions within 30 yd are
-//   dead, then she walks out), npc_jinxed_voodoo_pile (Zul'Gurub: Will of Hakkar on a player within 5 yd, then it dies),
+//   under the bar and kiss for ever), npc_jinxed_voodoo_pile (Zul'Gurub: Will of Hakkar on a player within 5 yd, then it dies),
 //   boss_mushgog (Feralas: Spore Cloud, Roots, Thorn Volley, Enrage, the Invocation that pulls a player up to him, Grinniblix's
 //   announcement, a 1 in 6 Black Lotus), npc_mission_possible_but_not_probable (Barrens: Venture Co. mobs that take an extra
 //   spell from a rogue's Garrote / Rupture / Eviscerate / Ambush).
@@ -17,8 +16,6 @@ namespace w3n {
 namespace offline {
 
 namespace {
-constexpr uint32_t UF_FLAGS = 46;
-constexpr uint32_t FLAG_IMMUNE_TO_PLAYER = 0x100u, FLAG_IMMUNE_TO_NPC = 0x200u;
 constexpr uint32_t CF_TRIGGERED_W = 0x2u, CF_FORCE_CAST_W = 0x4u;   // CastFlags (aiTryCast)
 
 // Blackrock Depths
@@ -41,9 +38,7 @@ constexpr RockPt kRock[] = {
 constexpr int kRockN = (int)(sizeof(kRock) / sizeof(kRock[0]));   // index 0 = point 0, index k = point k + 8
 constexpr int kRockDoor = 8, kRockLast = kRockN - 1;              // point 16 opens the bar door; point 33 is the stair
 
-// Uldaman, Zul'Gurub, Feralas, the Barrens
-constexpr uint32_t NPC_ANNORA = 11073, NPC_SCORPION = 7078;
-constexpr float kAnnoraOut[3] = {-164.3657f, 210.7687f, -49.572f};
+// Zul'Gurub, Feralas, the Barrens
 constexpr uint32_t NPC_JINXED_PILE = 15047, SPELL_WILL_OF_HAKKAR = 24178;
 constexpr uint32_t NPC_MUSHGOG = 11447, NPC_GRINIBLIX = 14395, GO_BLACK_LOTUS = 176589, SAY_GRINIBLIX = 9502;
 constexpr uint32_t SPELL_SPORE_CLOUD = 22948, SPELL_ROOTS = 12747, SPELL_THORN_VOLLEY = 21748, SPELL_ENRAGE = 8599, SPELL_INVOCATION_GO = 25681;
@@ -211,29 +206,6 @@ void World::tickMobsWild(uint32_t nowMs) {
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3 || !e.alive()) continue;
         switch (e.entry) {
-            case NPC_ANNORA: {   // AnnoraAI
-                MobAux& a = mobs_[e.guid];
-                if (a.stage == 1 && std::hypot(e.x - e.homeX, e.y - e.homeY) < 1.5f) a.stage = 0;   // (back at its spawn: a respawn)
-                if (a.stage == 0) {   // the constructor: invisible and immune
-                    if (!e.hidden) { e.hidden = true; e.victim = e.target = 0; e.threatCount = 0; emit(SimEvent::Vanish, e.guid, 0, 0, 0); }
-                    e.unitFlags |= FLAG_IMMUNE_TO_PLAYER | FLAG_IMMUNE_TO_NPC;
-                    emit(SimEvent::UnitField, e.guid, 0, UF_FLAGS, (int32_t)e.unitFlags, 0, 0);
-                    a.stage = 2;
-                }
-                if (a.stage == 2) {
-                    int n = 0;   // GetCreatureListWithEntryInGrid(7078, 30 yd): the live ones
-                    for (const Entity& o : pool_)
-                        if (o.used && o.objType == 3 && o.entry == NPC_SCORPION && o.alive() &&
-                            std::sqrt((o.x - e.x) * (o.x - e.x) + (o.y - e.y) * (o.y - e.y) + (o.z - e.z) * (o.z - e.z)) <= 30.0f) ++n;
-                    if (n == 0) {   // SetVisibility(ON), MovePoint(1, ...)
-                        e.hidden = false; emit(SimEvent::Appear, e.guid, 0, 0, 0);
-                        Brain& b = brain(e, nowMs);
-                        b.scriptMove = 1; b.scriptHasZ = false; b.scriptX = kAnnoraOut[0]; b.scriptY = kAnnoraOut[1]; b.scriptZ = kAnnoraOut[2];
-                        a.stage = 1;
-                    }
-                }
-                break;
-            }
             case NPC_JINXED_PILE: {   // npc_jinxed_voodoo_pileAI
                 MobAux& a = mobs_[e.guid];
                 if (a.stage == 0) {

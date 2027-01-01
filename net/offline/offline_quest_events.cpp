@@ -56,6 +56,7 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
     if (!player_) return false;
     if (inst_.map) dungeonEventObject(go, nowMs);   // (Stratholme's postboxes ...)
     if (ekQuestObject(go, nowMs)) return true;      // (the Eastern Kingdoms audit: Lard's Picnic Basket ...)
+    if (mobsObject(go, nowMs)) return true;         // (parity scripts: the Panther Cage ...)
     // Of Forgotten Memories (5781): disturbing the grave calls Mercutio and three Crypt Robbers.
     if (go.entry == 177240) {
         if (!questInLog(5781) || questComplete(5781) || !player_->alive()) return true;

@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Quest helpers and toys", "Beached sea creatures hand over their item, the Thousand Needles panther cage frees its panther, Screecher Spirits, Henze and Narm Faulk, Yenniku, Threshwackonator, the Foulweald mound, the Hillsbrad rug and Felwood plants now act as in the original. The Eastern Plaguelands caravan turns on you together, Smokey's explosives work, and target dummies, land mines, bomb dispensers and the battle chicken behave properly. No reconvert needed."},
     {"Dragons of Nightmare", "Ysondre, Lethon, Emeriss and Taerar now fight with their own tricks: the Mark and Aura of Nature, the sleeping fog, Ysondre's druids, Lethon's spirit shades, Emeriss's infection and mushrooms, and Taerar's three shades. No reconvert needed."},
     {"Four escorts finished", "Death From Below sends the naga at Shakes O'Breen in waves. In Rescue From Jaedenar Arko'narin changes, is ambushed and meets the spirit of Trey. The Gizelton Caravan crosses Desolace, calls for a bodyguard and pays him. The Plains Vision walks its path in the Rite of Vision. No reconvert needed."},
     {"Boss fights closer to the original", "Ayamiss now rises into the air, Kurinnaxx's Sand Traps spring a few seconds after they appear and reach much further, and Arlokk keeps her panther's bigger size and harder hits when she turns back. No reconvert needed."},
     {"Dungeons remember", "A dungeon you leave or log out of stays as you left it for half an hour: dead monsters, opened doors and won fights. Raids keep their fights until the weekly reset. No reconvert needed."},
-    {"Object menus and map hints", "Signs, levers and other objects with a talk menu now open it, and a guide can point out a place by name. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

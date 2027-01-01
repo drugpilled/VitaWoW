@@ -329,6 +329,9 @@ AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 
 # Dragons of Nightmare (offline_dragons.cpp): the four aggro lines and the dragons' special-ability lines (boss_emeriss.cpp etc.)
 DRAGON_TEXTS = set(range(10880, 10888))
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
+# parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
+MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
+                174622, 174623, 174624, 174625, 174687, 164884, 173326, 174616, 174617, 174618, 174619, 174620, 174621, 174710, 174711}
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 # Call of Water (2986, the Tauren shaman's breadcrumb to 1530): vMaNGOS has no creature_involvedrelation row for it at all,
 # so nothing could ever complete it and the exporter dropped it. Its siblings 1528 / 1529 / 2985 (the same breadcrumb from
@@ -2412,6 +2415,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summoned |= engine_summoned_objects()   # what a hand-ported script summons by number (the Ghost Magnet's aura 177749 was missing: no spawn, no spell)
     summoned |= EPIC_EVENT_OBJECTS   # pack2: Eris's light / death posts / slain peasants
     summoned |= AQ_GATE_OBJECTS   # Merithra's Wake
+    summoned |= MOBS_OBJECTS      # parity mobs: the cleansed plants
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):

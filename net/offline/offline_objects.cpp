@@ -348,6 +348,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
+    if (mobsUseBlocked(go)) return GoNothing;   // (parity scripts: OnUse answering true - the Deadmines lever with its door open)
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...);
                                    // script hooks run first: scripts here do not toggle NO_INTERACT
                                    // on their objects (the Eternal Flames), as upstream scripts do

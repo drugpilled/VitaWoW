@@ -348,6 +348,7 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     followerQuestAccepted(id, g, nowMs);   // (Kalimdor audit: a follower)
     ekQuestAccepted(id, g, nowMs);         // (the Eastern Kingdoms audit: Bartleby, Dashel Stonefist ...)
     aqQuestAccepted(id, giver, nowMs);     // (Silithus: the Crystalline Tear calls Anachronos)
+    mobsQuestAccepted(id, g, nowMs);       // (parity scripts: the beached creatures' items)
     if (escortsQuestAccepted(id, g, nowMs)) return;   // (Shakes O'Breen's naga, Cork's caravan: their own start)
     if (g && g->objType == 3 && g->alive()) {
         auto it = data_->escorts.find(g->entry);
@@ -365,6 +366,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     ekQuestRewarded(id, g, nowMs);   // (EK audit: Unbagwa's gorillas ...)
     kdQuestRewarded(id, g, nowMs);   // (remainders 52: Knot Thimblejack freed, the broken trap fixed)
     aqQuestRewarded(id, g, nowMs);   // (Silithus: Bang a Gong! opens the Ahn'Qiraj gate)
+    mobsQuestRewarded(id, g, nowMs); // (parity scripts: the Dusty Rug, the corrupted plants)
     // batch F: the quest's reward letter (Player::RewardQuest: RewMailTemplateId, its items, after RewMailDelaySecs)
     if (auto qm = data_->questMail.find(id); qm != data_->questMail.end()) {
         PendingMail m;
@@ -459,6 +461,7 @@ bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, 
         return true;
     }
     if (eff == 61) {   // SEND_EVENT: event_scripts (source the caster, target the object / unit it was cast on)
+        if (mobsEvent((uint32_t)s.miscValue[k], caster, t, nowMs)) return true;   // (parity scripts: King of the Foulweed)
         if (dreadsteedEvent((uint32_t)s.miscValue[k], nowMs)) return true;   // (scripted_event_id: the Dreadsteed ritual's two)
         if ((uint32_t)s.miscValue[k] == 8502) { sunkenTempleEvent(8502, nowMs); return true; }   // Eternal Flame: Avatar of Hakkar
         runDbScript(kScriptEvent, (uint32_t)s.miscValue[k], &caster, t ? t : &caster, nowMs);

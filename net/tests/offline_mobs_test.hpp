@@ -1,0 +1,303 @@
+// Parity scripts: quest NPCs, objects and pets of the open world (offline_mobs.cpp and friends).
+//   ONLY_MOBS=1 ./offline_spells_test data/offline_ek.w3do
+// Included by offline_spells_test.cpp after its Harness / CHECK helpers.
+#pragma once
+#include <memory>
+
+static int mobsTests(const WorldData& data) {
+    std::string err;
+    auto setup = [&](Harness& h, const char* path, std::string& e2) {
+        removeSave(path);
+        CharCreateInfo ci; ci.name = "Mobster"; ci.race = 1; ci.cls = 1;
+        return h.start(data, path, e2, -1, &ci);
+    };
+    auto haveItem = [&](World& w, uint32_t item) {
+        const CharacterProfile& pr = w.playerProfile();
+        int n = 0; for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[(size_t)i].entry == item) n += pr.bag[(size_t)i].count;
+        return n;
+    };
+    printf("\n== quest NPCs and objects: the pack ==\n");
+    for (uint32_t e : {6172u, 6177u, 2530u, 8612u, 10992u, 2284u, 10718u, 6669u, 6667u, 12921u, 12918u})
+        CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+    for (uint32_t g : {176195u, 1728u, 1729u, 1730u, 178205u, 178206u, 178207u, 164885u, 164881u})
+        CHECK(data.gameObject(g) != nullptr, "object %u is in the pack", g);
+    for (uint32_t s : {8593u, 3607u, 6821u, 20786u, 20783u, 16597u, 16596u, 16600u, 16599u, 16601u, 16598u})
+        CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    for (uint32_t t : {2283u, 8398u, 2704u, 3012u}) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+
+    auto box = std::make_unique<Harness>(); Harness& h = *box; h.party = false;
+    if (!setup(h, "/tmp/w3d_offline_spells/mobs_a.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); h.run(1500);
+    Entity* p = w.player();
+    p->level = 60; p->maxHp = 2000000000; p->hp = 2000000000;
+    auto keepAlive = [&]() { if (Entity* q = w.player()) { q->maxHp = 2000000000; q->hp = 2000000000; } };
+
+    {   printf("\n== Darkshore: the beached creatures hand their item ==\n");
+        Entity* go = w.summonObject(175226, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(go != nullptr, "a beached creature object stands");
+        const int before = haveItem(w, 12289);
+        w.forceQuestForTest(4722);
+        w.questAccepted(4722, go ? go->guid : 0, h.now);
+        CHECK(haveItem(w, 12289) == before + 1, "quest 4722 from the object gives the Beached Sea Turtle item (%d -> %d)", before, haveItem(w, 12289));
+        w.forceQuestForTest(4723);
+        w.questAccepted(4723, go ? go->guid : 0, h.now);
+        CHECK(haveItem(w, 12242) >= 1, "quest 4723 gives the Beached Sea Creature item");
+        w.questAccepted(4722, 0, h.now);
+        CHECK(haveItem(w, 12289) == before + 1, "from anyone but an object nothing is handed");
+    }
+    {   printf("\n== Thousand Needles: the panther cage ==\n");
+        Entity* cage = w.summonObject(176195, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        Entity* pan = w.summonCreature(10992, p->x + 7, p->y, p->z, 0, 0, h.now);
+        CHECK(cage && pan, "cage and panther");
+        if (cage && pan) {
+            pan->unitFlags |= 0x2u | 0x100u;
+            w.mobsObject(*cage, h.now);
+            CHECK((pan->unitFlags & 0x100u) && !pan->victim, "without the quest the panther stays");
+            w.forceQuestForTest(5151);
+            w.mobsObject(*cage, h.now);
+            CHECK(!(pan->unitFlags & 0x102u), "with quest 5151 the panther is free");
+            CHECK(pan->victim == p->guid, "and goes for the player");
+            pan->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Feralas: the Screecher Spirit ==\n");
+        Entity* sp = w.summonCreature(8612, p->x + 5, p->y, p->z, 0, 0, h.now);
+        CHECK(sp != nullptr, "the spirit stands");
+        if (sp) {
+            w.mobsTalked(*sp, h.now);
+            CHECK(sp->unitFlags & 0x02000000u, "after the talk it is not selectable");
+            sp->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Henze Faulk: lies dead until Symbol of Life ==\n");
+        Entity* hz = w.summonCreature(6172, p->x + 5, p->y, p->z, 0, 0, h.now);
+        CHECK(hz != nullptr, "Henze stands");
+        if (hz) {
+            const uint64_t g = hz->guid;
+            h.run(500);
+            hz = w.entity(g);
+            CHECK(hz->standState == 7, "he lies dead (%u)", hz->standState);
+            w.mobsSpellHit(*hz, *w.player(), 8593, h.now);
+            CHECK(hz->standState == 0, "Symbol of Life stands him up");
+            h.run(119000);
+            hz = w.entity(g);
+            CHECK(hz && hz->standState == 0, "still up before 2 minutes");
+            h.run(3000);
+            hz = w.entity(g);
+            CHECK(hz && hz->standState == 7, "after 2 minutes he lies down again");
+            hz->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Stranglethorn: Yenniku's Release ==\n");
+        Entity* y = w.summonCreature(2530, p->x + 5, p->y, p->z, 0, 0, h.now);
+        CHECK(y != nullptr, "Yenniku stands");
+        if (y) {
+            const uint64_t g = y->guid;
+            const uint32_t f0 = y->faction;
+            w.mobsSpellHit(*y, *w.player(), 3607, h.now);
+            CHECK(y->faction == f0, "without quest 592 the spell does nothing");
+            w.forceQuestForTest(592);
+            w.mobsSpellHit(*y, *w.player(), 3607, h.now);
+            CHECK(y->faction == 83 && y->emoteState == 64, "with it he is stunned and friendly");
+            h.run(61000); keepAlive();
+            y = w.entity(g);
+            CHECK(y && y->faction == 28 && y->emoteState == 0, "after 60 s he is a Bloodscalp again (%u)", y ? y->faction : 0);
+            if (y) y->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Hillsbrad: the Dusty Rug and the farmers ==\n");
+        Entity* rug = w.summonObject(1728, p->x + 4, p->y, p->z, 0, 600000, h.now);
+        Entity* keg = w.summonObject(1729, p->x + 8, p->y, p->z, 0, 600000, h.now);
+        Entity* f1 = w.summonCreature(2284, p->x + 12, p->y, p->z, 0, 0, h.now);
+        Entity* f2 = w.summonCreature(2284, p->x + 12, p->y + 2, p->z, 0, 0, h.now);
+        CHECK(rug && keg && f1 && f2, "rug, keg and two farmers");
+        if (rug && keg && f1 && f2) {
+            const uint64_t g1 = f1->guid, g2 = f2->guid;
+            w.mobsQuestRewarded(1, rug, h.now);
+            h.run(2500); keepAlive();
+            CHECK(w.entity(g1)->alive(), "the farmers are walking, not dead yet");
+            h.run(5000); keepAlive();
+            CHECK(w.entity(g1)->alive() && w.entity(g2)->alive(), "at the keg they are alive");
+            h.run(4000); keepAlive();
+            CHECK(!w.entity(g1)->alive() && !w.entity(g2)->alive(), "after the smoke both farmers are dead");
+            bool smoke = false; for (Entity& o : w.goPool_) if (o.used && o.entry == 1730) smoke = true;
+            CHECK(smoke, "the keg smokes");
+        }
+    }
+    {   printf("\n== Felwood: a corrupted plant is cleansed ==\n");
+        Entity* pl = w.summonObject(164885, p->x + 4, p->y + 5, p->z, 0, 600000, h.now);
+        CHECK(pl != nullptr, "a plant");
+        if (pl) {
+            w.mobsQuestRewarded(1, pl, h.now);
+            bool twin = false; for (Entity& o : w.goPool_) if (o.used && o.entry == 164881) twin = true;
+            CHECK(twin, "its cleansed twin takes its place");
+        }
+    }
+    {   printf("\n== Ashenvale: King of the Foulweed ==\n");
+        Entity* m = w.summonObject(178206, p->x + 10, p->y, p->z, 0, 1200000, h.now);
+        Entity* ban = w.summonObject(178205, p->x + 12, p->y, p->z, 0, 1200000, h.now);
+        CHECK(m && ban, "mound and banner");
+        if (m && ban) {
+            const uint64_t mg = m->guid;
+            CHECK(w.mobsEvent(6721, *w.player(), m, h.now), "the event starts on the mound");
+            int n = 0; for (Entity& e : w.pool_) if (e.used && e.entry == 12921 && e.alive()) ++n;
+            CHECK(n == 2, "two Enraged Foulweald (%d)", n);
+            Entity* fw = nullptr; for (Entity& e : w.pool_) if (e.used && e.entry == 12921 && e.alive()) fw = &e;
+            if (fw) {
+                const uint64_t fg = fw->guid;
+                h.run(3000); keepAlive();
+                w.entity(fg)->hp = 0; w.onDeath(*w.entity(fg), *w.player(), h.now);
+                h.run(300);
+                n = 0; for (Entity& e : w.pool_) if (e.used && e.entry == 12921 && e.alive()) ++n;
+                CHECK(n == 2, "a fallen one is replaced (%d)", n);
+            }
+            m = w.entity(mg);
+            w.mobsEvent(6721, *w.player(), m, h.now);
+            n = 0; for (Entity& e : w.pool_) if (e.used && e.entry == 12921 && e.alive()) ++n;
+            CHECK(n == 2, "a second start while it runs adds nothing (%d)", n);
+        }
+    }
+    {   printf("\n== Shahram ==\n");
+        Entity* s = w.summonCreature(10718, p->x + 3, p->y, p->z, 0, 0, h.now);
+        CHECK(s != nullptr, "Shahram stands");
+        if (s) {
+            const uint64_t g = s->guid;
+            Entity* v = w.summonCreature(3098, p->x + 5, p->y, p->z, 0, 0, h.now);
+            if (v) { s->victim = s->target = v->guid; }
+            h.run(1000); keepAlive();
+            h.run(11000); keepAlive();
+            CHECK(w.entity(g) == nullptr || !w.entity(g)->alive() || w.entity(g)->despawnMs != 0, "he leaves after ten seconds");
+        }
+    }
+
+    {   printf("\n== Eastern Plaguelands: Smokey's explosives, the caravan ==\n");
+        for (uint32_t e : {16232u, 16226u, 12247u}) CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        CHECK(data.gameObject(177668) != nullptr && data.spellInfo(19250) != nullptr, "the mark and the explosives are in the pack");
+        Entity* mark = w.summonObject(177668, p->x + 6, p->y + 6, p->z, 0, 600000, h.now);
+        Entity* st = w.summonCreature(12247, p->x + 8, p->y + 6, p->z, 0, 0, h.now);
+        CHECK(mark && st, "a mark and a Scourge Structure");
+        if (mark && st) {
+            const uint64_t sg = st->guid;
+            w.forceQuestForTest(6041);
+            const SpellInfo* sp = data.spellInfo(19250);
+            CHECK(sp && w.mobsEplScriptEffect(*w.player(), *sp, 0, mark, h.now), "the explosives are a script effect on the mark");
+            CHECK(!w.entity(sg)->alive(), "the structure is destroyed");
+            CHECK(mark->despawnMs != 0 || mark->goSpawn >= 0, "the mark is gone");
+        }
+        // the caravan: a mule and a guard, one group
+        Entity* mule = w.summonCreature(16232, p->x + 40, p->y, p->z, 0, 0, h.now);
+        Entity* did = w.summonCreature(16226, p->x + 42, p->y, p->z, 0, 0, h.now);
+        CHECK(mule && did, "a mule and Didier");
+        if (mule && did) {
+            w.joinCreatureGroup(*did, *mule, 2.0f, 0.0f, 0x7);
+            const uint64_t mg = mule->guid, dg = did->guid;
+            h.run(600); keepAlive();
+            CHECK(w.entity(mg)->reactState == 0 && w.entity(dg)->reactState == 0, "both stand passive");
+            CHECK(w.gossipMenuOf(*w.entity(dg)) == 7165, "Didier offers his first menu");
+            w.entity(mg)->hp = w.entity(mg)->hp - 1;
+            w.addThreatForTest(*w.entity(mg), w.player()->guid, 5);
+            h.run(400); keepAlive();
+            CHECK(w.entity(dg)->reactState == 2 && w.entity(mg)->reactState == 2, "a blow on the mule turns the whole caravan hostile");
+            w.entity(mg)->hp = 0; w.onDeath(*w.entity(mg), *w.player(), h.now);
+            w.aiJustDied(*w.entity(mg), w.player(), h.now);
+            CHECK(w.mobs_[dg].t3 == 1, "Didier knows the mule died");
+            w.entity(dg)->victim = w.entity(dg)->target = 0; w.entity(dg)->threatCount = 0;
+            w.entity(dg)->x = w.entity(dg)->homeX; w.entity(dg)->y = w.entity(dg)->homeY;
+            h.run(800); keepAlive();
+            CHECK(w.mobs_[dg].t3 == 2 && w.gossipMenuOf(*w.entity(dg)) == 7168, "home, he tells and offers the second menu");
+        }
+        Entity* sw = w.summonObject(180795, p->x + 4, p->y + 4, p->z, 0, 600000, h.now);
+        CHECK(sw != nullptr, "a Sandworm Base");
+        if (sw) {
+            const uint64_t g = sw->guid;
+            w.mobsObject(*sw, h.now);
+            CHECK(w.entity(g) && w.entity(g)->despawnMs != h.now + 1, "first use: it stays");
+            w.mobsObject(*w.entity(g), h.now);
+            CHECK(w.entity(g)->despawnMs == h.now + 1, "second use: it goes");
+        }
+    }
+    {   printf("\n== engineering toys and novelty pets ==\n");
+        for (uint32_t e : {2673u, 2674u, 12426u, 7527u, 8937u, 8836u, 8776u, 15073u, 14878u}) CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        Entity* d = w.summonCreature(2673, p->x + 6, p->y - 6, p->z, 0, 0, h.now);
+        CHECK(d != nullptr, "a Target Dummy");
+        if (d) {
+            const uint64_t g = d->guid;
+            h.run(500); keepAlive();
+            CHECK(w.hasAuraFrom(*w.entity(g), 4044), "it carries its passive aura");
+            h.run(14000); keepAlive();
+            CHECK(w.entity(g)->alive(), "alive before 15 s");
+            h.run(2000); keepAlive();
+            CHECK(!w.entity(g)->alive(), "a corpse after 15 s");
+        }
+        Entity* mine = w.summonCreature(7527, p->x - 10, p->y, p->z, 0, 0, h.now);
+        Entity* foe = w.summonCreature(3098, p->x - 30, p->y, p->z, 0, 0, h.now); if (foe) foe->faction = 14;   // a hostile (Kobold? a boar)
+        CHECK(mine && foe, "a Land Mine and a foe");
+        if (mine && foe) {
+            const uint64_t mg = mine->guid, fg = foe->guid;
+            mine->faction = w.player()->faction;
+            h.run(11000); keepAlive();
+            CHECK(w.entity(mg) && w.entity(mg)->alive(), "armed and waiting");
+            w.entity(fg)->x = w.entity(mg)->x + 2; w.entity(fg)->y = w.entity(mg)->y;
+            h.run(2500); keepAlive();
+            CHECK(w.entity(mg) == nullptr || !w.entity(mg)->alive() || w.entity(mg)->despawnMs != 0, "an enemy within 5 yd sets it off");
+            if (Entity* f = w.entity(fg)) f->despawnMs = h.now + 1;
+        }
+        Entity* bomb = w.summonCreature(8937, p->x, p->y - 10, p->z, 0, 0, h.now);
+        if (bomb) {
+            const uint64_t g = bomb->guid;
+            h.run(1000); keepAlive();
+            CHECK(w.hasAuraFrom(*w.entity(g), 13260) || w.mobs_[g].stage >= 1, "the bomb dispenser is armed");
+            h.run(61000); keepAlive();
+            CHECK(w.mobs_.count(g) == 0 || w.mobs_[g].stage == 2, "a minute on it explodes");
+        }
+        {   // Jubjub and the Dark Iron Mug
+            Entity* mug = w.summonObject(165578, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            Entity* jj = w.summonCreature(14878, p->x + 9, p->y, p->z, 0, 0, h.now);
+            CHECK(mug && jj, "a Dark Iron Mug and Jubjub");
+            if (mug && jj) {
+                const uint64_t jg = jj->guid, mg = mug->guid;
+                const SpellInfo* sp = data.spellInfo(23845);
+                CHECK(sp != nullptr, "Attract Jubjub is in the pack");
+                if (sp) w.mobsScriptEffect(*w.player(), *sp, 0, jj, h.now);
+                h.run(10000); keepAlive();
+                CHECK(w.entity(mg) == nullptr || !w.entity(mg)->used || w.entity(mg)->despawnMs != 0, "Jubjub guzzles and the mug is gone");
+                CHECK(w.entity(jg) && !w.brain(*w.entity(jg), h.now).scriptMove, "and he is free again");
+                if (w.entity(jg)) w.entity(jg)->despawnMs = h.now + 1;
+            }
+        }
+        Entity* hf = w.summonCreature(15073, p->x + 10, p->y + 10, p->z, 0, 0, h.now);
+        if (hf) { const uint64_t g = hf->guid; h.run(2600); CHECK(w.mobs_[g].stage == 2, "the Hellfire visual after two seconds"); hf = w.entity(g); if (hf) hf->despawnMs = h.now + 1; }
+        Entity* ch = w.summonCreature(8836, p->x + 10, p->y - 10, p->z, 0, 0, h.now);
+        if (ch) {
+            const uint64_t g = ch->guid;
+            h.run(500); keepAlive();
+            w.entity(g)->hp = w.entity(g)->hp - 1;
+            h.run(500); keepAlive();
+            CHECK(w.hasAuraFrom(*w.entity(g), 13168), "hurt, the Battle Chicken has Chicken Fury");
+            w.entity(g)->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== small objects and totems ==\n");
+        Entity* cof = w.summonObject(122088, p->x + 5, p->y - 5, p->z, 0, 600000, h.now);
+        CHECK(cof != nullptr, "a Containment Coffer");
+        if (cof) { const uint64_t g = cof->guid; h.run(500); h.run(21000); CHECK(w.entity(g) == nullptr || !w.entity(g)->used || w.entity(g)->dead || w.entity(g)->despawnMs != 0, "it goes after 20 s"); }
+        Entity* seal = w.summonObject(175321, p->x + 5, p->y - 8, p->z, 0, 600000, h.now);
+        if (seal) { w.mobsObject(*seal, h.now); CHECK(seal->despawnMs == h.now + 1, "an Unforged Seal is gone when used"); }
+        Entity* lever = w.summonObject(101833, p->x + 5, p->y + 8, p->z, 0, 600000, h.now);
+        Entity* door = w.summonObject(16397, p->x + 7, p->y + 8, p->z, 0, 600000, h.now);
+        if (lever && door) {
+            door->goState = 1;
+            CHECK(!w.mobsUseBlocked(*lever), "the lever works with the door shut");
+            door->goState = 0;
+            CHECK(w.mobsUseBlocked(*lever), "and does nothing with it open");
+        }
+        Entity* tg = w.summonCreature(5925, p->x - 5, p->y + 5, p->z, 0, 0, h.now);
+        if (tg) {
+            CHECK(data.spellInfo(8178) != nullptr, "Glebe's buff is in the pack");
+            w.mobsSpellHit(*tg, *w.player(), 1243, h.now);
+            tg->despawnMs = h.now + 1;
+        }
+    }
+    printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
+    return fails ? 1 : 0;
+}

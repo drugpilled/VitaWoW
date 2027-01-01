@@ -1,9 +1,7 @@
 // offline_mobs_wild.cpp - more vMaNGOS ScriptNames with no engine code (docs/PARITY_SCRIPTS_TRIAGE.md), round 3:
 //   npc_mistress_nagmara (Blackrock Depths, with Rocknot's second walk: Potion of Love - the gossip once quest 4201 is
 //   handed in, or the hand-in itself; she follows Rocknot, says her two lines, gives him the potion, they walk to the stair
-//   under the bar and kiss for ever), npc_jinxed_voodoo_pile (Zul'Gurub: Will of Hakkar on a player within 5 yd, then it dies),
-//   boss_mushgog (Feralas: Spore Cloud, Roots, Thorn Volley, Enrage, the Invocation that pulls a player up to him, Grinniblix's
-//   announcement, a 1 in 6 Black Lotus), npc_mission_possible_but_not_probable (Barrens: Venture Co. mobs that take an extra
+//   under the bar and kiss for ever), npc_mission_possible_but_not_probable (Barrens: Venture Co. mobs that take an extra
 //   spell from a rogue's Garrote / Rupture / Eviscerate / Ambush).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -16,7 +14,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
-constexpr uint32_t CF_TRIGGERED_W = 0x2u, CF_FORCE_CAST_W = 0x4u;   // CastFlags (aiTryCast)
+constexpr uint32_t CF_TRIGGERED_W = 0x2u;   // CastFlags (aiTryCast)
 
 // Blackrock Depths
 constexpr uint32_t NPC_NAGMARA = 9500, NPC_ROCKNOT = 9503, GO_BAR_DOOR = 170571, QUEST_POTION_LOVE = 4201;
@@ -38,10 +36,7 @@ constexpr RockPt kRock[] = {
 constexpr int kRockN = (int)(sizeof(kRock) / sizeof(kRock[0]));   // index 0 = point 0, index k = point k + 8
 constexpr int kRockDoor = 8, kRockLast = kRockN - 1;              // point 16 opens the bar door; point 33 is the stair
 
-// Zul'Gurub, Feralas, the Barrens
-constexpr uint32_t NPC_JINXED_PILE = 15047, SPELL_WILL_OF_HAKKAR = 24178;
-constexpr uint32_t NPC_MUSHGOG = 11447, NPC_GRINIBLIX = 14395, GO_BLACK_LOTUS = 176589, SAY_GRINIBLIX = 9502;
-constexpr uint32_t SPELL_SPORE_CLOUD = 22948, SPELL_ROOTS = 12747, SPELL_THORN_VOLLEY = 21748, SPELL_ENRAGE = 8599, SPELL_INVOCATION_GO = 25681;
+// the Barrens
 constexpr uint32_t NPC_DRONE = 7310, NPC_PATROLLER = 7308, NPC_LOOKOUT = 7307, NPC_PUZIK = 7288;
 constexpr uint32_t SPELL_JUGGLER_VEIN_RUPTURE = 10265, SPELL_LUNG_PUNCTURE = 10266, SPELL_SLUSH = 10267, SPELL_DECIMATE = 10268;
 constexpr uint32_t FAMILY_ROGUE = 8;
@@ -191,87 +186,10 @@ void World::mobsWildSpellHit(Entity& target, uint32_t spell, uint32_t nowMs) {
     if (cast && data_->spellInfo(cast)) aiTryCast(target, &target, cast, 0, 100, nowMs);   // DoCastSpellIfCan(self, spellId)
 }
 
-// ---------------------------------------------------------------- death: Mushgog's Black Lotus
-void World::mobsWildDied(Entity& e, uint32_t nowMs) {
-    if (e.entry != NPC_MUSHGOG) return;
-    mobs_.erase(e.guid);
-    if (rng_.below(6) == 0)   // urand(0, 5) == 0
-        summonObject(GO_BLACK_LOTUS, e.x, e.y - 5.0f, e.z - 0.5f, 0.0f, 24u * 60u * 60u * 1000u, nowMs);   // (its respawn time 9999999 s: it stays)
-}
-
 // ---------------------------------------------------------------- the tick
 void World::tickMobsWild(uint32_t nowMs) {
     if (!player_ || !data_) return;
     tickNagmara(nowMs);
-    for (Entity& e : pool_) {
-        if (!e.used || e.objType != 3 || !e.alive()) continue;
-        switch (e.entry) {
-            case NPC_JINXED_PILE: {   // npc_jinxed_voodoo_pileAI
-                MobAux& a = mobs_[e.guid];
-                if (a.stage == 0) {
-                    if (player_->alive() && dist2dE(e, *player_) <= 5.0f) {   // FindNearestPlayer(5)
-                        // the engine's cast check refuses a harmful spell on a player the caster is not hostile to: it goes out
-                        // as a hostile, attackable unit, then the pile's own faction and flags come back
-                        const uint32_t fac = e.faction, fl = e.unitFlags; e.faction = 14; e.unitFlags = 0;
-                        const uint8_t r = aiTryCast(e, player_, SPELL_WILL_OF_HAKKAR, CF_FORCE_CAST_W, 100, nowMs);
-                        if (e.used) { e.faction = fac; e.unitFlags = fl; }
-                        if (r == 0) { a.stage = 1; a.t = nowMs + 1000; }   // m_castedMindControl
-                    }
-                } else if (nowMs >= a.t && !hasAuraFrom(*player_, SPELL_WILL_OF_HAKKAR) && !(spellStateIf(e) && spellStateIf(e)->castSpell)) {
-                    // the charm is over (no charm guid): DoKillUnit
-                    mobs_.erase(e.guid);
-                    e.hp = 0; onDeath(e, e, nowMs);
-                    return;   // (the pool entry changed)
-                }
-                break;
-            }
-            case NPC_MUSHGOG: tickMushgog(e, nowMs); break;
-            default: break;
-        }
-    }
-}
-
-// MushgogAI::UpdateAI
-void World::tickMushgog(Entity& e, uint32_t nowMs) {
-    MobAux& a = mobs_[e.guid];
-    if (!e.victim) {   // Reset: out of the fight the timers start over
-        a.stage = 0;
-        return;
-    }
-    if (a.stage == 0) {   // Aggro, once per fight; Reset's timers
-        a.stage = 1; a.t = nowMs + 6000; a.t2 = nowMs + 2000; a.t3 = nowMs + 3500;
-        a.g = nowMs + 1000;   // the Invocation's timer
-        a.list.clear();
-        if (Entity* g = nearestAlive(NPC_GRINIBLIX, e.x, e.y, 120.0f)) aiSay(*g, (int32_t)SAY_GRINIBLIX, 1 /*yell*/, player_);   // MonsterYell
-    }
-    auto randomThreat = [&]() -> Entity* {   // SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0)
-        std::vector<Entity*> v;
-        for (int i = 0; i < e.threatCount; ++i)
-            if (Entity* t = entity(e.threat[i].who); t && t->alive() && !t->hidden) v.push_back(t);
-        return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
-    };
-    Entity* vic = entity(e.victim);
-    if (nowMs >= a.t) {   // Spore Cloud on a random enemy
-        if (Entity* t = randomThreat(); t && aiTryCast(e, t, SPELL_SPORE_CLOUD, 0, 100, nowMs) == 0) a.t = nowMs + 7500 + rng_.below(4501);
-    }
-    if (nowMs >= a.t2 && vic) {   // Roots on the victim
-        if (aiTryCast(e, vic, SPELL_ROOTS, 0, 100, nowMs) == 0) a.t2 = nowMs + 8000 + rng_.below(4001);
-    }
-    if (nowMs >= a.t3 && vic) {   // Thorn Volley on the victim
-        if (aiTryCast(e, vic, SPELL_THORN_VOLLEY, 0, 100, nowMs) == 0) a.t3 = nowMs + 5000 + rng_.below(4001);
-    }
-    if (e.maxHp && e.hp * 100 < e.maxHp * 20 && !hasAuraFrom(e, SPELL_ENRAGE) && !a.list.size()) {   // below 20 %: Enrage, once
-        a.list.push_back(1);
-        aiTryCast(e, &e, SPELL_ENRAGE, CF_TRIGGERED_W, 100, nowMs);   // CastSpell(self, ENRAGE, false)
-    }
-    if (nowMs >= a.g) {   // Invocation: a random enemy up on the mushroom platform (z > 142) is pulled in front of him
-        if (Entity* t = randomThreat(); t && t->z > 142.0f) {
-            if (data_->spellInfo(SPELL_INVOCATION_GO)) castSpell(e, SPELL_INVOCATION_GO, t->guid, nullptr, nowMs, true, 0);   // SendSpellGo
-            if (t == player_) teleportPlayer(e.x, e.y, e.z + 5.0f, t->o);
-            else { t->x = e.x; t->y = e.y; t->z = e.z + 5.0f; t->moving = false; }
-            a.g = nowMs + 5000 + rng_.below(5001);
-        }
-    }
 }
 
 }  // namespace offline

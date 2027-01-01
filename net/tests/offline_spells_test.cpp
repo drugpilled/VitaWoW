@@ -8656,6 +8656,9 @@ ekdungeons:
                     Entity* fr = find(11136, true);
                     CHECK(fr != nullptr, "Restless Soul: a Freed Soul is left");
                     if (fr) {   // (the way away must be open ground: try the four directions)
+                        // (the shooter must stay alive for the whole walk: a follow ends when its
+                        // target dies, and Scholomance can kill even this tester mid-try)
+                        w.setPlayerInvulnerable(true);
                         float best = 1e9f; const float dx[4] = {20, -20, 0, 0}, dy[4] = {0, 0, 20, -20};
                         // (each try starts beside the soul: where the citizens left it is random, and a
                         // soul wedged on a building from the last try must not fail the next direction)
@@ -8665,6 +8668,7 @@ ekdungeons:
                             best = std::min(best, std::hypot(fr->x - p->x, fr->y - p->y));
                         }
                         CHECK(best < 10.0f, "the Freed Soul follows the shooter (%.1f)", best);
+                        w.setPlayerInvulnerable(false);
                     }
                 }
             }

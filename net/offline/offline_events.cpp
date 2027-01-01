@@ -204,7 +204,6 @@ bool World::goSpawnEventOpen(uint32_t goIdx) const {
 }
 
 bool World::questEventOpen(uint32_t quest) const {
-    if (quest >= 9260 && quest <= 9265) return false;   // the Scourge Invasion's low-level quests: cut, never offered
     if (!data_ || data_->questEvent.empty()) return true;
     const auto it = data_->questEvent.find(quest);
     return it == data_->questEvent.end() || gameEventActive(it->second);   // (Quest::IsActive: game_event_quest)

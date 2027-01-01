@@ -854,7 +854,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
             }
         }
     }
-    if (t && (p.petCommand == 0 || p.petStaySet) && d3(p, *t) > 5.0f && p.victim != t->guid) t = nullptr;   // (stay: only what comes to it)
+    // PetAI::CanAttack / SelectNextTarget at stay: a target it picks itself is taken
+    // only within melee reach (CanReachWithMeleeAutoAttack: GetCombatReachToTarget,
+    // floored at ATTACK_DISTANCE 5 yd, horizontal), not a flat 5 yd in 3D - a big
+    // pet's reach is longer, and one a step above/below is judged by the flat
+    // distance; a commanded attack (or the victim it is already fighting) stands
+    if (t && (p.petCommand == 0 || p.petStaySet) && !p.petCommandAttack && p.victim != t->guid &&
+        std::hypot(p.x - t->x, p.y - t->y) > meleeReachOf(p, *t)) t = nullptr;
     // parity audit P3/P4 (PetAI autocast + Spell::CanAutoCast): positive autocast spells are
     // evaluated in and out of combat (Blood Pact kept up, Consume Shadows when hurt, Fire Shield
     // on whoever is being hit). Not recast over its own aura; a heal not at full health.
@@ -903,9 +909,45 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
                 for (int k = 0; k < 3; ++k) speedAura = speedAura || (s->effect[k] == 6 && s->aura[k] == 31);
                 if (speedAura) continue;
             }
+            // PetAI::UpdateAI, positive spells: the enemy case comes first - the pet's
+            // GetAttackerForHelper (its victim, else someone attacking it), else the
+            // owner's - for a positive spell that can be aimed at any unit
+            // (TARGET_UNIT, Devour Magic / Dispel Magic: CanAutoCast's target map
+            // holds the enemy). Before, Devour Magic on autocast only ever went to
+            // the ally set and never stripped an enemy's buff. A dispel is only
+            // spent where there is something to dispel (CheckCast's
+            // SPELL_FAILED_NOTHING_TO_DISPEL, patch 1.10), enemy or ally.
+            const bool selfSpell = s->targetA[0] == 1 && s->targetB[0] == 0;
+            auto dispellable = [&](const Entity& dst, bool enemy) {
+                bool dispel = false;
+                for (int k = 0; k < 3; ++k) if (s->effect[k] == 38) {   // SPELL_EFFECT_DISPEL
+                    dispel = true;
+                    const UnitSpellState* dstSt = spellStateIf(dst);
+                    if (!dstSt) continue;
+                    for (int i = 0; i < dstSt->auraCount; ++i) {
+                        if (dstSt->auras[i].passive || dstSt->auras[i].positive != enemy) continue;
+                        const SpellInfo* as = data_->spellInfo(dstSt->auras[i].spell);
+                        if (as && (int32_t)as->dispel == s->miscValue[k]) return true;
+                    }
+                }
+                return !dispel;
+            };
+            bool unitTarget = false;
+            for (int k = 0; k < 3; ++k) unitTarget = unitTarget || s->targetA[k] == 25 || s->targetB[k] == 25;   // TARGET_UNIT
+            if (unitTarget && !selfSpell && !instakill) {
+                auto attackerForHelper = [&](const Entity& who) -> Entity* {
+                    if (Entity* v = who.victim ? entity(who.victim) : nullptr; v && v->alive()) return v;
+                    for (Entity& o : pool_)
+                        if (o.used && o.objType == 3 && o.alive() && o.victim == who.guid) return &o;
+                    return nullptr;
+                };
+                Entity* enemy = attackerForHelper(p);
+                if (!enemy) enemy = attackerForHelper(*owner);
+                if (enemy && enemy->alive() && canAttack(p, *enemy) && dispellable(*enemy, true) &&
+                    castSpell(p, s->id, enemy->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }
+            }
             // the ally set (UpdateAllies): self spells on the pet, Sacrifice on the owner, the
             // rest on the first ally who needs it - Fire Shield only on one being melee-attacked
-            const bool selfSpell = s->targetA[0] == 1 && s->targetB[0] == 0;
             Entity* allies[2 + kMaxGroup]; int nAllies = 0;
             if (selfSpell) allies[nAllies++] = &p;
             else if (instakill) allies[nAllies++] = owner;
@@ -924,6 +966,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
                 }
                 if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
                 if (hasAuraFrom(*dst, s->id)) continue;
+                if (!dispellable(*dst, false)) continue;
                 if (castSpell(p, s->id, dst->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }
             }
         }

@@ -1,4 +1,4 @@
-// Parity scripts: the Scourge Invasion stage 1 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// Parity scripts: the Scourge Invasion stages 1-2 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp). ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
 // Included by offline_spells_test.cpp after its Harness / CHECK helpers.
 #pragma once
@@ -27,6 +27,29 @@ static int scourgeTests(const WorldData& data) {
         CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
     for (uint32_t q = 9260; q <= 9265; ++q)
         CHECK(data.quest(q) == nullptr, "the cut low-level quest %u is not in the pack", q);
+    // stage 2: the Cultist Engineers and the Shadow of Doom
+    for (uint32_t e : {16230u, 16143u})
+        CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+    CHECK(data.gameObject(181142) != nullptr, "the Summoner Shield object is in the pack");
+    for (uint32_t s : {28078u, 28132u, 28041u, 3617u, 10389u, 28056u, 16568u, 12542u, 31315u})
+        CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    for (uint32_t t : {8436u, 12112u, 12420u, 12421u, 12422u, 12243u})
+        CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+    CHECK(data.item(22484) != nullptr, "the Necrotic Rune is in the pack");
+    {
+        auto gm = data.gossipMenuOf.find(16230);
+        CHECK(gm != data.gossipMenuOf.end() && gm->second == 7166, "the cultist's gossip menu is 7166");
+        auto go = data.gossipOptions.find(7166);
+        CHECK(go != data.gossipOptions.end() && go->second.size() == 1 && go->second[0].script == 7166 &&
+              go->second[0].condition == 22484, "its one option runs script 7166 under condition 22484");
+        auto cd = data.conditions.find(22484);
+        CHECK(cd != data.conditions.end() && cd->second.type == 2 && cd->second.v[0] == 22484 &&
+              cd->second.v[1] == 8, "the condition is 8 Necrotic Runes");
+        const LootTable* lt = data.lootTable(16143);
+        bool runes = false;
+        if (lt) for (const LootItem& li : lt->items) if (li.item == 22484 && li.minCount == 30) runes = true;
+        CHECK(runes, "the Shadow of Doom drops 30 Necrotic Runes");
+    }
 
     auto count = [&](World& w, uint32_t entry) {
         int n = 0;
@@ -120,9 +143,66 @@ static int scourgeTests(const WorldData& data) {
     Entity* damaged = find(w, 16172);
     CHECK(damaged != nullptr, "the Damaged Necrotic Shard stands in its place");
     if (!damaged) return 1;
+
+    printf("\n== cultist engineers and the Shadow of Doom ==\n");
+    h.run(3000);
+    CHECK(count(w, 16230) == 4, "four Cultist Engineers channel at the damaged shard (%d)", count(w, 16230));
+    CHECK(countGo(w, 181142) == 4, "each with his Summoner Shield (%d)", countGo(w, 181142));
+    damaged = find(w, 16172);
+    CHECK(damaged && w.hasAuraFrom(*damaged, 28078), "the shard wears the Buttress Channel aura");
+    // the ritual: 8 runes, the gossip script, a Shadow, a dead cultist
+    w.addItemToPlayerForTest(22484, 8, h.now);
+    CHECK(w.countPlayerItem(22484) == 8, "eight Necrotic Runes in the bags");
+    Entity* cultist = find(w, 16230);
+    const uint64_t cultistGuid = cultist ? cultist->guid : 0;
+    const int32_t dmgHpBefore = damaged ? damaged->hp : 0;
+    if (cultist) w.runDbScript(kScriptGossip, 7166, cultist, w.player(), h.now);
+    h.run(1500);
+    Entity* shadow = find(w, 16143);
+    CHECK(shadow != nullptr, "the Shadow of Doom is summoned");
+    CHECK(w.countPlayerItem(22484) == 0, "the 8 runes are taken");
+    CHECK(count(w, 16230) == 3, "the cultist killed himself (%d left)", count(w, 16230));
+    CHECK(countGo(w, 181142) == 3, "his shield went with him (%d)", countGo(w, 181142));
+    damaged = find(w, 16172);
+    CHECK(damaged && damaged->hp < dmgHpBefore && damaged->hp >= dmgHpBefore - 100,
+          "the dead cultist hurts the shard (Damage Crystal 100: %d -> %d)", dmgHpBefore, damaged ? damaged->hp : -1);
+    CHECK(damaged && !w.hasAuraFrom(*damaged, 28078), "the channel aura ends with the first cultist death");
+    (void)cultistGuid;
+    if (shadow) {
+        CHECK((shadow->unitFlags & 0x100u) != 0, "the Shadow is immune to players at first");
+        h.run(6000);   // the 5 s immunity ends; it turns on its summoner and casts
+        shadow = find(w, 16143);
+        CHECK(shadow && !(shadow->unitFlags & 0x100u), "the immunity ends after 5 s");
+        CHECK(shadow && shadow->victim == w.player()->guid, "the Shadow attacks its summoner");
+        CHECK(w.hasAuraFrom(*w.player(), 16568) || w.hasAuraFrom(*w.player(), 12542),
+              "the Shadow Mind Flays / Fears its victim");
+        // its death zaps the shard for a quarter of its maximum health
+        damaged = find(w, 16172);
+        const int32_t zapBefore = damaged ? damaged->hp : 0;
+        const int32_t zapWant = damaged ? (int32_t)(damaged->maxHp / 4) : 0;
+        if (shadow) w.onDeath(*shadow, *w.player(), h.now);
+        h.run(1500);
+        damaged = find(w, 16172);
+        CHECK(damaged && damaged->hp <= zapBefore - zapWant + 1 && damaged->hp >= zapBefore - zapWant - 100,
+              "the Shadow's death zaps the shard for a quarter of its health (%d -> %d, quarter %d)",
+              zapBefore, damaged ? damaged->hp : -1, zapWant);
+    }
+    // a cultist killed by hand hurts the shard the same way
+    goCamp(circles[0]);
+    damaged = find(w, 16172);
+    if (damaged && count(w, 16230) > 0) {
+        const int32_t hpB = damaged->hp;
+        if (Entity* c2 = find(w, 16230)) w.onDeath(*c2, *w.player(), h.now);
+        h.run(1000);
+        damaged = find(w, 16172);
+        CHECK(damaged && damaged->hp < hpB, "a slain cultist hurts the shard (%d -> %d)", hpB, damaged ? damaged->hp : -1);
+    }
+    damaged = find(w, 16172);
+    if (!damaged) return 1;
     w.onDeath(*damaged, *w.player(), h.now);
     h.run(2000);
     CHECK(find(w, 16172) == nullptr, "the camp is spent");
+    CHECK(count(w, 16230) == 0, "its cultists are dismissed with it (%d)", count(w, 16230));
     CHECK(w.scourgeRemaining(4) == 2, "one camp of three: the Necropolis still stands (%u)", w.scourgeRemaining(4));
 
     // the other two camps of the same Necropolis, then the second Necropolis's three: the zone is won

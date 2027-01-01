@@ -10,12 +10,15 @@ rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stage 1):
   zone is under attack and the player is near. Event 17's spawns (the low-level invasion minions and the Argent
   Dawn emissaries) are not taken: the six low-level quests are cut and the rest of that set is a later stage.
 * The creature templates the camps need that the pack lacks (16995 Mouth of Kel'Thuzad, 16398 Necropolis Proxy,
-  16386 Necropolis Relay; built the way add_creatures.py builds one) and the gameobject templates of the SCIN
-  objects (the Necropolises, circles, undead fires and skull piles).
+  16386 Necropolis Relay, and stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom; built the way
+  add_creatures.py builds one) and the gameobject templates of the SCIN objects (the Necropolises, circles,
+  undead fires and skull piles). The cultist's gossip menu/option/script, its 8-runes condition, the Necrotic
+  Rune item and the Shadow's loot ride in a full export (the engine names the entries); a pack patched only by
+  this script still needs those rows from a rebuild if it lacks them.
 
 The spells and broadcast texts the engine casts/says by number come with the existing scripts:
-    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28078 28090 28132 28197 28198 28199 28201 28234 28326 28344 28345 28346 28349 28351 28365 28366 28367 28373 28386 28395 28449 28681
-    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 13121 13122 13123 13124 13125 13126 13163 13164 13165
+    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28326 28344 28345 28346 28349 28351 28365 28366 28367 28373 28386 28395 28449 28681 31315
+    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 8436 12112 12243 12420 12421 12422 13121 13122 13123 13124 13125 13126 13163 13164 13165
 Idempotent: SCIN is rebuilt whole, templates already in the pack are skipped.
     python3 add_scourge_invasion.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do"""
 import argparse
@@ -30,7 +33,7 @@ from add_objects import parse_gobj, write_gobj
 
 g, num = ews.g, ews.num
 ZONE_EVENTS = (90, 91, 92, 93, 94, 95)   # Winterspring, Tanaris, Azshara, Blasted Lands, E. Plaguelands, Burning Steppes
-CREATURES = (16995, 16398, 16386)        # Mouth of Kel'Thuzad, Necropolis Proxy, Necropolis Relay
+CREATURES = (16995, 16398, 16386, 16230, 16143)   # Mouth, Proxy, Relay, Cultist Engineer, Shadow of Doom
 
 
 def scourge_rows(tables):

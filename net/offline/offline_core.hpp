@@ -1805,6 +1805,9 @@ public:
             // remainders 54: Loatheb's eye stalks (boss_loatheb WhackAStalk: six slots, twenty spots)
             struct Stalk { uint64_t guid = 0; uint32_t at = 0; int idx = -1; int state = 0; uint32_t born = 0; } stalks[6];
             bool stalksInit = false;
+            // parity r2: per-creature script state (the maggots, fissure, spirit, slimes, warriors): [0] next timer, [1] last colour spell / flags, [2] state
+            std::unordered_map<uint64_t, std::array<uint32_t, 3>> trash;
+            std::unordered_map<uint64_t, uint64_t> spiritPortal;   // spirit guid -> its portal
         } naxx;
         int theldren = 0;   // BRD's The Challenge: 1 the banner is down (DATA_THELDREN IN_PROGRESS), 2 done
         std::vector<uint64_t> ringAdds;
@@ -2463,6 +2466,11 @@ public:
     Entity* naxxNotTank(Entity& boss);
     void naxxZone(Entity& boss);
     void tickNaxx2(uint32_t nowMs);
+    void tickNaxxTrash(uint32_t nowMs);   // parity r2: the maggots, the Shadow Fissure, the Spirit, the plague slimes, the Dark Touched Warriors
+    void anubDoorFirstUse(Entity& go, uint32_t nowMs);   // go_anub_door
+    // mob_craftsman_omarion (instance_naxxramas.cpp): what the gossip tree asks of the player, and what a pick does
+    bool omarionCraftOption(uint16_t skill, uint32_t learnSpell, uint32_t knowSpell, uint8_t minRank, uint32_t nowMs);   // LearnCraftIfCan
+    bool omarionBook(uint32_t nowMs);   // the Handbook (22719), once
     bool runesDoused() const;
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
@@ -3093,6 +3101,37 @@ public:
     void dragonDied(Entity& e, uint32_t nowMs);
     void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
     bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
+    // parity scripts: quest NPCs and objects of the open world (offline_mobs.cpp)
+    struct MobAux { uint32_t t = 0, t2 = 0, t3 = 0; uint8_t stage = 0; uint64_t g = 0; std::vector<uint64_t> list; };
+    std::unordered_map<uint64_t, MobAux> mobs_;
+    uint32_t mobsNext_ = 0;
+    void mobsQuestAccepted(uint32_t id, Entity* giver, uint32_t nowMs);
+    void mobsQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs);
+    bool mobsObject(Entity& go, uint32_t nowMs);
+    void mobsSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
+    void mobsTalked(Entity& e, uint32_t nowMs);
+    const char* mobsGossipText(const Entity& e) const;
+    bool mobsGossipSelect(Entity& e, uint32_t nowMs);
+    bool mobsEvent(uint32_t eventId, Entity& source, Entity* target, uint32_t nowMs);
+    void mobsDied(Entity& e, uint32_t nowMs);
+    void foulwealdGo(Entity& f, uint64_t mound, uint32_t nowMs);
+    void tickMobs(uint32_t nowMs);
+    void tickRug(Entity& rug, MobAux& a, uint32_t nowMs);
+    void tickMound(Entity& mound, MobAux& a, uint32_t nowMs);
+    void tickFoulweald(Entity& e, uint32_t nowMs);
+    Entity* nearestGo(uint32_t entry, float x, float y, float r);
+    bool mobsEplScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);   // offline_mobs_epl.cpp
+    bool mobsEplObject(Entity& go, uint32_t nowMs);
+    void mobsEplDied(Entity& e, uint32_t nowMs);
+    void tickMobsEpl(uint32_t nowMs);
+    bool mobsMiscObject(Entity& go, uint32_t nowMs);                                                 // offline_mobs_misc.cpp
+    bool mobsUseBlocked(const Entity& go) const;
+    bool mobsTrapBlocked(const Entity& trap, const Entity& who) const;
+    void mobsMiscSpellHit(Entity& target, uint32_t spell, uint32_t nowMs);
+    void tickMobsMisc(uint32_t nowMs);
+    void tickMobPets(uint32_t nowMs);   // offline_mobs_pets.cpp: the engineering toys and novelty pets
+    bool mobsScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
+    void jubjubTo(Entity& j, Entity& mug, uint32_t nowMs);
     void kindalBegin(Entity& kindal, uint32_t nowMs);
     void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
     void tickKindal(uint32_t nowMs);

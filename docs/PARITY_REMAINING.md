@@ -21,8 +21,23 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
    DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
    dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
-   dragons between the four spawns. STILL OPEN: Naxxramas trash and doors, Scholomance / Stratholme ghosts and corpses, Silithus /
+   dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
+   `mob_rotting_maggot` (1.5 yd aggro, no call for help, Retching Plague, evade 40 yd from the pull), `mob_shadow_fissure` (Void Blast),
+   `spirit_of_naxxramas_ai` (Shadow Bolt Volley from the spell list, Portal of Shadows), `naxxramas_plague_slime_ai` (colours, scale 2,
+   call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
+   (Argent Dawn craft tree and Handbook), `mob_qiraji_mindslayer` (spell list and Mana Burn on death); extractor key bug fixed
+   (`add_boss_script_casts.py` patches the pack). Not done: the slimes' UpdateEntry (only the look changes), Omarion's hello laugh,
+   the spirit's summoner visual 28383; the extractor's other re-keyed scripts reach their creatures only at the next full pack rebuild.
+   STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
+   `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
    AQ mobs and the quest NPCs and objects marked GAP in the triage table.
+   DONE 2027-01-01 (mobs worker; `offline_mobs*.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_mobs_data.py`): beached sea creatures' items,
+   Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
+   Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
+   containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Jinxed Hoodoo Pile (the engine
+   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, freed soul, the escorts'
+   leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

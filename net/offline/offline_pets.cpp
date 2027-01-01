@@ -320,6 +320,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     p->petReact = 1;      // defensive
     p->petCommand = 1;    // follow
     p->petStaySet = false;
+    p->petCommandAttack = p->petReturning = p->petCommandFollow = false;
     p->totemSlot = (int8_t)totemSlot;
     if (kind == 3) {   // a totem: it stands; its health from the template
         p->speed = 0;
@@ -682,6 +683,7 @@ void World::infernalBreakFree(Entity& p, Entity& owner, uint32_t nowMs) {
     p.breakFreeMs = 0;
     p.petOwner = 0; p.owner = 0; p.petKind = 0;
     p.petReact = 0; p.petCommand = 0; p.petStaySet = false; p.petDisabled = false;
+    p.petCommandAttack = p.petReturning = p.petCommandFollow = false;
     if (data_) if (const CreatureTemplate* t = data_->creature(p.entry)) p.faction = t->faction;
     p.victim = p.target = 0; p.threatCount = 0; p.moving = false;
     for (int i = 0; i < 4; ++i) p.petSpells[i] = 0;
@@ -809,7 +811,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
         return false;
     };
-    if (!t && !disabled && p.petReact != 0 && think) {
+    if (!t && !disabled && p.petReact != 0 && think && !(p.petReturning && p.petCommandFollow)) {   // (returning under a Follow order picks no fight: PetAI::CanAttack)
         for (Entity& o : pool_) {
             if (!o.used || o.objType != 3 || !o.alive() || o.petOwner) continue;
             if ((o.victim == owner->guid || o.victim == p.guid) && canAttack(p, o)) { t = &o; break; }
@@ -950,13 +952,17 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         if (((nowMs / 1000) + p.petNumber) % 2) { if (!positiveAutocast()) harmfulAutocast(); }
         else if (!harmfulAutocast()) positiveAutocast();
         const bool caster = p.entry == 416;   // the Imp stays back and casts
-        if (caster) { if (d3(p, *t) > 28.0f) moveAround(p, t->x, t->y, t->z, nowMs, 25.0f); else p.moving = false; }   // (round walls, as a creature's chase does)
+        // at stay without a commanded attack it fights where it stands, no chase
+        // (PetAI::DoAttack chase off; Stay clicked mid-fight keeps the victim)
+        if (p.petStaySet && !p.petCommandAttack) p.moving = false;
+        else if (caster) { if (d3(p, *t) > 28.0f) moveAround(p, t->x, t->y, t->z, nowMs, 25.0f); else p.moving = false; }   // (round walls, as a creature's chase does)
         else if (!inMeleeRange(p, *t)) chaseTo(p, *t, nowMs, std::max(1.0f, p.combatReach));   // (the creature chase: footsteps, then a way round the walls)
         else p.moving = false;
         if (!p.moving) p.o = std::atan2(t->y - p.y, t->x - p.x);   // #204: standing (a caster pet at range) faces its target
         return;
     }
     if (p.victim) stopAttack(p, nowMs);
+    p.petCommandAttack = false;
     positiveAutocast();
     // PetAI::HandleReturnMovement: stay returns to the spot where Stay was clicked (also after a
     // commanded attack from stay); follow: beside the owner (PET_FOLLOW_DIST 2 yd at
@@ -973,9 +979,9 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     } else if (p.petCommand == 1) {
         const float fa = owner->o + (p.petKind == 4 ? 3.14159265f : 1.57079633f);
         const float fx = owner->x + std::cos(fa) * 2.0f, fy = owner->y + std::sin(fa) * 2.0f;
-        if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; }
+        if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; p.petReturning = p.petCommandFollow = false; }
         else if (sq2(p.x, p.y, fx, fy) > 1.5f * 1.5f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveAround(p, fx, fy, owner->z, nowMs, 0.5f); }   // (follow round corners instead of grinding on the wall)
-        else p.moving = false;
+        else { p.moving = false; p.petReturning = p.petCommandFollow = false; }
     } else p.moving = false;
 }
 

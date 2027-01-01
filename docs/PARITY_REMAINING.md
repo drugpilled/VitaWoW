@@ -116,9 +116,21 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     quests, not its options, here. SMSG_GOSSIP_POI is sent from the options' action_poi_id (GPOI section, 250 points); the client
     announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
     tools/offline_data/add_gossip_pois.py.)
-14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
-    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
-    item 18.)
+14. Pets: charmed creatures and pet AI - largely DONE 2027-01-01 (branch parity/r4-charmed, test ONLY_R4CHARMED;
+    compared line by line against PetAI.cpp, HandleModCharm, HandlePetCommand/PetHandler): returning under a
+    Follow order (fresh charm included) picks no fight until it arrives; defensive picks in SelectNextTarget's
+    order (own attackers, holder's victim once in the fight, holder's attackers) and never a breakable-CC target;
+    stay fights only what it can reach and does not chase unless commanded; feared/confused/stunned held
+    creatures do not fight or follow through it; a cast is finished standing still; autocast follows the pet
+    classification and ally set; charm end clears every attacker's threat (not only the current swinger's),
+    interrupts its cast, and dismiss/abandon uncharms; attack/stay/follow orders keep HandlePetCommand's
+    semantics (shared with real pets, which gain the same stay/returning rules). STILL OPEN: default autocast
+    states per demon spell, Eyes of the Beast control depth (section 3 item 18), a charmed creature's PvP flag
+    clearing and warlock-demon pet number/name timestamp (no PvP flag or pet-number field for it here), dummy
+    summon-possessed auras (126/6272/11403) not stripped on charm, positive autocast's enemy-target case
+    (GetAttackerForHelper), and pet stay's 5 yd pick radius (charmed uses melee reach, pets still 5 yd).
+    (Autocast and react persist across dismiss and relog, save 46, current and stabled pets; Ritual of Doom /
+    Infernal break-free timers are not a gap - see section 3 item 18.)
 15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
     DONE 2026-12-31 (compared line by line against boss_arlokk / boss_hakkar / boss_jindo / boss_kurinnaxx / boss_ayamiss):
     Valthalak was already closed (PARITY_GAPS: the Brazier of Invocation summons him, test "Valthalak"); Kurinnaxx's Sand
@@ -294,8 +306,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
-18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI parity
-    beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
+18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI
+    parity done 2027-01-01 except the leftovers named in section 1 item 14 (PvP flag, demon pet number, dummy
+    auras, positive-autocast enemy target, pet stay radius). Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
     (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
     resummon in one session. Infernal enslavement is a gap, now closed: vMaNGOS's WarlockInfernoScript (src/scripts/spells/spell_warlock.cpp:239-257)

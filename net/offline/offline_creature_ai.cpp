@@ -2941,13 +2941,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         return;
     }
-    if (b.nullAi) { e.moving = false; return; }   // N9 remainders 17: NullCreatureAI does nothing of its own
     if (b.invincibleHp && e.hp < (int32_t)b.invincibleHp) e.hp = (int32_t)b.invincibleHp;
-    if (e.charmedBy) {   // batch C2: mind-controlled - it fights for its master
-        if (e.stunnedUntilMs > nowMs) { e.moving = false; return; }
-        charmedTick(e, nowMs);
+    if (e.charmedBy) {   // batch C2: mind-controlled - it fights for its master (PetAI even
+        charmedTick(e, nowMs);   // for a NullCreatureAI creature: SwitchAiAtControl re-picks its AI)
         return;
     }
+    if (b.nullAi) { e.moving = false; return; }   // N9 remainders 17: NullCreatureAI does nothing of its own
     UnitSpellState* st = spellState_.count(e.guid) ? &spellState_[e.guid] : nullptr;
     const bool casting = st && (st->castSpell || st->channelSpell);
     // Creature::Update's combat timers, shared by the fighting and fleeing paths below: the leash

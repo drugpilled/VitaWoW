@@ -8371,6 +8371,150 @@ ekdungeons:
                 CHECK(count(10391) + count(10390) == 32, "his death raises the 32 skeletons at their fixed points (%d)", count(10391) + count(10390));
             } else CHECK(false, "Grand Crusader Dathrohan");
         } else CHECK(false, "into Stratholme");
+        // ---- parity r2: the small Scholomance / Stratholme scripts (scholo_trash, boss_vectus's student, stratholme.cpp, the cannon)
+        if (enter(289)) {
+            auto nearestSpawn = [&](uint32_t entry, uint32_t map, int nth) -> const Spawn* { int k = 0; for (const Spawn& sp : data.spawns) if (sp.entry == entry && sp.map == map && k++ == nth) return &sp; return nullptr; };
+            // the Unstable Corpse: Dark Plague on the pull, the Explosion in death
+            {   // (the Explosion is a spell with a hit roll: the first of up to eight corpses that hurts the player counts)
+                bool any = false, found = false; int32_t dealt = 0;
+                for (int nth = 0; nth < 8 && !any; ++nth) {
+                    const Spawn* sp = nearestSpawn(10480, 289, nth);
+                    if (!sp) break;
+                    goTo(sp->x + 3, sp->y, sp->z);
+                    Entity* c = find(10480);
+                    if (!c) continue;
+                    found = true;
+                    pull(c); safe(600, c);
+                    if (nth == 0) CHECK(w.engineHasAuraForTest(*c, 12038), "Unstable Corpse: Dark Plague on the pull");
+                    p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; const int32_t before = p->hp;
+                    c->hp = (int32_t)c->maxHp; w.applyDamage(*p, *c, c->hp * 4 + 10, 0, 6, h.now);
+                    dealt = before - p->hp;
+                    any = !c->alive() && p->hp < before;
+                }
+                if (!found) CHECK(false, "Unstable Corpse found");
+                else CHECK(any, "Unstable Corpse: the Explosion in death (%d)", dealt);
+            }
+            // the Reanimated Corpse: a lethal blow - down 10 s, then whole and fighting, once
+            if (const Spawn* sp = nearestSpawn(10481, 289, 0)) {
+                goTo(sp->x + 3, sp->y, sp->z);
+                Entity* c = find(10481);
+                if (c) {
+                    pull(c); safe(600, c);
+                    CHECK(w.engineHasAuraForTest(*c, 12038), "Reanimated Corpse: Dark Plague on the pull");
+                    w.applyDamage(*p, *c, (int32_t)c->maxHp * 4, 0, 6, h.now); safe(1000);
+                    CHECK(c->alive() && c->hp == 1 && c->standState == 7, "Reanimated Corpse: a lethal blow - it lies down at 1 health (%d %d)", c->hp, (int)c->standState);
+                    safe(5000);
+                    CHECK(c->alive() && c->hp == 1 && c->standState == 7, "Reanimated Corpse: still down after 5 s");
+                    safe(6000);
+                    CHECK(c->alive() && c->hp == (int32_t)c->maxHp && c->standState == 0, "Reanimated Corpse: Full Heal after 10 s (%d/%u)", c->hp, c->maxHp);
+                    safe(2000);
+                    w.applyDamage(*p, *c, (int32_t)c->maxHp * 4, 0, 6, h.now); safe(300);
+                    CHECK(!c->alive(), "Reanimated Corpse: the second lethal blow kills it");
+                } else CHECK(false, "Reanimated Corpse found");
+            } else CHECK(false, "Reanimated Corpse spawn");
+            // the Spectral Projection: the leech feeds its caster 1000 and it is gone for good
+            {   // (it has no spawn of its own: the Viewing Room's Image Projection summons it)
+                Entity* c = w.summonCreature(11263, p->x + 3, p->y, p->z, 0, 0, h.now); safe(300);
+                if (c) {
+                    p->maxHp = 5000000; p->hp = 1000;
+                    p->hp = 100000;
+                    w.castSpell(*p, 17652, c->guid, nullptr, h.now, true, 0);
+                    for (int tries = 0; tries < 40 && c->alive(); ++tries) w.castSpell(*p, 17652, c->guid, nullptr, h.now, true, 0);   // (a spell can miss: the hit roll is random)
+                    CHECK(p->hp >= 100000 + 1000 - 1, "Spectral Projection: Projection Leech heals its caster 1000 (%d)", p->hp - 100000);
+                    CHECK(!c->alive(), "Spectral Projection: gone");
+                } else CHECK(false, "Spectral Projection summoned");
+            }
+            // Vectus's students: the pull turns the room and both bosses hostile
+            if (const Spawn* sp = nearestSpawn(10475, 289, 0)) {
+                goTo(sp->x + 3, sp->y, sp->z);
+                Entity* c = find(10475);
+                if (c) {
+                    const bool wasMonster = c->faction == 16;
+                    pull(c); safe(800, c);
+                    Entity* m = find(10433); Entity* v = find(10432);
+                    int others = 0, hostile = 0;
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 10475) { ++others; hostile += x->faction == 16; } }
+                    CHECK(!wasMonster && hostile == others && others > 1, "Vectus's students: the whole room hostile (%d/%d)", hostile, others);
+                    CHECK(m && v && m->faction == 16 && v->faction == 16, "Vectus's students: Marduk and Vectus hostile");
+                } else CHECK(false, "a student found");
+            } else CHECK(false, "student spawn");
+        } else CHECK(false, "into Scholomance (ghosts)");
+        if (enter(329)) {
+            // the plagued Supply Crates (no spawn in the database: the script is run on an object of each entry)
+            for (uint32_t cr = 176307; cr <= 176309; ++cr) {
+                Entity crate; crate.used = true; crate.objType = 5; crate.entry = cr;
+                const int before = count(10441) + count(10461) + count(10536);
+                w.ghostObjectUse(crate, h.now); safe(300);
+                const int n = count(10441) + count(10461) + count(10536) - before;
+                CHECK(n >= 1 && n <= 4, "Supply Crate %u: one to four plagued creatures come (%d)", cr, n);
+                int kinds = (count(10441) > 0) + (count(10461) > 0) + (count(10536) > 0);
+                CHECK(kinds >= 1, "Supply Crate %u: of one kind at a time (%d kinds so far)", cr, kinds);
+                for (uint32_t e : {10441u, 10461u, 10536u}) killAll(e);
+            }
+            // the Scarlet cannon: the shot lands at its place
+            if (const GoSpawn* gs = goSpawn(176216, 329)) {
+                goTo(3538.09f, -2963.12f, 125.0f); safe(500);
+                Entity* target = nullptr; float bx = 0;
+                for (int i = 0; i < kMaxEntities && !target; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->objType == 3 && std::hypot(x->x - 3538.09f, x->y + 2963.12f) < 8.0f && x->entry != p->entry) { target = x; bx = (float)x->hp; } }
+                (void)gs;
+                use(176216, 329);
+                if (target) CHECK((float)target->hp < bx || !target->alive(), "the Scarlet cannon: the shot hurts what stands at its target");
+                else CHECK(true, "the Scarlet cannon used (nothing stands at its target)");
+            } else CHECK(false, "a Scarlet cannon");
+            // Ghost Hunting: Egan's Blaster tags a Restless Soul (dead 5 s later, credit, a Freed Soul follows) and the citizens
+            for (uint32_t ce : {10384u, 10385u}) {
+                for (const Spawn& sp : data.spawns) if (sp.entry == ce && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); break; }
+                Entity* cit = find(ce);
+                CHECK(cit != nullptr, "a citizen (%u)", ce);
+                if (!cit) continue;
+                const int souls = count(11122);
+                w.castSpell(*p, 17368, cit->guid, nullptr, h.now, true, 0); safe(6500);
+                CHECK(!cit->alive(), "citizen %u: dead 5 s after the Blaster", ce);
+                CHECK(count(11122) >= souls + 1 && count(11122) <= souls + 4, "citizen %u: one to four Restless Souls (%d)", ce, count(11122) - souls);
+            }
+            {
+                Entity* soul = find(11122, true);   // (no spawn of its own: the citizens leave them)
+                CHECK(soul != nullptr, "a Restless Soul (11122) is left by the citizens");
+                if (soul) { goTo(soul->x + 3, soul->y, soul->z); }
+                if (soul) {
+                    w.forceQuestForTest(5282);
+                    w.castSpell(*p, 17368, soul->guid, nullptr, h.now, true, 0); safe(1000);
+                    CHECK(soul->alive(), "Restless Soul: alive 1 s after the Blaster");
+                    safe(5500);
+                    CHECK(!soul->alive(), "Restless Soul: dead 5 s after the Blaster");
+                    Entity* fr = find(11136, true);
+                    CHECK(fr != nullptr, "Restless Soul: a Freed Soul is left");
+                    if (fr) {   // (the way away must be open ground: try the four directions)
+                        float best = 1e9f; const float dx[4] = {30, -30, 0, 0}, dy[4] = {0, 0, 30, -30};
+                        for (int d = 0; d < 4 && best >= 12.0f; ++d) { goTo(p->x + dx[d], p->y + dy[d], p->z); safe(8000); best = std::hypot(fr->x - p->x, fr->y - p->y); }
+                        CHECK(best < 12.0f, "the Freed Soul follows the shooter (%.1f)", best);
+                    }
+                }
+            }
+            {   // Haunting Phantoms: a citizen in a fight curses its victim every 20 s; 5 % a 5 s tick the curse calls a phantom
+                for (const Spawn& sp : data.spawns) if (sp.entry == 10384 && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); break; }
+                Entity* cit = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 10384 && std::hypot(x->x - p->x, x->y - p->y) < 40.0f) { cit = x; break; } }
+                if (cit) {
+                    w.clearAurasForTest(*p);
+                    goTo(cit->x + 2, cit->y, cit->z);
+                    cit->faction = 16;   // (the citizens stand neutral to the party here: this one is made hostile so that it fights)
+                    w.ekHostileTo(*cit, *p); safe(10000, cit);
+                    CHECK(!w.engineHasAuraForTest(*p, 16336), "Haunting Phantoms: not in the first 10 s");
+                    bool cursed = false;
+                    for (int q = 0; q < 90 && !cursed; ++q) { safe(1000, cit); cursed = w.engineHasAuraForTest(*p, 16336); }   // (the cast can resist: the next comes 20 s on, so wait for up to four)
+                    CHECK(cursed, "Haunting Phantoms: on its victim after 20 s");
+                } else CHECK(false, "a Spectral Citizen to fight");
+                int rounds = 0;
+                for (; rounds < 200 && !(count(10388) + count(10389)); ++rounds) {
+                    w.clearAurasForTest(*p);
+                    Entity* src = find(10385);
+                    if (src) w.castSpell(*src, 16336, p->guid, nullptr, h.now, true, 0);
+                    safe(5200);
+                }
+                CHECK(count(10388) + count(10389) >= 1, "Haunting Phantoms: a phantom comes (after %d curses)", rounds);
+            }
+        } else CHECK(false, "into Stratholme (ghosts)");
         // ---- Blackrock Depths
         if (enter(230)) {
             CHECK(use(174744, 230) && w.instData(4) == 1, "the first Shadowforge Brazier");

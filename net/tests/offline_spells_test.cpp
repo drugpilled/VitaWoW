@@ -109,6 +109,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_gaps_test.hpp"
 #include "offline_aqgate_test.hpp"
 #include "offline_dragons_test.hpp"
+#include "offline_mobs_test.hpp"
 #include "offline_movement_test.hpp"
 #include "offline_escorts_test.hpp"
 #include "offline_audit_test.hpp"
@@ -449,6 +450,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
     if (getenv("ONLY_AQGATE")) return parityAqGateTests(data);
     if (getenv("ONLY_DRAGONS")) return dragonTests(data);
+    if (getenv("ONLY_MOBS")) return mobsTests(data);
     if (getenv("ONLY_MOVEMENT")) return movementTests(data);
     if (getenv("ONLY_ESCORTS")) return parityEscortTests(data);
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);

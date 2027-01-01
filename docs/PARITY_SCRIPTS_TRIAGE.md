@@ -144,10 +144,10 @@ Real gaps (PORTED + GAP + GAP (minor)): 72. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_worldboss_a_av` | 13419 | Alterac Valley world boss (Ivus) | ACCEPTED: battleground | ACCEPTED |
 | `npc_worldboss_h_av` | 13256 | Alterac Valley world boss (Lokholar) | ACCEPTED: battleground | ACCEPTED |
 | `scourge_invasion_cultist_engineer` | 16230 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
-| `scourge_invasion_go_circle` | 181136 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_go_necropolis` | 181154, 181215, 181223, 181373, 181374 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_minion_spawner` | 16306, 16336, 16338 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_mouth` | 16995 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_necropolis` | 16401 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_necropolis_health` | 16421 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
-| `scourge_invasion_necropolis_relay` | 16386 | Scourge Invasion | Scourge Invasion stage 1 (offline_scourge.cpp) | DONE |
+| `scourge_invasion_go_circle` | 181136 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_go_necropolis` | 181154, 181215, 181223, 181373, 181374 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_minion_spawner` | 16306, 16336, 16338 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_mouth` | 16995 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis` | 16401 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis_health` | 16421 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |
+| `scourge_invasion_necropolis_relay` | 16386 | Scourge Invasion | ACCEPTED: Scourge Invasion event | ACCEPTED |

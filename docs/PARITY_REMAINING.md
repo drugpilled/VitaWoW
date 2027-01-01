@@ -262,8 +262,15 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     Shadow Shock is hand-run on mob_shade_of_jindo's timer (1 s from Reset, then 2 s rearmed on the attempt
     whether it lands or not, holding while it has no victim, at its own victim, hexed victim's threat wiped,
     invisible aura from Reset) instead of the extracted list's casting-delay gate and retries.
-    **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
-    other, nothing to port).
+    Edge of Madness DONE as best-fit (remainders 57, completed r16 2027-01-01, branch parity/r16-madness, test ONLY_AUDIT
+    rem57): vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each other, so Gurubashi Mojo Madness at
+    the Brazier of Madness summons one of Gri'lek / Hazza'rah / Renataki / Wushoolay at random, one per lockout, the mojo
+    spent only when a boss comes and a wipe leaving him standing to re-pull. Renataki runs boss_renataki; the other three
+    run their database EventAI / spell lists (Avatar + Stun, Ground Tremor, Roots; illusions, Chain Burn, Sleep, Earth
+    Shock; Chain / Forked Lightning, Lightning Cloud) - remainders 57's hand copies of those casts on invented timers
+    landed everything twice and are removed, leaving Gri'lek's Avatar fixate (root + threat wipe, once per Avatar),
+    Hazza'rah's illusions despawning on reset as on death, and Renataki resetting instead of Ambushing after a wipe
+    during his vanish.
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
     carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
     1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
@@ -493,9 +500,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
     the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
-    to ScriptDev. Known open: the Edge of Madness uses best-fit
-    behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
-    ones listed there, Rajaxx's waves and Andorov are not scripted
+    to ScriptDev. The Edge of Madness uses best-fit behaviour (upstream is deactivated and contradicts itself; item 15,
+    closed r16); the encounter differences of item 15 are closed, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime

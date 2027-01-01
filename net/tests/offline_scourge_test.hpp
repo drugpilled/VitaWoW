@@ -1,5 +1,6 @@
-// Parity scripts: the Scourge Invasion stages 1-3 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
-// scripts/world/scourge_invasion.cpp). ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
+// Parity scripts: the Scourge Invasion stages 1-3 and 5 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// scripts/world/scourge_invasion.cpp; stage 5 is game event 81's instance bosses).
+// ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
 // Included by offline_spells_test.cpp after its Harness / CHECK helpers.
 #pragma once
 #include <ctime>
@@ -9,7 +10,8 @@
 static int scourgeTests(const WorldData& data) {
     std::string err;
     printf("\n== the Scourge Invasion: the pack ==\n");
-    CHECK(data.scourgeSpawns.size() == 2472, "SCIN carries the six attacked zones' spawns (%zu)", data.scourgeSpawns.size());
+    CHECK(data.scourgeSpawns.size() == 2477, "SCIN carries the six attacked zones' and event 81's spawns (%zu)",
+          data.scourgeSpawns.size());
     int perEvent[6] = {0, 0, 0, 0, 0, 0};
     for (const auto& sp : data.scourgeSpawns) if (sp.event >= 90 && sp.event <= 95) ++perEvent[sp.event - 90];
     CHECK(perEvent[0] == 510 && perEvent[1] == 540 && perEvent[2] == 360 && perEvent[3] == 359 &&
@@ -61,6 +63,41 @@ static int scourgeTests(const WorldData& data) {
     for (uint32_t path : {149701u, 149702u, 151901u, 151902u}) {
         auto it = data.waypointsSpecial.find(path);
         CHECK(it != data.waypointsSpecial.end() && !it->second.empty(), "special path %u is in the pack", path);
+    }
+
+    // stage 5: the instance bosses of event 81 (Scorn's row has no spawn in the dump, upstream's hole)
+    {
+        const uint32_t bossEntry[5] = {14682, 14686, 14690, 14695, 14684};
+        const uint32_t bossMap[5] = {33, 129, 429, 289, 329};   // SFK, RFD, Dire Maul, Scholomance, Stratholme
+        int found = 0;
+        for (const auto& sp : data.scourgeSpawns) {
+            if (sp.event != 81) continue;
+            ++found;
+            bool known = false;
+            for (int i = 0; i < 5; ++i) if (sp.entry == bossEntry[i] && sp.map == bossMap[i] && !sp.isGo) known = true;
+            CHECK(known, "event 81 spawn %u is a known boss on its instance map %u", sp.entry, sp.map);
+        }
+        CHECK(found == 5, "event 81 carries five boss spawns (%d)", found);
+        for (int i = 0; i < 5; ++i) {
+            const uint32_t e = bossEntry[i];
+            CHECK(data.creature(e) != nullptr, "boss %u is in the pack", e);
+            const CreatureAIInfo* ai = data.creatureAIInfo(e);
+            CHECK(ai && ai->spellList == e * 10, "boss %u carries its spell list (%u)", e, ai ? ai->spellList : 0);
+            auto sl = data.spellLists.find(e * 10);
+            CHECK(sl != data.spellLists.end() && !sl->second.empty(), "boss %u's spell list has spells", e);
+            if (sl != data.spellLists.end())
+                for (const AISpellEntry& se : sl->second)
+                    CHECK(data.spellInfo(se.spell) != nullptr, "boss %u's spell %u is in the pack", e, se.spell);
+            const LootTable* lt = data.lootTable(e);
+            CHECK(lt && !lt->items.empty(), "boss %u has a loot table", e);
+            if (lt)
+                for (const LootItem& li : lt->items)
+                    CHECK(data.item(li.item) != nullptr, "boss %u's loot item %u is in the pack", e, li.item);
+        }
+        for (uint32_t s : {28126u, 28533u, 12556u, 16331u, 12096u, 8269u})
+            CHECK(data.spellInfo(s) != nullptr, "boss aura/script spell %u is in the pack", s);
+        CHECK(data.texts.count(2384) != 0 && data.texts.count(12429) != 0,
+              "Sever's and Lady Falther'ess's EventAI texts are in the pack");
     }
 
     auto count = [&](World& w, uint32_t entry) {
@@ -311,6 +348,61 @@ static int scourgeTests(const WorldData& data) {
         const uint32_t nextUc = w.savedVariables_[171497];
         CHECK(nextUc >= (uint32_t)(unixNow + 45 * 60) && nextUc <= (uint32_t)(unixNow + 60 * 60 + 120),
               "the next Undercity attack is rolled 45-60 minutes out (%u)", nextUc);
+    }
+
+    // stage 5: Sever in Shadowfang Keep, level 60 only, dead for the instance save once killed
+    printf("\n== Sever in Shadowfang Keep (event 81) ==\n");
+    {
+        const WorldData::ScourgeSpawn* severSpawn = nullptr;
+        for (const auto& sp : data.scourgeSpawns) if (sp.event == 81 && sp.entry == 14682) severSpawn = &sp;
+        CHECK(severSpawn != nullptr, "Sever's spawn is in SCIN");
+        if (severSpawn) {
+            w.profiles_[0].mapId = 33;
+            w.inst_.map = 33;
+            goTo(severSpawn->x + 10.0f, severSpawn->y, severSpawn->z);
+            h.run(2000);
+            Entity* sever = find(w, 14682);
+            CHECK(sever != nullptr && w.scourgeBossUp(14682), "Sever stands in Shadowfang Keep at 60");
+            if (sever) {
+                CHECK(w.hasAuraFrom(*sever, 28126), "he wears his template aura (Spirit Particles)");
+                CHECK(sever->level == 25, "he is level 25 as dumped (%u)", sever->level);
+            }
+            w.player()->level = 59;
+            h.run(2500);
+            CHECK(find(w, 14682) == nullptr && !w.scourgeBossUp(14682), "at 59 he is not there");
+            goTo(severSpawn->x + 10.0f, severSpawn->y, severSpawn->z);   // back to 60
+            h.run(2000);
+            sever = find(w, 14682);
+            CHECK(sever != nullptr, "at 60 again he stands there");
+            if (sever) {
+                w.onDeath(*sever, *w.player(), h.now);
+                h.run(2000);
+                CHECK(!w.scourgeBossUp(14682), "killed, he is struck off");
+                bool locked = false;
+                for (uint32_t e : w.instanceDone_[33]) if (e == 14682) locked = true;
+                CHECK(locked, "the kill is recorded for this instance save");
+                goTo(severSpawn->x + 400.0f, severSpawn->y, severSpawn->z);
+                goTo(severSpawn->x + 10.0f, severSpawn->y, severSpawn->z);
+                h.run(2000);
+                CHECK(find(w, 14682) == nullptr, "he does not come back in the same instance save");
+                w.instanceDone_[33].clear();   // a fresh instance
+                h.run(2000);
+                CHECK(find(w, 14682) != nullptr, "a fresh instance brings him back");
+            }
+            // Balzaphon in Stratholme, the same machinery on another map
+            const WorldData::ScourgeSpawn* balSpawn = nullptr;
+            for (const auto& sp : data.scourgeSpawns) if (sp.event == 81 && sp.entry == 14684) balSpawn = &sp;
+            if (balSpawn) {
+                w.profiles_[0].mapId = 329;
+                w.inst_.map = 329;
+                goTo(balSpawn->x + 10.0f, balSpawn->y, balSpawn->z);
+                h.run(2000);
+                CHECK(find(w, 14684) != nullptr && w.scourgeBossUp(14684), "Balzaphon stands in Stratholme");
+                CHECK(find(w, 14682) == nullptr, "Sever is gone with the map change");
+            }
+            w.profiles_[0].mapId = 0;
+            w.inst_.map = 0;
+        }
     }
     return fails ? 1 : 0;
 }

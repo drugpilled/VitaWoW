@@ -1,4 +1,4 @@
-// offline_scourge.cpp - the Scourge Invasion, stages 1-3 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// offline_scourge.cpp - the Scourge Invasion, stages 1-3 and 5 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp/.h; docs/PARITY_REMAINING.md section 3 item 10).
 //
 // What runs here: the six attacked zones (Winterspring, Tanaris, Azshara, the Blasted Lands, the Eastern
@@ -52,9 +52,21 @@
 // attack likewise materializes when the player comes within 250 yd of a summoning spot (upstream's Pallid
 // walks the city whether anyone watches; here it then stays up until slain, and leaving the map or dropping
 // below 60 dismisses it unharmed, the attack still due), and its extra Flameshockers pick from the defenders
-// actually materialized near the player. Not in this stage: the Argent Dawn emissaries/champions (50/100/150
-// victories), the instance bosses, minion combat abilities beyond EventAI and the event quests - the item stays
-// Outstanding for those.
+// actually materialized near the player.
+//
+// Stage 5: the instance bosses of game event 81 ("Boss in instance activation", a plain database event
+// upstream, not hardcoded): Sever in Shadowfang Keep, Lady Falther'ess in Razorfen Downs, Revanchion in
+// Dire Maul, Lord Blackwood in Scholomance and Balzaphon in Stratholme, at their dumped spawns, for a
+// level 60 character only like the rest of the event here. Their kit is the database's own - creature_spells
+// lists and EventAI (Sever's enrage emote at 30%, Falther'ess's transform yell and aura drop on reaching
+// home, Balzaphon's fear at 30%) - carried in the pack's CAI1/CSPL/EVAI/EVSC rows. The event's sixth row
+// (guid 2350, Scorn of the Scarlet Monastery) has no creature spawn in the dump, so he does not appear;
+// upstream has the same hole. A boss materializes within ~130 yd like a camp and goes away beyond ~170
+// out of combat; killed, he stays dead for that instance save (instanceDone_, the scripted-boss lockout),
+// so a fresh instance brings him back - upstream's 7-day spawn time inside a saved instance amounts to
+// the same for a player. Not in this stage: the Argent Dawn emissaries/champions (50/100/150 victories,
+// stage 4), minion combat abilities beyond EventAI and the event quests - the item stays Outstanding
+// for those.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -77,6 +89,9 @@ constexpr uint32_t NPC_SKELETAL_SHOCKTROOPER = 16299, NPC_GHOUL_BERSERKER = 1614
 constexpr uint32_t NPC_LUMBERING_HORROR = 14697, NPC_BONE_WITCH = 16380, NPC_SPIRIT_OF_THE_DAMNED = 16379;
 constexpr uint32_t NPC_CULTIST_ENGINEER = 16230, NPC_SHADOW_OF_DOOM = 16143;
 constexpr uint32_t NPC_PALLID_HORROR = 16394, NPC_PATCHWORK_TERROR = 16382, NPC_FLAMESHOCKER = 16383;
+// stage 5: the event 81 instance bosses (their templates / spell lists / EventAI ride by these constants)
+constexpr uint32_t NPC_SEVER = 14682, NPC_LADY_FALTHERESS = 14686, NPC_REVANCHION = 14690,
+                   NPC_LORD_BLACKWOOD = 14695, NPC_BALZAPHON = 14684;
 constexpr uint32_t NPC_CRACKED_NECROTIC_CRYSTAL = 16431, NPC_FAINT_NECROTIC_CRYSTAL = 16531;
 constexpr uint32_t NPC_HIGHLORD_BOLVAR_FORDRAGON = 1748, NPC_LADY_SYLVANAS_WINDRUNNER = 10181;
 constexpr uint32_t ITEM_NECROTIC_RUNE = 22484;
@@ -169,6 +184,9 @@ void World::scourgeBuild() {
     scourgeBuilt_ = true;
     if (!data_) return;
     const auto& sp = data_->scourgeSpawns;
+    int boss = 0;
+    for (int i = 0; i < (int)sp.size() && boss < 5; ++i)
+        if (sp[i].event == 81 && !sp[i].isGo) scourgeBosses_[boss++].spawn = i;
     for (int z = 0; z < 6; ++z) {
         ScourgeZone& zone = scourgeZones_[z];
         for (int i = 0; i < (int)sp.size(); ++i) {
@@ -560,6 +578,13 @@ void World::scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs) {
 // npc_cultist_engineer::JustDied / ScourgeMinion::JustDied (the Shadow) / PallidHorrorAI::JustDied /
 // ScourgeMinion::JustDied (the Flameshocker)
 void World::scourgeDied(Entity& e, uint32_t nowMs) {
+    for (ScourgeBoss& b : scourgeBosses_) {   // stage 5: dead for this instance save (see the header)
+        if (!b.guid || b.guid != e.guid || b.spawn < 0 || !data_) continue;
+        auto& done = instanceDone_[data_->scourgeSpawns[(size_t)b.spawn].map];
+        if (std::find(done.begin(), done.end(), e.entry) == done.end()) done.push_back(e.entry);
+        b.guid = 0;
+        return;
+    }
     if (e.entry == NPC_FLAMESHOCKER) {
         for (ScourgeCity& city : scourgeCities_) {
             auto it = std::find(city.flameshockers.begin(), city.flameshockers.end(), e.guid);
@@ -778,6 +803,39 @@ void World::scourgeCityTick(uint32_t nowMs, int64_t unixNow) {
     }
 }
 
+// Stage 5: an event 81 boss stands in its instance for a level 60 character, materialized near the
+// player like a camp; leaving the map, dropping below 60 or walking away out of combat dismisses it
+// unharmed, and a kill locks it out of the instance save (scourgeDied).
+void World::scourgeBossTick(uint32_t nowMs) {
+    if (!data_ || !player_) return;
+    if (!scourgeBuilt_) scourgeBuild();
+    for (ScourgeBoss& b : scourgeBosses_) {
+        if (b.spawn < 0) continue;
+        const auto& sp = data_->scourgeSpawns[(size_t)b.spawn];
+        Entity* boss = b.guid ? entity(b.guid) : nullptr;
+        if (b.guid && !boss) b.guid = 0;   // gone some other way; it may materialize again
+        const float d = std::hypot(player_->x - sp.x, player_->y - sp.y);
+        const bool here = player_->level >= 60 && currentMap() == sp.map;
+        if (boss && boss->alive()) {
+            if (!here || (d > kCampVanish && !boss->victim)) {
+                scourgeDespawn(boss->guid, nowMs);
+                b.guid = 0;
+            }
+            continue;
+        }
+        if (boss || !here || d >= kCampAppear) continue;
+        const auto done = instanceDone_.find(sp.map);
+        if (done != instanceDone_.end() &&
+            std::find(done->second.begin(), done->second.end(), sp.entry) != done->second.end())
+            continue;   // already beaten in this instance save
+        if (Entity* e = summonCreature(sp.entry, sp.x, sp.y, sp.z, sp.o, 0, nowMs)) {
+            e->homeX = sp.x; e->homeY = sp.y; e->homeZ = sp.z; e->homeO = sp.o;
+            e->activePinned = true;
+            b.guid = e->guid;
+        }
+    }
+}
+
 void World::tickScourge(uint32_t nowMs) {
     if (!data_ || data_->scourgeSpawns.empty() || !player_) return;
     if (nowMs >= scourgeNextCheckMs_) {   // HardcodedEvents::GetNextUpdateDelay: 20 s
@@ -785,6 +843,7 @@ void World::tickScourge(uint32_t nowMs) {
         scourgeCheck(nowMs, (int64_t)std::time(nullptr));
     }
     scourgeCityTick(nowMs, (int64_t)std::time(nullptr));   // stage 3 (its own level/map gates)
+    scourgeBossTick(nowMs);                                // stage 5 (its own level/map gates)
     if (player_->level < 60) return;
     if (nowMs >= scourgeNextMatMs_) {
         scourgeNextMatMs_ = nowMs + 1000;

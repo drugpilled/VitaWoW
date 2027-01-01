@@ -1839,14 +1839,14 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
-            case fourcc("SCIN"): {   // the Scourge Invasion attacked zones' spawns (events 90-95, offline_scourge.cpp)
+            case fourcc("SCIN"): {   // the Scourge Invasion spawns (events 81 + 90-95, offline_scourge.cpp)
                 const uint32_t n = b.u32();
-                if (b.bad || n > 100000 || !b.plausible(n, 44)) { ok = false; break; }
+                if (b.bad || n > 100000 || !b.plausible(n, 45)) { ok = false; break; }
                 out.scourgeSpawns.clear();
                 out.scourgeSpawns.reserve(n);
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     WorldData::ScourgeSpawn sp;
-                    sp.event = b.u16(); sp.isGo = b.u8() != 0; sp.map = b.u8();
+                    sp.event = b.u16(); sp.isGo = b.u8() != 0; sp.map = b.u16();
                     sp.guid = b.u32(); sp.entry = b.u32();
                     sp.x = b.f32(); sp.y = b.f32(); sp.z = b.f32(); sp.o = b.f32();
                     for (float& r : sp.rot) r = b.f32();

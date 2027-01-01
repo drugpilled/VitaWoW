@@ -513,16 +513,17 @@ def drop_event_spawns(tables):
                 dropped_events.add(e)
         except (TypeError, ValueError):
             pass
-    # The Scourge Invasion's attacked zones (events 90-95): their spawns are dropped below like the other
-    # disabled events', but the offline core runs the event itself (offline_scourge.cpp), so the rows are kept
-    # aside for the SCIN section (build_scourge; add_scourge_invasion.py patches a shipped pack the same way).
+    # The Scourge Invasion's attacked zones (events 90-95) and its instance bosses (event 81): their spawns are
+    # dropped below like the other disabled events', but the offline core runs the event itself
+    # (offline_scourge.cpp), so the rows are kept aside for the SCIN section (build_scourge;
+    # add_scourge_invasion.py patches a shipped pack the same way).
     scourge = []
     for ev_table, sp_table, is_go in (("game_event_creature", "creature", 0),
                                       ("game_event_gameobject", "gameobject", 1)):
         spawns = {int(num(g(r, "guid"))): r for r in tables.get(sp_table, [])}
         for r in tables.get(ev_table, []):
             ev = int(num(g(r, "event")))
-            if ev not in (90, 91, 92, 93, 94, 95):
+            if ev not in (81, 90, 91, 92, 93, 94, 95):
                 continue
             sp = spawns.get(int(num(g(r, "guid"))))
             if sp:
@@ -550,10 +551,11 @@ def drop_event_spawns(tables):
 
 
 def build_scourge(tables, sec):
-    """SCIN: the Scourge Invasion attacked zones' spawns (game events 90-95, kept aside by drop_event_spawns):
-    u32 n, n x {u16 event, u8 is_go, u8 map, u32 guid, u32 entry, f32 x, y, z, o, f32 rot[4]}. The core
-    materializes a camp only while its zone is under attack (offline_scourge.cpp); the templates ride along
-    through the engine's own NPC_/summon scans and the gameobject set below."""
+    """SCIN: the Scourge Invasion attacked zones' spawns (game events 90-95) and its instance bosses (event 81,
+    kept aside by drop_event_spawns): u32 n, n x {u16 event, u8 is_go, u16 map, u32 guid, u32 entry, f32 x, y, z, o,
+    f32 rot[4]}. The core materializes a camp only while its zone is under attack and a boss only in its instance
+    (offline_scourge.cpp); the templates ride along through the engine's own NPC_/summon scans and the
+    gameobject set below."""
     rows = []
     for ev, is_go, sp in getattr(drop_event_spawns, "scourge", []):
         rot = [num(g(sp, f"rotation{i}")) for i in range(4)] if is_go else [0.0] * 4
@@ -564,7 +566,7 @@ def build_scourge(tables, sec):
     b = Bin()
     b.u32(len(rows))
     for ev, is_go, map_id, guid, entry, x, y, z, o, rot in rows:
-        b.u16(ev); b.u8(is_go); b.u8(map_id); b.u32(guid); b.u32(entry)
+        b.u16(ev); b.u8(is_go); b.u16(map_id); b.u32(guid); b.u32(entry)
         b.f32(x); b.f32(y); b.f32(z); b.f32(o)
         for v in rot:
             b.f32(v)

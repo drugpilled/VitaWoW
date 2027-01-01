@@ -863,8 +863,9 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
     // WoWVita: the holidays (GEVT): the events, which spawns each brings (> 0) or takes away (< 0) while it runs, the quests it
     // offers, the creatures it changes (by spawn index)
-    // The Scourge Invasion attacked zones' spawns (SCIN, game events 90-95; offline_scourge.cpp)
-    struct ScourgeSpawn { uint16_t event = 0; bool isGo = false; uint8_t map = 0; uint32_t guid = 0, entry = 0;
+    // The Scourge Invasion spawns (SCIN, game events 81 + 90-95; offline_scourge.cpp)
+    struct ScourgeSpawn { uint16_t event = 0; bool isGo = false; uint16_t map = 0;   // u16: instance maps pass 255 (stage 5)
+                          uint32_t guid = 0, entry = 0;
                           float x = 0, y = 0, z = 0, o = 0, rot[4] = {0, 0, 0, 0}; };
     std::vector<ScourgeSpawn> scourgeSpawns;
     std::vector<GameEventDef> gameEvents;
@@ -3228,6 +3229,18 @@ public:
         uint32_t yellMs = 0, guardMs = 0, summonMs = 0, guardScanMs = 0;
     };
     ScourgeCity scourgeCities_[2];
+    // stage 5: the instance bosses of event 81 (Sever, Lady Falther'ess, Revanchion, Lord Blackwood,
+    // Balzaphon; Scorn's spawn row has no creature in the dump, upstream's hole too)
+    struct ScourgeBoss {
+        int spawn = -1;                                 // index into data_->scourgeSpawns (event 81)
+        uint64_t guid = 0;
+    };
+    ScourgeBoss scourgeBosses_[5];
+    bool scourgeBossUp(uint32_t entry) const {
+        for (const ScourgeBoss& b : scourgeBosses_)
+            if (b.guid && data_ && b.spawn >= 0 && data_->scourgeSpawns[(size_t)b.spawn].entry == entry) return true;
+        return false;
+    }
     bool scourgeBuilt_ = false;
     uint32_t scourgeNextCheckMs_ = 0, scourgeNextMatMs_ = 0;
     void scourgeBuild();                                 // group SCIN spawns into zones / necropolises / camps
@@ -3248,6 +3261,7 @@ private:
     void scourgeCampDied(int zone, int camp, uint32_t nowMs, int64_t unixNow);
     void scourgeMaterialize(uint32_t nowMs);
     void scourgeCityTick(uint32_t nowMs, int64_t unixNow);   // stage 3: the Pallid Horror city attacks
+    void scourgeBossTick(uint32_t nowMs);                // stage 5: the event 81 instance bosses
     void scourgeDematerializeZone(int zone, uint32_t nowMs);
     void scourgeDespawn(uint64_t guid, uint32_t nowMs);
 public:

@@ -147,7 +147,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: stage 1 built 2027-01-01
    (branch parity/r15-scourge, test ONLY_SCOURGE; detail and what remains in section 3, item 10), stage 2 (Cultist
-   Engineers and the Shadow of Doom ritual) built 2027-01-01 (branch parity/r18-scourge2).
+   Engineers and the Shadow of Doom ritual) built 2027-01-01 (branch parity/r18-scourge2), stage 5 (the event 81
+   instance bosses) built 2027-01-01 (branch parity/r21-scourge5).
 9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
    + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
    left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
@@ -416,10 +417,19 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     up to 30 (those fade after a minute out of combat), Flameshocker touch/revenge, guards and bosses turning
     on sight, and on death its Flameshockers killed, a Cracked/Faint Necrotic Crystal left, Bolvar's or
     Sylvanas's all-clear, and the next attack rolled 45-60 min. The attack materializes when the player nears
-    a summoning spot, like the camps. Still Outstanding (later stages): the Argent Dawn
+    a summoning spot, like the camps. Stage 5 DONE 2027-01-01 (branch parity/r21-scourge5, test
+    ONLY_SCOURGE): the instance bosses of event 81 ("Boss in instance activation", a plain database event
+    upstream, not hardcoded) - Sever (Shadowfang Keep), Lady Falther'ess (Razorfen Downs), Revanchion (Dire
+    Maul), Lord Blackwood (Scholomance) and Balzaphon (Stratholme) at their dumped spawns, level 60 only like
+    the rest of the event here, with their database kit (creature_spells lists, EventAI: Sever's enrage emote
+    at 30%, Falther'ess's transform yell and aura drop on reaching home, Balzaphon's fear at 30%; template
+    auras, equipment and loot tables in the pack). The event's sixth row (guid 2350, Scorn of the Scarlet
+    Monastery) has no creature spawn in the dump, so he does not appear - upstream has the same hole. A boss
+    materializes near the player like a camp; killed, he stays dead for that instance save (instanceDone_),
+    so a fresh instance brings him back. Still Outstanding (later stages): the Argent Dawn
     emissaries and champions at 50/100/150 victories (events 96-99, their gossip and world-state counts; the map
-    icons and the storm weather over an attacked zone are not modelled yet either), the instance bosses of event
-    81, minion combat abilities beyond their EventAI, and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295,
+    icons and the storm weather over an attacked zone are not modelled yet either),
+    minion combat abilities beyond their EventAI, and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295,
     9299-9304, 9310, 9341, 9343 and the Argent Dawn turn-ins 9094, 9317-9321, 9333-9337), which need that machinery
     (and pack rows) to be completable.
 11. iCoke promotion vouchers (8021-8026, 9273, 9353), test quests (7681, 7682, 8274), "Anthion's Parting Words" 9030 (a stray

@@ -718,6 +718,144 @@ static int mobsTests(const WorldData& data) {
         }
         w.setPosition(*w.player(), sx, sy, sz, 0);
     }
+    {   printf("\n== Blackrock Depths: TYPE_NAGMARA in the instance save ==\n");
+        // the event above finished: instance_blackrock_depths keeps TYPE_NAGMARA (32) in
+        // its saved encounter slots, and only DONE is written out upstream
+        CHECK(w.instData_[230][32] == 3, "TYPE_NAGMARA is DONE in the instance data (%u)", w.instData_[230][32]);
+        w.instanceResetAt_[230] = h.now + 1800000;
+        const auto saved = w.exportInstances(h.now, 2000000000);
+        bool carried = false;
+        for (const SavedInstance& si : saved) if (si.map == 230)
+            for (const auto& [t, v] : si.data) carried = carried || (t == 32 && v == 3);
+        CHECK(carried, "the exported instance save carries TYPE_NAGMARA DONE");
+        // a fresh session loading that save: the bar door stands open again
+        w.instData_.erase(230);
+        w.nagmara_ = World::NagmaraEvent();
+        Entity* door = w.summonObject(170571, 887.6f, -222.4f, -49.2f, 0, 600000, h.now);
+        CHECK(door != nullptr, "the bar door stands");
+        if (door) {
+            const uint64_t gd = door->guid;
+            door->goState = 1;   // closed
+            w.importInstances(saved, h.now, 2000000000, 0);
+            h.run(400); keepAlive();
+            door = w.entity(gd);
+            CHECK(door && door->goState == 0, "a restored TYPE_NAGMARA DONE re-opens the bar door");
+            door->despawnMs = h.now + 1;
+        }
+        // Load: an IN_PROGRESS slot comes back NOT_STARTED
+        w.instData_[230][32] = 1;
+        w.nagmara_ = World::NagmaraEvent();
+        h.run(400); keepAlive();
+        CHECK(w.instData_[230][32] == 0, "a loaded IN_PROGRESS TYPE_NAGMARA resets to NOT_STARTED (%u)", w.instData_[230][32]);
+        // SPECIAL survives a load and Rocknot starts the walk from it
+        Entity* nag = w.summonCreature(9500, 880.0f, -186.0f, -43.4f, 0, 0, h.now);
+        Entity* rock = w.summonCreature(9503, 891.198f, -197.924f, -43.62f, 0, 0, h.now);
+        CHECK(nag && rock, "Nagmara and Rocknot again");
+        if (nag && rock) {
+            const uint64_t gn = nag->guid, gr = rock->guid;
+            w.instData_[230][32] = 4;   // SPECIAL
+            h.run(600); keepAlive();
+            CHECK(w.nagmara_.walking && w.instData_[230][32] == 1,
+                  "a loaded SPECIAL starts Rocknot's walk and turns IN_PROGRESS (walking %d, data %u)",
+                  (int)w.nagmara_.walking, w.instData_[230][32]);
+            if (Entity* e2 = w.entity(gn)) e2->despawnMs = h.now + 1;
+            if (Entity* e2 = w.entity(gr)) e2->despawnMs = h.now + 1;
+            h.run(300); keepAlive();
+        }
+        w.nagmara_ = World::NagmaraEvent();
+        w.instData_[230][32] = 3;
+    }
+    {   printf("\n== Azshara: Maws (mob_maws) ==\n");
+        CHECK(data.creature(15571) != nullptr, "Maws is in the pack");
+        for (uint32_t sp : {19812u, 25743u, 25744u})
+            CHECK(data.spellInfo(sp) != nullptr, "Maws spell %u is in the pack", sp);
+        CHECK(data.texts.count(11160) != 0, "his death broadcast 11160 is in the pack");
+        Entity* pp = w.player();
+        const float sx = pp->x, sy = pp->y, sz = pp->z;
+        pp->x = 3540.0f; pp->y = -6647.0f; pp->z = -7.5f;
+        Entity* maws = w.summonCreature(15571, 3561.725f, -6647.204f, -7.5f, 0, 0, h.now);   // ronde point 1
+        CHECK(maws != nullptr, "Maws stands at the maelstrom");
+        if (maws) {
+            const uint64_t g = maws->guid;
+            maws->reactState = 0;   // passive for the patrol leg: nobody pulls him yet
+            maws->keepFar = true;
+            h.run(400); keepAlive();
+            maws = w.entity(g);
+            CHECK(maws && w.maws_[g].init && w.maws_[g].lastWp == 2 &&
+                  std::fabs(w.brain(*maws, h.now).scriptX - 3569.491f) < 0.1f,
+                  "Reset sends him to ronde point 2 (wp %d)", w.maws_[g].lastWp);
+            bool advanced = false;
+            for (int t = 0; t < 400 && !advanced; ++t) {
+                h.run(100); keepAlive();
+                advanced = w.maws_[g].lastWp >= 3;
+            }
+            CHECK(advanced, "the patrol ronde advances point to point (wp %d)", w.maws_[g].lastWp);
+            maws = w.entity(g);
+            // the pull: the patrol gives way, the script timers run
+            maws->reactState = 2;
+            pp = w.player(); pp->x = maws->x - 12.0f; pp->y = maws->y; pp->z = maws->z;
+            w.sendAt(*maws, *pp);
+            h.run(400); keepAlive();
+            maws = w.entity(g);
+            CHECK(maws && w.maws_[g].inCombat && w.brain(*maws, h.now).scriptMove == 0,
+                  "a victim puts him in combat and ends the patrol point");
+            CHECK(w.maws_[g].frenzyAt > h.now + 20000 && w.maws_[g].rampageAt >= h.now + 19000,
+                  "the timers were frozen on patrol: Frenzy 25 s and Rampage urand(20, 120) s from the pull");
+            // Frenzy on its timer, not the extracted list's
+            w.maws_[g].frenzyAt = h.now; w.maws_[g].rampageAt = h.now + 600000; w.maws_[g].darkWaterAt = h.now + 600000;
+            h.run(600); keepAlive();
+            maws = w.entity(g);
+            CHECK(maws && (w.hasAuraFrom(*maws, 19812) ||
+                  (w.spellStateIf(*maws) && w.spellStateIf(*maws)->castSpell == 19812)),
+                  "Frenzy lands on the script timer");
+            CHECK(w.maws_[g].frenzyAt > h.now + 20000 && w.maws_[g].frenzyAt <= h.now + 25000,
+                  "and rearms at 25 s");
+            // Rampage at his victim
+            pp = w.player(); pp->maxHp = 2000000000; pp->hp = 2000000000;
+            maws = w.entity(g);
+            pp->x = maws->x - 15.0f; pp->y = maws->y; pp->z = maws->z;
+            const int32_t hpBefore = pp->hp;
+            w.maws_[g].rampageAt = h.now; w.maws_[g].frenzyAt = h.now + 600000;
+            h.run(1200); keepAlive();
+            maws = w.entity(g); pp = w.player();
+            CHECK(pp->hp < hpBefore || (maws && std::hypot(maws->x - pp->x, maws->y - pp->y) < 6.0f),
+                  "Rampage charges his victim (hp %d -> %d)", hpBefore, pp->hp);
+            CHECK(w.maws_[g].rampageAt >= h.now + 19000, "Rampage rearms at urand(20, 120) s");
+            // under 20 %: phase two, Dark Water every 15 s, Frenzy every 15 s
+            maws = w.entity(g);
+            maws->hp = (int32_t)(maws->maxHp / 10);
+            pp = w.player(); pp->x = maws->x - 5.0f; pp->y = maws->y; pp->z = maws->z;
+            pp->hp = 2000000000;
+            const int32_t hp2 = pp->hp;
+            w.maws_[g].rampageAt = h.now + 600000; w.maws_[g].frenzyAt = h.now + 600000;
+            h.run(400); keepAlive();
+            CHECK(w.maws_[g].phaseTwo, "under 20 %% he is in phase two");
+            CHECK(w.maws_[g].darkWaterAt > h.now + 10000 && w.maws_[g].darkWaterAt <= h.now + 15000,
+                  "Dark Water's 15 s only starts counting in phase two");
+            w.maws_[g].darkWaterAt = h.now;
+            h.run(800); keepAlive();
+            maws = w.entity(g); pp = w.player();
+            CHECK(pp->hp < hp2 || (maws && w.spellStateIf(*maws) && w.spellStateIf(*maws)->castSpell == 25743),
+                  "Dark Water goes off in phase two (hp %d -> %d)", hp2, pp->hp);
+            CHECK(w.maws_[g].frenzyMax == 15000 && w.maws_[g].rampageMax == 12000,
+                  "phase two timers: Frenzy 15 s, Rampage 12 s");
+            // 30 s without taking damage: he leaves combat and resumes the ronde
+            maws = w.entity(g);
+            maws->reactState = 0;
+            pp = w.player(); pp->x = maws->x - 80.0f; pp->y = maws->y;
+            w.maws_[g].lastHp = maws->hp;
+            w.maws_[g].leaveAt = h.now;
+            h.run(400); keepAlive();
+            maws = w.entity(g);
+            CHECK(maws && !w.maws_[g].inCombat && !maws->victim && w.brain(*maws, h.now).scriptMove == 1,
+                  "30 s untouched, he resets and resumes the patrol");
+            // JustDied: the broadcast, and his state is gone
+            maws = w.entity(g);
+            maws->hp = 0; w.onDeath(*maws, *w.player(), h.now);
+            CHECK(w.maws_.count(g) == 0, "his death clears the script state (broadcast 11160 sent)");
+        }
+        w.setPosition(*w.player(), sx, sy, sz, 0);
+    }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

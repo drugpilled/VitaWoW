@@ -3208,12 +3208,25 @@ public:
     struct NagmaraEvent {
         uint8_t phase = 0;            // npc_mistress_nagmaraAI::m_uiPhase
         bool walking = false, done = false, arrived = false;   // Rocknot's second walk; TYPE_NAGMARA == DONE
+        bool doorRestored = false;   // a restored DONE has re-opened the bar door this entry
         uint64_t nagmara = 0, rocknot = 0;
         uint32_t timerAt = 0, walkAt = 0;
         int walkIdx = -1;
     } nagmara_;
     void nagmaraStart(Entity& nag, uint32_t nowMs);
     void tickNagmara(uint32_t nowMs);
+    // offline_mobs_wild.cpp: Maws (mob_maws, Azshara) - his patrol ronde, Rampage / Frenzy /
+    // Dark Water timers, the under-20 % phase and the 30 s no-damage leave-combat reset
+    struct MawsAux {
+        bool init = false, inCombat = false, phaseTwo = false;
+        int lastWp = 2;               // LastWayPoint (the constructor's 2)
+        int32_t lastHp = 0;           // DamageTaken, seen as a health drop between ticks
+        uint32_t rampageAt = 0, rampageMax = 120000, frenzyAt = 0, frenzyMax = 25000;
+        uint32_t darkWaterAt = 0, leaveAt = 0, outSince = 0;   // timers only tick in combat upstream
+    };
+    std::unordered_map<uint64_t, MawsAux> maws_;
+    void tickMaws(uint32_t nowMs);
+    void mawsDied(Entity& e, uint32_t nowMs);
     const char* mobsWildGossipText(const Entity& e) const;
     bool mobsWildGossipSelect(Entity& e, uint32_t nowMs);
     void mobsWildQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs);

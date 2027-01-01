@@ -267,8 +267,30 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             r = false;
             if (scriptedMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
             break;
-        case 18: {   // INSTANCE_SCRIPT (remainders 55: Blackwing Lair's scepter conditions 55/56)
-            r = true;
+        case 13: {   // CANT_PATH_TO_VICTIM (parity r12): chasing a victim it cannot reach. Upstream asks the chase
+                     // generator's path; offline the proxy is the unreachable clock (offline_creature_ai.cpp, N6) -
+                     // it runs only while a chase makes no progress away from the victim. No victim: false, as upstream.
+            r = false;
+            if (source && source->victim) {
+                const auto bit = brains_.find(source->guid);
+                r = bit != brains_.end() && bit->second.unreachableMs > 0;
+            }
+            break;
+        }
+        case 32: {   // LAST_WAYPOINT (parity r12): the source creature's last reached waypoint. Upstream compares
+                     // value1 against it (0: ==, 1: value1 >= last, 2: value1 <= last - Conditions.cpp, note the
+                     // direction is upstream's own, not the header's). No brain / no path yet: last is 0, as upstream.
+            int64_t last = 0;
+            if (source) { const auto bit = brains_.find(source->guid); if (bit != brains_.end()) last = bit->second.lastWaypoint; }
+            r = c.v[1] == 0 ? c.v[0] == last : c.v[1] == 1 ? c.v[0] >= last : c.v[1] == 2 ? c.v[0] <= last : false;
+            break;
+        }
+        case 18: {   // INSTANCE_SCRIPT: the instance script's own check (CheckConditionCriteriaMeet). Upstream
+                     // returns false when the map has no instance script or it does not implement the id - the
+                     // old fail-open true let every unimplemented row pass. The pack carries seven rows:
+                     // Blackwing Lair's scepter (55/56), Zul'Gurub's Thekal (14509/14510) and three Temple of
+                     // Ahn'Qiraj encounter-DONE rows (717/718/15727: value2 4 Twins, 8 Ouro, 5 C'Thun).
+            r = false;
             if (c.v[0] == 469 && (c.v[1] == 1 || c.v[1] == 2)) {
                 const auto m = instData_.find(469);
                 const uint32_t run = m != instData_.end() && m->second.count(9) ? m->second.at(9) : 0;
@@ -276,10 +298,38 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
                 const uint64_t champion = m64 != instData64_.end() && m64->second.count(24) ? m64->second.at(24) : 0;
                 r = c.v[1] == 1 ? (run == 2 && champion != 0)                                   // CONDITION_SCEPTER_FAIL: the desk letter, for everyone
                                 : (run == 3 && champion != 0 && player_ && champion == player_->guid);   // WIN: the shard, champion only
+            } else if (c.v[0] == 309 && (c.v[1] == 1 || c.v[1] == 2) && currentMap() == 309) {
+                // instance_zulgurub: 1 = a brother alive and standing can resurrect, 2 = one lies feigning
+                // (stand state dead) needing it. Upstream also waits 10 s after
+                // the feign and after the last resurrect start; the engine's hand port owns that timing
+                // (zgThekalReviveAt) and conditionMet carries no clock, so the wait is not re-checked here.
+                bool canRez = false, needsRez = false;
+                for (const Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || o.summoned) continue;
+                    if (o.entry != 14509 && o.entry != 11347 && o.entry != 11348) continue;
+                    if (o.standState == 7) needsRez = true; else canRez = true;
+                }
+                r = c.v[1] == 1 ? canRez : needsRez;   // (no casting-spell state to check here: the hand port's timer prevents a double resurrect)
+            } else if (currentMap() == 531 && c.v[1] >= 0 && c.v[1] < 10) {
+                // instance_temple_of_ahnqiraj: encounter slot == DONE (3). The engine does not keep AQ40's
+                // slots in instData_ for every boss, so a slot also counts done when its boss is recorded
+                // beaten for this instance (instanceDone_) - Twins need both emperors.
+                const auto m = instData_.find(531);
+                r = m != instData_.end() && m->second.count((uint32_t)c.v[1]) && m->second.at((uint32_t)c.v[1]) == 3;
+                if (!r) {
+                    const auto done = instanceDone_.find(531);
+                    auto beaten = [&](uint32_t entry) {
+                        return done != instanceDone_.end() &&
+                               std::find(done->second.begin(), done->second.end(), entry) != done->second.end();
+                    };
+                    if (c.v[1] == 4) r = beaten(15275) && beaten(15276);        // TYPE_TWINS
+                    else if (c.v[1] == 5) r = beaten(15727);                   // TYPE_CTHUN
+                    else if (c.v[1] == 8) r = beaten(15517) || (m != instData_.end() && m->second.count(15517) && m->second.at(15517) == 3);   // TYPE_OURO
+                }
             }
             break;
         }
-        default: r = true; break;   // 13 cant-path (no pathing state), 32 last waypoint (semantics unverified): no gate offline
+        default: r = true; break;   // (a type the pack does not carry: no gate offline)
     }
     if (c.flags & 0x1) r = !r;   // CONDITION_FLAG_REVERSE_RESULT
     return r;
@@ -553,17 +603,26 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     EscortRun r;
     r.npc = npc.guid;
     r.quest = d.quest;
+    // parity r12 (the generic escort's missing Start hooks, named where the pack cannot carry them):
+    // Keeper Remulos on "The Nightmare Manifests" (8736) sets SetMaxPlayerDistance(0) - the range check is
+    // off, he walks whether or not you keep up; Therylune (945) and Daphne Stilwell (1651) start with
+    // bInstantRespawn, so they are back at their spawn the moment the escort ends.
+    r.maxPlayerDist = kEscortMaxPlayerDist;
+    if (npc.entry == 11832 && d.quest == 8736) r.maxPlayerDist = 0;
+    if ((npc.entry == 3584 && d.quest == 945) || (npc.entry == 6182 && d.quest == 1651)) r.instantRespawn = true;
     r.def = &d;
     r.faction = npc.faction;
     r.npcFlags = npc.npcFlags;
     r.homeX = npc.homeX; r.homeY = npc.homeY; r.homeZ = npc.homeZ; r.homeO = npc.homeO;
     escorts_.push_back(r);
+    npc.keepFar = true;   // an escortee is an active object upstream: the world keeps it however far the player strays (Remulos walks on)
     npc.npcFlags = 0;   // (UNIT_NPC_FLAG_NONE while it walks)
     emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
     // the escortee's faction: script_escort_data's FACTION_ESCORT_* template when the pack carries it
     // (neutral escorts stay neutral to both sides), else the player's own side
     npc.faction = currentMap() == 230 && (npc.entry == 9023 || npc.entry == 9682) && (d.quest == 4322 || d.quest == 0)
-        ? 11 : (d.faction && data_ && data_->factionTpl(d.faction) ? d.faction : player_->faction);
+        ? 11 : npc.entry == 5391 && data_ && data_->factionTpl(495) ? 495   // Galen Goodward: SetFactionTemporary(495)
+        : (d.faction && data_ && data_->factionTpl(d.faction) ? d.faction : player_->faction);
     emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
     Brain& b = brain(npc, nowMs);
     b.path = &d.path;
@@ -585,6 +644,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
     if (!run || !run->def) return;
     const EscortDef& d = *run->def;
     const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
+    if (auto bit = brains_.find(npc.guid); bit != brains_.end()) bit->second.lastWaypoint = (int)pid;   // CONDITION_LAST_WAYPOINT
     const uint64_t self = npc.guid;
     escortsPointReached(npc, pid, nowMs);   // (Arko'narin's chest, her change, Trey; offline_escorts.cpp)
     if (!entity(self)) return;
@@ -650,6 +710,7 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs, bool stay) {
     else if (success) { if (!r.completed && !r.completionPointPassed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
     else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     if (!npc) return;
+    npc->keepFar = false;
     if (kdMap(currentMap())) kdEscortEnded(*npc, success, nowMs);
     auto bit = brains_.find(npc->guid);
     if (bit != brains_.end()) { bit->second.path = nullptr; bit->second.pathOnce = false; bit->second.escortQuest = 0; }
@@ -663,7 +724,11 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs, bool stay) {
                           // stood, a quest giver again (a summoned escortee returns at once, as before)
         npc->victim = npc->target = 0;
         npc->threatCount = 0;
-        if (!despawnUntilRespawn(*npc, nowMs)) {
+        if (r.instantRespawn) {   // Start's bInstantRespawn: Respawn() at once, not the database timer
+            respawn(*npc, nowMs);
+            brains_.erase(npc->guid);
+            chase_.erase(npc->guid);
+        } else if (!despawnUntilRespawn(*npc, nowMs)) {
             respawn(*npc, nowMs);
             brains_.erase(npc->guid);
             chase_.erase(npc->guid);
@@ -687,7 +752,9 @@ void World::tickEscorts(uint32_t nowMs) {
         // near, but the player-distance check below still resets it once they leave: UpdateAI calls
         // JustDied + ResetEscort whether or not the quest is still in the log)
         const bool fighting = npc->victim != 0;
-        if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
+        if (fighting && !r.fighting && npc->entry == 5391)   // Galen Goodward's Aggro: one of his two attacked lines, always
+            aiSay(*npc, rng_.below(2) ? 1628 : 1629, -1, entity(npc->victim));
+        else if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
             aiSay(*npc, (int32_t)r.def->aggroTexts[rng_.below((uint32_t)r.def->aggroTexts.size())], -1, entity(npc->victim));
         r.fighting = fighting;
         if (!fighting) {
@@ -697,10 +764,10 @@ void World::tickEscorts(uint32_t nowMs) {
             const bool returning = npc->threatCount > 0 || (bit != brains_.end() && bit->second.evading);
             // remainders 21: the range check runs on its own 1 s timer (m_uiPlayerCheckTimer), not
             // every tick - stepping out and back inside the second does not fail the escort
-            if (!returning && nowMs >= r.nextRangeCheckMs) {
+            if (!returning && r.maxPlayerDist > 0 && nowMs >= r.nextRangeCheckMs) {   // (maxPlayerDist 0: no range check, as upstream)
                 r.nextRangeCheckMs = nowMs + 1000;
-                bool near = escortWithin(*npc, *player_, kEscortMaxPlayerDist);
-                for (Entity* b : bots_) near = near || (b && escortWithin(*npc, *b, kEscortMaxPlayerDist));
+                bool near = escortWithin(*npc, *player_, r.maxPlayerDist);
+                for (Entity* b : bots_) near = near || (b && escortWithin(*npc, *b, r.maxPlayerDist));
                 // (the check is on the escorted player, not the quest: a questless escort - the Disciple
                 // of Naralex - resets too; failQuest finds nothing after an abandon: no fail, just the reset)
                 if (!near) { endEscort(i, false, nowMs); continue; }

@@ -2453,6 +2453,7 @@ void World::openBossDoors(uint32_t creatureEntry) {
 }
 
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    if (e.entry == 15612 || e.entry == 15620) silDied(e, nowMs);   // parity scripts: Krug Skullsplit's event
     if (e.entry == 12921) mobsDied(e, nowMs);   // parity scripts: the Enraged Foulweald
     if (e.entry == 10556 || e.entry == 11447 || e.entry == 15047) worldScriptsDied(e, nowMs);   // parity scripts: peon / Mushgog / pile
     if (e.entry == 16232 || e.entry == 16226) mobsEplDied(e, nowMs);   // parity scripts: the Eastern Plaguelands caravan

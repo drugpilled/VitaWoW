@@ -4,7 +4,7 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 56, GAP 11, GAP (minor) 2, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 58, GAP 9, GAP (minor) 2, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
@@ -44,11 +44,11 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_caravan_mule` | 16232 | EPL Caravan mule: passive until attacked; the whole caravan turns hostile together | no script | PORTED |
 | `npc_cork_gizelton` | 11625 | Cork Gizelton (Desolace): caravan escort | item 3 in PARITY_REMAINING | GAP |
 | `npc_enraged_foulweald` | 12921 | Ashenvale Enraged Foulweald (Totem Mound event): Corrupted Strength, walks to Karang's banner and destroys it | no script | PORTED |
-| `npc_Geologist_Larksbane` | 15183 | Silithus Geologist Larksbane: the Field Duty / crystal quest talk, ~15 timed lines and the crystal objects | no script | GAP |
+| `npc_Geologist_Larksbane` | 15183 | Silithus Geologist Larksbane: the Field Duty / crystal quest talk, ~15 timed lines and the crystal objects | no script | PORTED (offline_mobs_silithus.cpp; the prisms' GameObject::Use is a spell-less trap: nothing to show) |
 | `npc_guard_didier` | 16226 | EPL Guard Didier: when the mule dies he walks home, says and leaves | no script | PORTED |
 | `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | PORTED |
 | `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | PORTED 2026-12-31: offline_world_scripts.cpp (Will of Hakkar 24178 on the nearest player within 5 yd, zone combat, dies once the charm is gone; a charmed companion turns, the player keeps their hands); spell added to the pack; a script's cast checks only the target's targetability (`canCastOn`, as upstream), so the not-selectable pile can still cast on the player while `canAttack` stays symmetric for AI/melee. The dump has no spawn of 15047, so it is tested by summoning it | PORTED |
-| `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | GAP |
+| `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | PORTED (offline_mobs_silithus.cpp, with mob_HiveRegal_HunterKiller 15620 and npc_Shai 15615; Merok's AI is commented out upstream) |
 | `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
 | `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | PORTED |
 | `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |

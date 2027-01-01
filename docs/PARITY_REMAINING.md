@@ -35,14 +35,11 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    `spirit_of_naxxramas_ai` (Shadow Bolt Volley from the spell list, Portal of Shadows), `naxxramas_plague_slime_ai` (colours, scale 2,
    call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
    (Argent Dawn craft tree and Handbook), `mob_qiraji_mindslayer` (spell list and Mana Burn on death); extractor key bug fixed
-   (`add_boss_script_casts.py` patches the pack). Not done: the slimes' UpdateEntry (only the look changes), Omarion's hello laugh,
-   the spirit's summoner visual 28383; the extractor's other re-keyed scripts: DONE 2027-01-01 (parity/r3-rest): `add_boss_script_casts.py` now gives the timed casts of the nine
+   (`add_boss_script_casts.py` patches the pack). The slimes' UpdateEntry, Omarion's hello laugh and the spirit's
+   summoner visual 28383 are DONE 2027-01-01 (r5, below); the extractor's other re-keyed scripts: DONE 2027-01-01 (parity/r3-rest): `add_boss_script_casts.py` now gives the timed casts of the nine
    re-keyed scripts (npc_watchman_doomgrip, npc_death_talon, npc_solenor, npc_simone_seductress, npc_twilight_corrupter; boss_arlokk and
    npc_reste_mana are fully the engine's port, ward_zumrah is a totem, npc_pallid_horror has no creature in the pack) to the shipped pack,
    with `tools/offline_data/test_add_boss_script_casts.py`; their aggro / death lines (EventAI texts) still arrive only with a full rebuild.
-   STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
-   `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
-   AQ mobs and the quest NPCs and objects marked GAP in the triage table.
    DONE 2027-01-01 (mobs worker; `offline_mobs*.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_mobs_data.py`): beached sea creatures' items,
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
@@ -73,13 +70,28 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever) and the Mission: Possible mobs (7288, 7307, 7308,
    7310). NOT done / approximations: Rocknot's own quest-4295 barrel walk and Phalanx (no one starts his path except the potion); the event
    state is kept for the session, not in the instance save. Nothing has run on a Vita.
-   STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
    and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
    `go_herod_lever` (toggles Herod's door 101854, which also still opens at his death) and `mob_annora` (invisible and
    immune until the 7078 scorpions within 30 yd are dead, then walks out; her immune flags stay, as upstream never
    clears them). Not ported: the Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`).
+   DONE 2027-01-01 (r5, branch parity/r5-scripts, test ONLY_NAXX, pack spell 29153 + coloured-slime factions via tools/offline_data/add_naxx_trash.py): the
+   Naxxramas trash the triage scan had missed because their names sat in instance_naxxramas.cpp -
+   `naxxramas_gargoyle_ai` (16168 Stoneskin / 16446 Plagued: an idle 16168 stands in stoneform 29153, not
+   selectable, stealth detection up, wakes for a player within 17 yd in sight who is not feigning or
+   unattackable; Acid Volley 29325 first in 2.8-6.5 s then every 8 s, db guid 88095 exempt; Stoneskin 28995
+   under 30 % with the strange-noise line 10755; it evades if it leaves the plague wing) with
+   `spell_gargoyle_stoneform`, and `toxic_tunnel_ai` (16400: never attacks, poison aura 28370 kept up every
+   5 s, evades 5 s after entering combat); plus the r2 leftovers - the plague slimes' UpdateEntry (the named
+   slime's faction / damage / swing, health percent kept), Omarion's laugh on hello, the Spirit's 28383
+   summoner visual (visual only, no second portal), and `go_sapphiron_birth` (using the bones 181356 starts
+   the 22 s birth and the bones go; the proximity start stays as a fallback because the pack template is a
+   trap, so a use cursor on device is unproven). The triage table's five GAP rows were the escorts of items
+   1-4, already done; they now read PORTED. STILL OPEN in item 5: `go_bay_of_storms` (GAP minor: template
+   and summon spell absent, client ignores custom GO animation ids) and the approximations named above
+   (dragons' event 66 rotation, the 48949 student, Rocknot's barrel walk, the suppression stealth
+   exclusion, Krug's gossip pages). Nothing has run on a Vita.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

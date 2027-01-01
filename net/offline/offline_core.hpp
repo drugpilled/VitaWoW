@@ -2502,9 +2502,11 @@ public:
     void tickNaxx2(uint32_t nowMs);
     void tickNaxxTrash(uint32_t nowMs);   // parity r2: the maggots, the Shadow Fissure, the Spirit, the plague slimes, the Dark Touched Warriors
     void anubDoorFirstUse(Entity& go, uint32_t nowMs);   // go_anub_door
+    bool sapphironBirthUse(Entity& go, uint32_t nowMs);   // go_sapphiron_birth: OnUse starts the birth (TYPE_SAPPHIRON SPECIAL)
     // mob_craftsman_omarion (instance_naxxramas.cpp): what the gossip tree asks of the player, and what a pick does
     bool omarionCraftOption(uint16_t skill, uint32_t learnSpell, uint32_t knowSpell, uint8_t minRank, uint32_t nowMs);   // LearnCraftIfCan
     bool omarionBook(uint32_t nowMs);   // the Handbook (22719), once
+    void creatureEmote(Entity& e, uint32_t emote) { emit(SimEvent::Emote, e.guid, 0, emote, 0, 0, 0); }   // HandleEmote (one-shot)
     bool runesDoused() const;
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);

@@ -509,7 +509,8 @@ constexpr uint32_t NPC_UNSTABLE_CORPSE = 10480, NPC_REANIMATED_CORPSE = 10481, N
 constexpr uint32_t SPELL_DARK_PLAGUE_AURA = 12038, SPELL_FULL_HEAL = 17683, SPELL_EXPLOSION = 17689, SPELL_PROJECTION_LEECH = 17652,
                    SPELL_STUDENT_TRANSFORM = 18115, SPELL_EGAN_BLASTER = 17368, SPELL_SOUL_FREED = 17370, SPELL_HAUNTING_PHANTOM = 16336,
                    SPELL_SLAP = 6754, SPELL_CANNON_FIRE = 17278;
-constexpr uint32_t QUEST_RESTLESS_SOUL = 5282;
+constexpr uint32_t QUEST_RESTLESS_SOUL = 5282, GO_DAWNS_GAMBIT = 177304;
+constexpr int32_t VECTUS_SPEECH_GAMBIT = 6883;
 constexpr uint32_t CF_TRIGGERED_ = 0x2u, CF_AURA_NOT_PRESENT_ = 0x20u;
 constexpr uint32_t UF_FACTION = 35, UF_HEALTH_ = 22, UF_DYNAMIC_FLAGS = 143, UF_EMOTE_STATE = 148;
 constexpr uint32_t DYNFLAG_DEAD = 0x20;
@@ -524,7 +525,7 @@ void World::tickGhosts(uint32_t nowMs) {
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3 || !e.alive()) continue;
         const uint32_t en = e.entry;
-        if (scholo ? (en != NPC_UNSTABLE_CORPSE && en != NPC_REANIMATED_CORPSE && en != NPC_STUDENT)
+        if (scholo ? (en != NPC_UNSTABLE_CORPSE && en != NPC_REANIMATED_CORPSE && en != NPC_STUDENT && en != NPC_VECTUS)
                    : (en != NPC_RESTLESS_SOUL && en != NPC_SPECTRAL_CITIZEN && en != NPC_GHOSTLY_CITIZEN && en != NPC_FREED_SOUL))
             continue;
         auto ins = ghost_.try_emplace(e.guid);
@@ -593,6 +594,40 @@ void World::tickGhosts(uint32_t nowMs) {
                         if (o.used && o.objType == 3 && o.alive() && o.entry == NPC_STUDENT && std::hypot(o.x - e.x, o.y - e.y) <= 100.0f) hostile(o);
                     if (Entity* m = nearestOfEntry(NPC_MARDUK, e.x, e.y, 100.0f)) hostile(*m);
                     if (Entity* v = nearestOfEntry(NPC_VECTUS, e.x, e.y, 100.0f)) hostile(*v);
+                }
+                break;
+            }
+            case NPC_VECTUS: {
+                // boss_vectusAI::UpdateAI, the Gambit event (Nostalrius): the Dawn's Gambit trap (spell 17045, the quest item) is found
+                // within 100 yd, 2 s later it is deleted, and 12 s after that the room turns: Marduk hostile and aggressive, every
+                // student casts the transform on itself, leaves its group, turns hostile (faction 16) and aggressive, Vectus yells 6883
+                // and turns hostile. (Used here: tagger 0/1/2 = looking / found / deleted, healAt the timer, transformed = done.)
+                if (st.transformed) break;
+                if (st.healAt && nowMs < st.healAt) break;
+                if (st.tagger == 0) {
+                    if (nearestGo(GO_DAWNS_GAMBIT, e.x, e.y, 100.0f)) { st.tagger = 1; st.healAt = nowMs + 2000; }
+                } else if (st.tagger == 1) {
+                    if (Entity* g = nearestGo(GO_DAWNS_GAMBIT, e.x, e.y, 100.0f)) g->despawnMs = nowMs + 1;   // pGambit->Delete()
+                    st.tagger = 2; st.healAt = nowMs + 12000;
+                } else {
+                    auto turn = [&](Entity& o) {
+                        if (o.faction != FACTION_MONSTER) {
+                            o.faction = FACTION_MONSTER;
+                            emit(SimEvent::UnitField, o.guid, 0, UF_FACTION, (int32_t)FACTION_MONSTER, 0, 0);
+                        }
+                        o.reactState = 2;
+                    };
+                    if (Entity* m = nearestOfEntry(NPC_MARDUK, e.x, e.y, 100.0f)) turn(*m);
+                    for (Entity& o : pool_) {
+                        if (!o.used || o.objType != 3 || !o.alive() || o.entry != NPC_STUDENT || std::hypot(o.x - e.x, o.y - e.y) > 100.0f) continue;
+                        castSpell(o, SPELL_STUDENT_TRANSFORM, o.guid, nullptr, nowMs, true, 0);
+                        ghost_[o.guid].transformed = true;
+                        leaveCreatureGroup(o);
+                        turn(o);
+                    }
+                    aiSay(e, VECTUS_SPEECH_GAMBIT, -1, nullptr);
+                    turn(e);
+                    st.transformed = true; st.healAt = 0;
                 }
                 break;
             }

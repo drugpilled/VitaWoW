@@ -25,8 +25,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Stratholme small scripts - Unstable Corpse (Dark Plague, Explosion), Reanimated Corpse (feigns death at a lethal blow, Full Heal after
    10 s, once), Spectral Projection (Projection Leech), Vectus's students (the room, Marduk and Vectus turn hostile; a transformed
    student's last death breaks the group), Ghost Hunting (Restless Soul, Freed Soul, Spectral / Ghostly Citizen with Haunting Phantoms
-   and emote replies), the plagued Supply Crates and the player's Scarlet cannon. Not ported: the Vectus gambit event that casts the
-   student transform (boss_vectus, not in this list); the 48949 student's despawn-and-respawn on the transform; the crates have no
+   and emote replies), the plagued Supply Crates and the player's Scarlet cannon. DONE 2027-01-01 (parity/r3-rest): the Vectus gambit (boss_vectus: Dawn's Gambit trap 177304 found within 100 yd, deleted 2 s later, 12 s after
+   that Marduk and every student within 100 yd turn hostile, the students cast 18115 on themselves and leave their group, Vectus yells 6883;
+   `ONLY_EKDUNGEONS`). Not ported: the 48949 student's despawn-and-respawn on the transform; the crates have no
    spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
    fights when a test makes it hostile.
    dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
@@ -35,7 +36,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
    (Argent Dawn craft tree and Handbook), `mob_qiraji_mindslayer` (spell list and Mana Burn on death); extractor key bug fixed
    (`add_boss_script_casts.py` patches the pack). Not done: the slimes' UpdateEntry (only the look changes), Omarion's hello laugh,
-   the spirit's summoner visual 28383; the extractor's other re-keyed scripts reach their creatures only at the next full pack rebuild.
+   the spirit's summoner visual 28383; the extractor's other re-keyed scripts: DONE 2027-01-01 (parity/r3-rest): `add_boss_script_casts.py` now gives the timed casts of the nine
+   re-keyed scripts (npc_watchman_doomgrip, npc_death_talon, npc_solenor, npc_simone_seductress, npc_twilight_corrupter; boss_arlokk and
+   npc_reste_mana are fully the engine's port, ward_zumrah is a totem, npc_pallid_horror has no creature in the pack) to the shipped pack,
+   with `tools/offline_data/test_add_boss_script_casts.py`; their aggro / death lines (EventAI texts) still arrive only with a full rebuild.
    STILL OPEN: the other Naxxramas NPCs (`npc_unstable_corpse`, `npc_reanimated_corpse`, `spell_anchor`, `go_sapphiron_birth`,
    `go_suppression`), Scholomance / Stratholme ghosts and corpses, Silithus /
    AQ mobs and the quest NPCs and objects marked GAP in the triage table.
@@ -259,6 +263,11 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the
     player and companions (LiquidType 21's SpellId, the only liquid entry that has one; the converted liquid data
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
+    Checked against vMaNGOS 2027-01-01 (parity/r3-rest): the core never tests a map - the liquid ENTRY 21 carries the spell
+    (GridMap.cpp, Player::UpdateTerainEnvironmentFlags), and the vmap extractor gives it to slime in the WMO with root id 4489 (per the
+    converter's `wmoLiquidKind`); the map 533 gate stands for that as long as Naxxramas is the only slime of that WMO (not checkable
+    here: no client data). Real difference fixed: the core's environmental timer hurts in slime like lava (DAMAGE_LAVA) unless the entry
+    has a spell, so slime outside Naxxramas now burns like lava (player and companions).
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction

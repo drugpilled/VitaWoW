@@ -3425,6 +3425,14 @@ static int parityAuditTestsT3(const WorldData& data) {
     CHECK(p->hp == (int32_t)p->maxHp, "T3 lava has not ticked before 1 s");
     h.run(400);
     CHECK(p->hp < (int32_t)p->maxHp, "T3 lava first tick lands at about 1 s (%d / %u)", p->hp, p->maxHp);
+    // Player::UpdateMirrorTimers: the environmental timer runs for slime as for magma (DAMAGE_LAVA), except Naxxramas's slime (map 533:
+    // its liquid entry carries a spell, which does the damage - ONLY_NAXX covers that side)
+    liquidKind = -1; h.run(300); p->hp = (int32_t)p->maxHp;
+    liquidKind = 3; liquidFlags = 3; liquidLevel = p->z + 0.05f;
+    h.run(900);
+    CHECK(p->hp == (int32_t)p->maxHp, "slime outside Naxxramas has not ticked before 1 s");
+    h.run(400);
+    CHECK(p->hp < (int32_t)p->maxHp && p->hp > (int32_t)p->maxHp - 700, "slime outside Naxxramas hurts like lava from about 1 s (%d / %u)", p->hp, p->maxHp);
     liquidKind = -1; w.liquidInfo = nullptr; p->hp = (int32_t)p->maxHp;
 
     // T4: exploration bit 0, discovery on the area tick, inn scan/capital precedence, trigger validation

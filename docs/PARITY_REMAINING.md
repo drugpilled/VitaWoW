@@ -145,7 +145,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    exporter dropped it. It is Narm Skychaser's breadcrumb to Islen Waterseer's 1530, and its siblings 1528 / 1529 / 2985
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
-8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
+8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: stage 1 built 2027-01-01
+   (branch parity/r15-scourge, test ONLY_SCOURGE; detail and what remains in section 3, item 10).
 9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
    + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
    left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
@@ -389,9 +390,23 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     21-day window recurring every 365 days with no start date in the dump) and `src/scripts/world/scourge_invasion.cpp/.h`
     (about 1,450 + 490 lines: six attacked zones in rotation, Necropolis objects with their health, relay and proxy NPCs,
     Necrotic Shards and minion spawners, Cultist Engineers, Shadow of Doom, Marks of the Dawn, city attacks with Pallid
-    Horrors). Nothing of it exists in the engine yet. The quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295, 9299-9304,
-    9310, 9341, 9343 and the Argent Dawn turn-ins 9094, 9317-9321, 9333-9337) need that machinery to be completable. How much
-    to build first (core loop, or the full event in stages) is not decided yet.
+    Horrors). Stage 1 DONE 2027-01-01 (branch parity/r15-scourge, test ONLY_SCOURGE): the six attacked zones in
+    rotation for a level 60 character only (first enable attacks all six; after a victory at most two at once, never
+    the last zone attacked again, next attack rolled 45-60 min; upstream saved variables, persisted), the Mouth of
+    Kel'Thuzad's zone yells, Necropolises overhead with health/relay/proxy helpers, and the Necrotic Shard camps
+    (camp type rolled per camp, minions at the finder points every 5 s up to three, a rare 1 in 217, finder gone
+    150-200 s; only same-faction damage hurts a shard, a dead minion zaps it for 15; shard -> Damaged Necrotic
+    Shard -> death bolt, the third camp brings its Necropolis down, the last one wins the zone). The camps' spawns
+    (game events 90-95) ride in the pack's SCIN section (tools/offline_data/add_scourge_invasion.py; the exporter
+    rebuilds it), materialized near the player only - a camp's stage persists, its shard's health is session state.
+    The six low-level quests are absent from the pack and hard-gated never offered. Still Outstanding (later stages):
+    the Stormwind/Undercity Pallid Horror city attacks (events 129/130, Flameshockers, guard/citizen lines),
+    Cultist Engineers at a damaged shard and the Shadow of Doom ritual (8 Necrotic Runes), the Argent Dawn
+    emissaries and champions at 50/100/150 victories (events 96-99, their gossip and world-state counts; the map
+    icons and the storm weather over an attacked zone are not modelled yet either), the instance bosses of event
+    81, minion combat abilities beyond their EventAI, and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295,
+    9299-9304, 9310, 9341, 9343 and the Argent Dawn turn-ins 9094, 9317-9321, 9333-9337), which need that machinery
+    (and pack rows) to be completable.
 11. iCoke promotion vouchers (8021-8026, 9273, 9353), test quests (7681, 7682, 8274), "Anthion's Parting Words" 9030 (a stray
     duplicate; the 16 real ones are in): no giver spawns in the dump, nothing to do.
 

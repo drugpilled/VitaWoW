@@ -212,6 +212,7 @@ void World::tickMobs(uint32_t nowMs) {
     tickMobsEpl(nowMs);
     tickMobsMisc(nowMs);
     tickMobsWild(nowMs);
+    tickMobsSilithus(nowMs);
     // creatures
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3 || !e.alive()) continue;

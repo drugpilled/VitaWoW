@@ -3607,6 +3607,7 @@ private:
         uint32_t movePoint = 0;   // batch M: MOVE_TO's point id (MOVEMENT_INFORM when reached)
         const std::vector<WaypointNode>* path = nullptr;
         int wp = 0;
+        int lastWaypoint = 0;   // CONDITION_LAST_WAYPOINT: the last point reached (WaypointMovementGenerator::m_lastReachedWaypoint; escort point ids where the pack carries them, else the 1-based path index - WPS2 keeps no point ids)
         uint32_t wpWaitUntil = 0;
         uint32_t escortWaitLeftMs = 0;   // Q5: an escortee's waypoint wait left when combat began (preserved over the fight)
         float wpWanderX = 0, wpWanderY = 0, wpWander = 0;   // a point's wander_distance: random moves round it while waiting
@@ -3667,6 +3668,8 @@ private:
         uint64_t npc = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0;
         bool completed = false, fighting = false;
+        float maxPlayerDist = 100.0f;   // npc_escortAI::m_MaxPlayerDistance (0: the range check is off - Keeper Remulos, quest 8736)
+        bool instantRespawn = false;    // Start's bInstantRespawn: back at its spawn at once when the escort ends, not on the respawn timer
         bool completionPointPassed = false;   // Q5: its script's completion waypoint fired (no second chance at path end)
         uint32_t nextRangeCheckMs = 0;   // remainders 21: m_uiPlayerCheckTimer - the 1 s player-range check
         const EscortDef* def = nullptr;

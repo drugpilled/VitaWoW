@@ -2837,6 +2837,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             b.wpWaitUntil = nowMs + n.waitMs;
             b.wpWander = n.waitMs ? n.wander : 0.0f; b.wpWanderX = n.x; b.wpWanderY = n.y; b.nextIdleMove = nowMs + 1000;
             const int reached = b.wp % (int)b.path->size();
+            b.lastWaypoint = reached + 1;   // (escortPointReached refines this to the script's point id)
             b.wp = b.pathOnce ? b.wp + 1 : (b.wp + 1) % (int)b.path->size();
             e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z; e.homeO = e.o;   // (an evade comes back to the path, facing as at the node)
             if (b.escortQuest) {   // batch G: the escort script's actions at this point

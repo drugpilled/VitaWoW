@@ -97,7 +97,18 @@ bool World::escortsQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) 
         giver->unitFlags &= ~UNIT_FLAG_IMMUNE_TO_NPC;
         emit(SimEvent::UnitField, giver->guid, 0, UF_FLAGS, (int32_t)giver->unitFlags, 0, 0);
         for (Entity& go : goPool_)
-            if (go.used && go.entry == GO_ARKONARIN_CAGE && std::hypot(go.x - giver->x, go.y - giver->y) <= 5.0f && go.goState != 0) setObjectState(go, 0);   // pCage->Use
+            if (go.used && go.entry == GO_ARKONARIN_CAGE && std::hypot(go.x - giver->x, go.y - giver->y) <= 5.0f && go.goState != 0)
+                scriptUseObject(go, *giver, nowMs);   // pCage->Use: the goober's own auto-close (10 s in the pack) shuts it again, not the escort's end
+        return false;
+    }
+    // Galen Goodward (parity r12, swamp_of_sorrows.cpp WaypointStart(0)): his cage opens and he is no longer
+    // immune to NPCs as he sets out; the generic escort then walks him (faction 495 is set in startEscort)
+    if (quest == 1393 && giver && giver->entry == 5391 && giver->alive()) {
+        giver->unitFlags &= ~UNIT_FLAG_IMMUNE_TO_NPC;
+        emit(SimEvent::UnitField, giver->guid, 0, UF_FLAGS, (int32_t)giver->unitFlags, 0, 0);
+        for (Entity& go : goPool_)
+            if (go.used && go.entry == 37118 && std::hypot(go.x - giver->x, go.y - giver->y) <= 5.0f && go.goState != 0)
+                scriptUseObject(go, *giver, nowMs);   // pCage->UseDoorOrButton (its auto-close is 3 s in the pack)
         return false;
     }
     // Cork Gizelton / Rigger Gizelton: the caravan waits for its bodyguard; accepting sends it on its way in ten seconds
@@ -115,12 +126,32 @@ bool World::escortsOwnsSummon(const Entity& npc, uint32_t summonEntry) const {
 // ================================================================ waypoint actions of Arko'narin
 void World::escortsPointReached(Entity& npc, uint32_t pid, uint32_t nowMs) {
     if (npc.entry == NPC_CORK) { if (cork_.active && cork_.cork == npc.guid) corkPoint(npc, pid, nowMs); return; }
+    // parity r12: the WaypointStart hooks the generic escort cannot carry. A start hook for point N runs
+    // here at point N-1's arrival, as the escortee sets off for N (the closest the generic walk gets).
+    if (npc.entry == 3439) {   // Wizzlecrank's Shredder (the_barrens.cpp WaypointStart 9 / 18)
+        if (pid == 8) aiSay(npc, 1032, -1, player_);                    // SAY_STARTUP2, starting for point 9
+        if (pid == 17) { aiSay(npc, 1033, -1, player_); brain(npc, nowMs).pathRun = true; }   // SAY_PROGRESS_1 + SetRun, starting for 18
+        return;
+    }
+    if (npc.entry == 5391) {   // Galen Goodward (swamp_of_sorrows.cpp WaypointReached 0 / WaypointStart 21)
+        if (pid == 0)   // ResetDoorOrButton: his cage shuts behind him
+            for (Entity& go : goPool_)
+                if (go.used && go.entry == 37118 && std::hypot(go.x - npc.x, go.y - npc.y) <= 10.0f && go.goState == 0) {
+                    setObjectState(go, 1); go.goLootState = 0; go.goCooldownMs = 0; go.goFlags &= ~0x01u;
+                }
+        if (pid == 20) {   // starting for the last point: immune again, and his disappear line
+            npc.unitFlags |= UNIT_FLAG_IMMUNE_TO_NPC;
+            emit(SimEvent::UnitField, npc.guid, 0, UF_FLAGS, (int32_t)npc.unitFlags, 0, 0);
+            aiSay(npc, 1856, -1, nullptr);   // EMOTE_DISAPPEAR
+        }
+        return;
+    }
     if ((npc.entry != NPC_ARKO_CAPTURED && npc.entry != NPC_ARKO_NARIN) || !arko_.active || arko_.arko != npc.guid) return;
     auto faceThe = [&](Entity& who) { npc.o = std::atan2(who.y - npc.y, who.x - npc.x); };
     switch (pid) {
         case 38: {   // the equipment chest: used, and she kneels
             for (Entity& go : goPool_)
-                if (go.used && go.entry == GO_ARKONARIN_CHEST && std::hypot(go.x - npc.x, go.y - npc.y) <= 5.0f && go.goState != 0) { setObjectState(go, 0); break; }
+                if (go.used && go.entry == GO_ARKONARIN_CHEST && std::hypot(go.x - npc.x, go.y - npc.y) <= 5.0f && go.goState != 0) { scriptUseObject(go, npc, nowMs); break; }   // pChest->Use: auto-closes on its own timer
             emit(SimEvent::Emote, npc.guid, 0, EMOTE_ONESHOT_KNEEL, 0, 0, 0);
             break;
         }
@@ -226,10 +257,8 @@ void World::tickEscortScripts(uint32_t nowMs) {
     }
     if (arko_.active) {
         Entity* a = entity(arko_.arko);
-        if (!a || !a->alive() || !escortActive(arko_.arko)) {   // the escort is over: the cage and the chest shut again with her respawn
-            for (Entity& go : goPool_)
-                if (go.used && (go.entry == GO_ARKONARIN_CAGE || go.entry == GO_ARKONARIN_CHEST) && go.goState == 0) setObjectState(go, 1);
-            arko_ = ArkoRun();
+        if (!a || !a->alive() || !escortActive(arko_.arko)) {   // the escort is over (parity r12: the cage and chest
+            arko_ = ArkoRun();                                  // shut on their own GO timers, as upstream, not here)
         } else {
             const bool fighting = a->victim != 0;
             if (fighting && !arko_.fighting) {   // Aggro: SAY_TREY_ATTACK against Trey, else a quarter of the time SAY_AGGRO

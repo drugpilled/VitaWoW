@@ -15,7 +15,7 @@ or about companions (companions are in-house and not a parity target). Accepted 
 holidays, in-house features, converter-data rows) and skipped by the owner (pathfinding, zone sky models) are not on it.
 
 1. ~~Shakes O'Breen escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): yell on accept, three waves 20 s apart (raiders + sorceress, raiders, raiders + sorceress), naga yell and say before wave 3, naga despawn after 60 s, no XP or loot, quest done when wave 3 is dead; he does not walk; leaving fails it.
-2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset when the escort ends instead of by GO respawn.
+2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS): both are goobers with a 10 s auto-close in the pack, and the script now uses them (`scriptUseObject`, upstream's `pCage->Use` / `pChest->Use`) so they shut on their own GO timer instead of when the escort ends.
 3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). The top route's Kolkar Ambusher / Waylayer now have their EventAI (DONE 2027-01-01, tools/offline_data/add_creature_ai.py: Battle Stance on spawn, Heroic Strike, the Waylayer flees at 15 %); the caravan only runs while the world holds it.
 4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
@@ -50,8 +50,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
-   whelp, Jubjub, Pat's Hellfire guy. NOT done: the escorts'
-   leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
+   whelp, Jubjub, Pat's Hellfire guy. The escorts' leftovers DONE 2027-01-01 (parity/r12-escorts; see section 3 item 5 and item 2 above). Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
    DONE 2027-01-01 (Silithus worker; offline_mobs_silithus.cpp, test ONLY_MOBS, pack patch add_mobs_data.py + add_script_texts.py):
    Geologist Larksbane (15183: "The Calling" turned in, three Glyphed Crystal Prisms, his 26 timed lines with Baristolth's answer, flags
    back) and Krug Skullsplit's Field Duty Papers event (15612: gossip starts it, nine lines, Merok and Shai step to their posts, the
@@ -327,7 +326,17 @@ Each line says what is missing and where the detail lives.
 2. Captured Arko'narin (5203), Cork (5821 / 5943) and Plains Vision: DONE 2026-12-31, see the list above.
 5. The generic escort lacks the extractor hooks listed in the Q5 row of PARITY_AUDIT (pause / unpause, WaypointStart
    timers, conditional / random actions, summon count and duration, distance setters, instant-respawn / loop-path flags,
-   gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers). The extractor
+   gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers).
+   DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS) for the hooks the shipped pack can carry, named in the engine
+   where ESC2 cannot: Keeper Remulos's `SetMaxPlayerDistance(0)` on quest 8736 (the range check is off), instant respawn
+   for Therylune (945) and Daphne Stilwell (1651), Galen Goodward's cage opening/closing, immune-flag clearing/setting,
+   faction 495 and attacked lines, and Wizzlecrank's WaypointStart lines and run (at the previous point's arrival, the
+   closest the generic walk gets). Their lines (1032, 1033, 1628, 1629, 1856, 7124) are not in the shipped pack - wired
+   in the engine and added to the exporter's ESCORT_PORT_TEXTS, so they speak from the next pack rebuild; until then
+   those moments are silent. Still open: pause/unpause dialogues (Melizza's is hand-ported), conditional/random actions,
+   summon count/duration/target, assist-distance and first-waypoint-delay setters beyond the defaults, loop-path,
+   gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers - these need ESC2 to
+   carry the hook (extractor + pack rebuild), so they are bundle work, not piecemeal. The extractor
    `tools/offline_data/extract_escorts.py` now also accepts `struct X : npc_escortAI` without `public` (DONE 2026-12-31); the
    scripts it newly finds (Dughal, both Windsors, Tobias, Stitches, Selkin, plus the four ported above) are in
    escort_scripts.json. Checked 2027-01-01 against vMaNGOS: none of the six is unported - Dughal, Marshal Windsor, Reginald Windsor
@@ -418,7 +427,11 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
 17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
-    battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
+    battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
+    cant-path reads the chase unreachable clock, last-waypoint the last point reached (escort point ids where the pack
+    carries them, else the 1-based path index - WPS2 keeps no point ids), instance-script covers Blackwing Lair's
+    scepter, Zul'Gurub's Thekal brothers and the Temple of Ahn'Qiraj encounter-DONE rows and no longer fails open;
+    Thekal's 10 s waits stay with the hand port's timer, as conditionMet carries no clock),
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
 18. Pets (P1-P4): Eyes of the Beast control depth done 2027-01-01

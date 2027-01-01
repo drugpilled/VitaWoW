@@ -370,6 +370,95 @@ static int parityEscortTests(const WorldData& data) {
         }
     }
 
+
+    {   // ---- parity r12: generic-escort hooks + condition types 13/18/32 + Arko'narin's GO timers
+        printf("\n== parity r12: Galen's cage, Remulos walks on, instant respawn, cant-path / last-waypoint / instance-script ==\n");
+        // the pack carries exactly these rows for the three condition types
+        CHECK(data.conditions.count(84) && data.conditions.at(84).type == 13, "condition 84 is cant-path in the pack");
+        CHECK(data.conditions.count(242) && data.conditions.at(242).type == 32 && data.conditions.at(242).v[0] == 11,
+              "condition 242 is last-waypoint 11 in the pack");
+        CHECK(data.conditions.count(14510) && data.conditions.at(14510).type == 18 && data.conditions.at(14510).v[0] == 309,
+              "condition 14510 is Zul'Gurub's instance-script check in the pack");
+        const Spawn* gs = nullptr; const Spawn* rs = nullptr; const Spawn* ts = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            if (sp.entry == 5391 && !gs) gs = &sp;
+            if (sp.entry == 11832 && !rs) rs = &sp;
+            if (sp.entry == 3584 && !ts) ts = &sp;
+        }
+        CHECK(gs && rs && ts, "Galen, Remulos and Therylune have spawns");
+        if (gs && rs && ts) {
+            removeSave("/tmp/w3d_offline_spells/escorts_r12.w3d");
+            ESC_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Walker"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/escorts_r12.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(500);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p); p->maxHp = 2000000; p->hp = 2000000;
+            // Galen Goodward: cage opens on accept, faction 495, immune cleared; cage shuts on its own timer
+            w.changeMap(gs->map, gs->x + 3.0f, gs->y, gs->z, 0, h.now); h.run(2500);
+            p = w.player();
+            Entity* galen = w.nearestOfEntry(5391, p->x, p->y, 100.0f);
+            CHECK(galen != nullptr, "Galen Goodward stands in his cage");
+            if (galen) {
+                const uint64_t gg = galen->guid;
+                Entity* cage = nullptr; for (Entity& go : w.goPool_) if (go.used && go.entry == 37118) cage = &go;
+                w.forceQuestForTest(1393);
+                w.questAccepted(1393, gg, h.now);
+                CHECK(w.escortActive(gg), "accepting Galen's Escape starts him");
+                CHECK(!(galen->unitFlags & 0x200u), "he is no longer immune to NPCs");
+                CHECK(galen->faction == 495, "he walks under faction 495 (%u)", galen->faction);
+                if (cage) CHECK(cage->goState == 0 && cage->goLootState == 1, "his cage is open and on its auto-close timer");
+                // conditions against him as source
+                World::Brain& gb = w.brain(*galen, h.now);
+                gb.lastWaypoint = 11;
+                CHECK(w.conditionMet(242, p, galen), "LAST_WAYPOINT 11 holds at point 11");
+                CHECK(!w.conditionMet(241, p, galen), "LAST_WAYPOINT 0 no longer holds");
+                galen->victim = p->guid; gb.unreachableMs = 5000;
+                CHECK(w.conditionMet(84, p, galen), "CANT_PATH_TO_VICTIM holds while his chase cannot reach");
+                galen->victim = 0;
+                CHECK(!w.conditionMet(84, p, galen), "CANT_PATH_TO_VICTIM needs a victim");
+                gb.unreachableMs = 0;
+                CHECK(!w.conditionMet(717, p, galen), "INSTANCE_SCRIPT does not fail open off its map");
+                CHECK(!w.conditionMet(14510, p, galen), "Zul'Gurub's instance-script check is false outside Zul'Gurub");
+                // the cage shuts by its GO timer while he is still escorting (not at the escort's end)
+                for (int i = 0; i < 40 && cage && cage->goState == 0; ++i) { keepPlayerNear(h, w, *galen, 3.0f); h.run(250); }
+                if (cage) CHECK(cage->goState == 1, "the cage shut on its own timer");
+                CHECK(w.escortActive(gg), "and he is still on his way");
+                for (size_t i = 0; i < w.escorts_.size(); ++i) if (w.escorts_[i].npc == gg) { w.endEscort(i, false, h.now); break; }
+            }
+            // Keeper Remulos, 8736: SetMaxPlayerDistance(0) - leaving him behind does not fail it
+            w.changeMap(rs->map, rs->x + 3.0f, rs->y, rs->z, 0, h.now); h.run(2500);
+            p = w.player(); p->hp = (int32_t)p->maxHp;
+            Entity* rem = w.nearestOfEntry(11832, p->x, p->y, 100.0f);
+            CHECK(rem != nullptr, "Keeper Remulos stands in Moonglade");
+            if (rem) {
+                const uint64_t rg = rem->guid;
+                w.forceQuestForTest(8736);
+                w.questAccepted(8736, rg, h.now);
+                CHECK(w.escortActive(rg), "accepting The Nightmare Manifests starts him");
+                w.setPosition(*p, p->x + 500.0f, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                h.run(4000);
+                CHECK(w.escortActive(rg) && !w.questFailed(8736), "left 500 yd behind, he walks on and the quest stands");
+                for (size_t i = 0; i < w.escorts_.size(); ++i) if (w.escorts_[i].npc == rg) { w.endEscort(i, false, h.now); break; }
+            }
+            // Therylune, 945: bInstantRespawn - back at her spawn at once when the escort ends
+            w.changeMap(ts->map, ts->x + 3.0f, ts->y, ts->z, 0, h.now); h.run(2500);
+            p = w.player(); p->hp = (int32_t)p->maxHp;
+            Entity* thy = w.nearestOfEntry(3584, p->x, p->y, 100.0f);
+            CHECK(thy != nullptr, "Therylune stands in Darkshore");
+            if (thy) {
+                const uint64_t tg = thy->guid;
+                w.forceQuestForTest(945);
+                w.questAccepted(945, tg, h.now);
+                CHECK(w.escortActive(tg), "accepting Therylune's Escape starts her");
+                h.run(4000);
+                for (size_t i = 0; i < w.escorts_.size(); ++i) if (w.escorts_[i].npc == tg) { w.endEscort(i, true, h.now); break; }
+                Entity* back = w.entity(tg);
+                CHECK(back && back->alive() && back->hp > 0, "she is back at once (instant respawn), not gone for her respawn timer");
+            }
+        }
+    }
+
     printf(fails ? "\nESCORTS TEST: %d FAILED\n" : "\nESCORTS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

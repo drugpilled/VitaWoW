@@ -418,6 +418,9 @@ void World::restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t no
         if (shape != 0xFF) formBoosts(e, shape, true, nowMs);
     }
     st.auraFieldsDirty = true;
+    // the breath multiplier from the restored set (upstream's LoadAura handler order is not
+    // kept here: Water Breathing restored beside a MOD aura still wins)
+    breathAuraChanged(e, 82, false);
     recalcStats(e);
 }
 
@@ -1041,6 +1044,27 @@ void World::recalcStats(Entity& e) {
 void World::applyPassives(Entity& e) {
     if (!data_ || !engineChar(e)) return;
     UnitSpellState& st = spellState(e);
+    // the passive rebuild below strips and re-adds every passive, which is not an equip or
+    // unequip upstream: the breath handlers must not fire for the rebuild itself, only for a
+    // real change in the passive breath auras (an item with one equipped or taken off)
+    auto passiveBreath = [&]() {
+        bool wb = false;
+        float mod = 1.0f;
+        for (int i = 0; i < st.auraCount; ++i) {
+            if (!st.auras[i].passive) continue;
+            for (int k = 0; k < 3; ++k) {
+                if (!(st.auras[i].effMask & (1 << k))) continue;
+                if (st.auras[i].type[k] == 82) wb = true;
+                if (st.auras[i].type[k] == 155)
+                    for (int s = 0; s < std::max<uint8_t>(1, st.auras[i].stacks); ++s)
+                        mod *= (100.0f + (float)st.auras[i].amount[k]) / 100.0f;
+            }
+        }
+        return std::pair<bool, float>{wb, mod};
+    };
+    const auto breathBefore = passiveBreath();
+    const float breathMultBefore = st.breathMult;
+    const bool breathMultSetBefore = st.breathMultSet;
     for (int i = st.auraCount - 1; i >= 0; --i)
         if (st.auras[i].passive) {
             st.auras[i] = st.auras[--st.auraCount];
@@ -1148,6 +1172,12 @@ void World::applyPassives(Entity& e) {
     }
     recalcStats(e);
     st.auraFieldsDirty = true;
+    st.breathMult = breathMultBefore;
+    st.breathMultSet = breathMultSetBefore;
+    const auto breathAfter = passiveBreath();
+    if (breathAfter.first && !breathBefore.first) breathAuraChanged(e, 82, true);
+    else if (!breathAfter.first && breathBefore.first) breathAuraChanged(e, 82, false);
+    else if (breathAfter.second != breathBefore.second) breathAuraChanged(e, 155, true);
 }
 
 // ---------------------------------------------------------------- spell values
@@ -2251,6 +2281,16 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         } else {
             if (target) targets.push_back(target);
         }
+        // spell_bwl_suppression_aura (22247, Blackwing Lair): OnCheckTarget excludes a stealthed
+        // unit (HasStealthAura, SPELL_AURA_MOD_STEALTH) - the devices' vent never lands on one,
+        // and a vent already on a unit that then stealths is simply not refreshed
+        if (s.id == 22247)
+            targets.erase(std::remove_if(targets.begin(), targets.end(),
+                                         [&](const Entity* t) {
+                                             const UnitSpellState* ts = t ? spellStateIf(*t) : nullptr;
+                                             return ts && ts->stealthed;
+                                         }),
+                          targets.end());
         if (s.maxAffectedTargets && targets.size() > s.maxAffectedTargets) targets.resize(s.maxAffectedTargets);
         // persistent areas (Blizzard, Rain of Fire, Consecration, Hurricane): ticks around the point for the duration
         if (s.effect[k] == E_PERSISTENT_AREA) {
@@ -3424,6 +3464,9 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     a.durationMs = dur > 0 ? (uint32_t)dur : 0;
     a.endMs = dur > 0 ? nowMs + (uint32_t)dur : 0;
     if (s.procCharges) a.charges = (int16_t)std::max(0.0f, applySpellMod(caster, s, 4, (float)s.procCharges));   // SPELLMOD_CHARGES (Improved Shield Block)
+    // HandleWaterBreathing / HandleModWaterBreathing: the stored breath multiplier, in
+    // handler order (a MOD aura gained under Water Breathing restarts the bar)
+    if (s.aura[k] == 82 || s.aura[k] == 155) breathAuraChanged(target, (uint16_t)s.aura[k], true);
     // states and forms take effect at once
     if (s.aura[k] == A_STUN || s.aura[k] == A_ROOT) target.moving = false;
     if ((s.aura[k] == A_STUN || s.aura[k] == A_FEAR || s.aura[k] == A_CONFUSE) && target.castSpell) cancelCast(target, 100, nowMs);
@@ -3756,6 +3799,9 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         st.drStampSpell = 0;   // F9: that application is over; a same-millisecond reapplication counts afresh
     st.auras[i] = st.auras[st.auraCount - 1];
     st.auras[--st.auraCount] = EAura();
+    for (int k = 0; k < 3; ++k)   // HandleWaterBreathing / HandleModWaterBreathing, on the way out
+        if ((gone.effMask & (1 << k)) && (gone.type[k] == 82 || gone.type[k] == 155))
+            breathAuraChanged(e, gone.type[k], false);
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_STUN && e.objType == 3) e.stunnedUntilMs = 0;
     for (int k = 0; k < 3; ++k)

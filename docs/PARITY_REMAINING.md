@@ -78,7 +78,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
    `go_herod_lever` (toggles Herod's door 101854, which also still opens at his death) and `mob_annora` (invisible and
    immune until the 7078 scorpions within 30 yd are dead, then walks out; her immune flags stay, as upstream never
-   clears them). Not ported: the Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`).
+   clears them). The Suppression Aura's stealth exclusion (`spell_bwl_suppression_aura`) DONE 2027-01-01
+   (branch parity/r8-leftovers, test ONLY_MOBS): 22247's OnCheckTarget excludes a unit with a MOD_STEALTH aura,
+   so a vent never lands on a stealthed player and one already up is not refreshed once they stealth.
    DONE 2027-01-01 (r5, branch parity/r5-scripts, test ONLY_NAXX, pack spell 29153 + coloured-slime factions via tools/offline_data/add_naxx_trash.py): the
    Naxxramas trash the triage scan had missed because their names sat in instance_naxxramas.cpp -
    `naxxramas_gargoyle_ai` (16168 Stoneskin / 16446 Plagued: an idle 16168 stands in stoneform 29153, not
@@ -126,9 +128,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 11. Breath threshold: DONE 2027-01-01 (branch parity/r4-breath): no longer a fixed 2.0 yd - the surface must be
     past the liquid gate (LIQUID_MAP_UNDER_WATER, about 2.11 yd over the feet) and above the model's collision
     height (Unit::GetCollisionHeight from CreatureModelData, per race / form / transform, pack COLH section).
-    Not ported: gaining a MOD_WATER_BREATHING aura while Water Breathing is up does not restart the bar here
-    (upstream's handler order does), and a breath-interval change mid-drain keeps the remaining time instead of
-    upstream's elapsed time. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
+    Handler order DONE 2027-01-01 (branch parity/r8-leftovers, test ONLY_AUDIT T3): the breath multiplier is
+    stored and set by HandleWaterBreathing / HandleModWaterBreathing in order, so gaining (or losing) a
+    MOD_WATER_BREATHING aura while Water Breathing is up restarts the bar at the MOD interval, and an interval
+    change mid-drain keeps upstream's elapsed time (MirrorTimer::SetDuration), for the player and companions.
+    Approximation: auras restored at login derive the multiplier from the set (Water Breathing wins over a MOD
+    aura restored beside it; upstream's LoadAura order is not kept). (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
 12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
     the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across
@@ -203,7 +208,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     fixed (Jin'do's Delusions rearm and record their target only when the cast lands), every other timer matches; one open
     doubt: the script casts Aspect of Arlokk on Hakkar himself (DoCastSpellIfCan(m_creature, ...)) although the spell targets an
     enemy and the engine refuses that self-cast, so it stays on his victim; Ayamiss's 20 yd climb is a timed move at her speed (the client gets a spline to the end
-    height, not one jump). Not ported: Jin'do's Shade of Jin'do Shadow Shock still runs from the extracted list (1 s, then 2 s).
+    height, not one jump). Shade of Jin'do DONE 2027-01-01 (branch parity/r8-leftovers, test ONLY_AUDIT):
+    Shadow Shock is hand-run on mob_shade_of_jindo's timer (1 s from Reset, then 2 s rearmed on the attempt
+    whether it lands or not, holding while it has no victim, at its own victim, hexed victim's threat wiped,
+    invisible aura from Reset) instead of the extracted list's casting-delay gate and retries.
     **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
     other, nothing to port).
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack

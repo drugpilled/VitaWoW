@@ -1,4 +1,4 @@
-// offline_scourge.cpp - the Scourge Invasion, stage 1 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// offline_scourge.cpp - the Scourge Invasion, stages 1-2 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp/.h; docs/PARITY_REMAINING.md section 3 item 10).
 //
 // What runs here: the six attacked zones (Winterspring, Tanaris, Azshara, the Blasted Lands, the Eastern
@@ -17,14 +17,30 @@
 // the Dragons of Nightmare's; a camp's stage (shard / damaged / dead, and its camp type) is a WoWVita variable
 // (30200+zone*16+camp) because the offline world only materializes a camp near the player.
 //
+// Stage 2: a Damaged Necrotic Shard gets its four Cultist Engineers (SummonCultists: in the summoning circle,
+// a Summoner Shield each, channeling Buttress Channel on the shard a second after they arrive). Every hour the
+// damaged shard is refilled to full health, a Shadow of Doom still standing out of combat is dismissed and the
+// cultists are summoned afresh (EVENT_SHARD_MINION_SPAWNER_BUTTRESS). A dead cultist hurts its shard (Damage
+// Crystal, 100) and ends the channel aura; its shield goes with it. Talking to a cultist with 8 Necrotic Runes
+// offers the database gossip option (menu 7166, condition: 8 runes) whose script (gossip script 7166, command
+// 85) summons the Shadow of Doom at the cultist: immune to players for 5 s, a random line, Spawn Smoke, the
+// runes are taken and the cultist kills itself (Quiet Suicide) - which hurts the shard like any cultist death.
+// The Shadow then attacks its summoner, Mind Flays (first at 2 s, then every 6.5-13 s) and Fears (first at 2 s,
+// then every 14.5 s); its death zaps the damaged shard for a quarter of its maximum health (Zap Crystal Corpse
+// -> NecroticShard::SpellHit). Its loot (30 Necrotic Runes) is the template's, already in the pack, as are the
+// cultists' gossip menu/option/script and the runes the minions drop.
+//
 // In-house, and said so in the PR: camps materialize within ~130 yd of the player and go away beyond ~170
 // (upstream's active objects keep them up zone-wide; a shard's health is session state, its stage persists);
 // the communique bolts are visuals on the upstream cadences, not the spell chain that drives upstream's state
 // machine; a zone victory is processed when the last Necropolis falls rather than on the next 20 s check; no
-// storm weather (the engine has no scripted-weather hook) and no world-state map icons yet. Not in this stage:
-// the Stormwind/Undercity Pallid Horror attacks, Cultist Engineers and the Shadow of Doom at a damaged shard,
-// the Argent Dawn emissaries/champions (50/100/150 victories) and the event quests - the item stays Outstanding
-// for those.
+// storm weather (the engine has no scripted-weather hook) and no world-state map icons yet. The cultists and
+// their Shadow materialize and dematerialize with their camp (the hourly refill runs while the camp is up; a
+// camp that comes back damaged summons its cultists then, as upstream's damaged shard does on spawn), and a
+// cultist's shield is placed directly so it can be removed with him (upstream spell-summons it, 28132). Not in
+// this stage: the Stormwind/Undercity Pallid Horror attacks, the Argent Dawn emissaries/champions (50/100/150
+// victories), the instance bosses, minion combat abilities beyond EventAI and the event quests - the item stays
+// Outstanding for those.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -45,8 +61,11 @@ constexpr uint32_t NPC_NECROPOLIS = 16401, NPC_NECROPOLIS_HEALTH = 16421;
 constexpr uint32_t NPC_NECROPOLIS_PROXY = 16398, NPC_NECROPOLIS_RELAY = 16386;
 constexpr uint32_t NPC_SKELETAL_SHOCKTROOPER = 16299, NPC_GHOUL_BERSERKER = 16141, NPC_SPECTRAL_SOLDIER = 16298;
 constexpr uint32_t NPC_LUMBERING_HORROR = 14697, NPC_BONE_WITCH = 16380, NPC_SPIRIT_OF_THE_DAMNED = 16379;
+constexpr uint32_t NPC_CULTIST_ENGINEER = 16230, NPC_SHADOW_OF_DOOM = 16143;
+constexpr uint32_t ITEM_NECROTIC_RUNE = 22484;
 constexpr uint32_t GO_NECROPOLIS_TINY = 181154, GO_NECROPOLIS_SMALL = 181373, GO_NECROPOLIS_MEDIUM = 181374,
-                   GO_NECROPOLIS_BIG = 181215, GO_NECROPOLIS_HUGE = 181223, GO_SUMMON_CIRCLE = 181136;
+                   GO_NECROPOLIS_BIG = 181215, GO_NECROPOLIS_HUGE = 181223, GO_SUMMON_CIRCLE = 181136,
+                   GO_SUMMONER_SHIELD = 181142;
 // spells (scourge_invasion.h)
 constexpr uint32_t SPELL_ZAP_NECROPOLIS = 28386, SPELL_COMMUNIQUE_NECROPOLIS_TO_PROXIES = 28373,
                    SPELL_COMMUNIQUE_PROXY_TO_NECROPOLIS = 28367, SPELL_COMMUNIQUE_PROXY_TO_RELAY = 28366,
@@ -55,6 +74,11 @@ constexpr uint32_t SPELL_ZAP_NECROPOLIS = 28386, SPELL_COMMUNIQUE_NECROPOLIS_TO_
                    SPELL_CAMP_TYPE_GHOST_SKELETON = 28197, SPELL_CAMP_TYPE_GHOST_GHOUL = 28198,
                    SPELL_CAMP_TYPE_GHOUL_SKELETON = 28199, SPELL_COMMUNIQUE_CAMP_TO_RELAY = 28281,
                    SPELL_COMMUNIQUE_CAMP_TO_RELAY_DEATH = 28351, SPELL_MINION_SPAWN_IN = 28234;
+// stage 2 spells (scourge_invasion.h): the cultists' channel and shield, the ritual and the Shadow's kit
+constexpr uint32_t SPELL_BUTTRESS_CHANNEL = 28078, SPELL_CREATE_SUMMONER_SHIELD = 28132,
+                   SPELL_DAMAGE_CRYSTAL = 28041, SPELL_QUIET_SUICIDE = 3617, SPELL_SPAWN_SMOKE = 10389,
+                   SPELL_ZAP_CRYSTAL_CORPSE = 28056, SPELL_MINDFLAY = 16568, SPELL_FEAR = 12542;
+constexpr int32_t kShadowTexts[4] = {12420, 12421, 12422, 12243};   // BCT_SHADOW_OF_DOOM_TEXT_0..3
 // broadcast texts: the Mouth's zone yells (MouthAI)
 constexpr int32_t kMouthStart[2] = {13121, 13125};
 constexpr int32_t kMouthEnd[3] = {13165, 13164, 13163};
@@ -177,6 +201,9 @@ void World::scourgeDematerializeZone(int zone, uint32_t nowMs) {
         if (c.circleGuid) scourgeDespawn(c.circleGuid, nowMs);
         for (uint64_t g : c.doodadGuids) scourgeDespawn(g, nowMs);
         for (auto& [g, f] : c.minions) scourgeDespawn(g, nowMs);
+        scourgeClearCultists(c, nowMs);
+        if (c.shadowGuid) scourgeDespawn(c.shadowGuid, nowMs);
+        c.shadowGuid = 0;
         c.shardGuid = c.relayGuid = c.proxyGuid = c.circleGuid = 0;
         c.doodadGuids.clear();
         c.minions.clear();
@@ -408,12 +435,124 @@ void World::scourgeMaterialize(uint32_t nowMs) {
                 if (c.circleGuid) scourgeDespawn(c.circleGuid, nowMs);
                 for (uint64_t g : c.doodadGuids) scourgeDespawn(g, nowMs);
                 for (auto& [g, f] : c.minions) scourgeDespawn(g, nowMs);
+                scourgeClearCultists(c, nowMs);
+                if (c.shadowGuid) scourgeDespawn(c.shadowGuid, nowMs);
+                c.shadowGuid = 0;
                 (void)zz;
                 c.shardGuid = c.relayGuid = c.proxyGuid = c.circleGuid = 0;
                 c.doodadGuids.clear();
                 c.minions.clear();
                 c.pending.clear();
                 c.materialized = false;
+            }
+        }
+    }
+}
+
+// SummonCultists: four Cultist Engineers in the summoning circle, facing the shard, for an hour; each with
+// his Summoner Shield (placed directly - upstream casts Create Summoner Shield 28132 - so it goes with him)
+// and the minion spawn-in visual. The channel starts a second later (EVENT_CULTIST_CHANNELING).
+void World::scourgeSummonCultists(int zone, int camp, uint32_t nowMs) {
+    ScourgeCamp& c = scourgeZones_[zone].camps[(size_t)camp];
+    const auto& anchor = data_->scourgeSpawns[(size_t)c.circle];
+    scourgeClearCultists(c, nowMs);   // upstream's old cultists have just timed out; ours go with the shields
+    for (int i = 0; i < 4; ++i) {
+        const float angle = (float)i * 1.5707963f + anchor.o;   // i * (M_PI / 2) + the circle's orientation
+        const float x = anchor.x + 6.95f * std::cos(angle);
+        const float y = anchor.y + 6.75f * std::sin(angle);
+        Entity* cultist = summonCreature(NPC_CULTIST_ENGINEER, x, y, anchor.z, angle - 3.14159265f,
+                                         3600000, nowMs);
+        if (!cultist) continue;
+        cultist->reactState = 0;   // he channels; he does not fight (npc_cultist_engineer has no combat)
+        cultist->speed = 0.0f;
+        cultist->homeX = x; cultist->homeY = y; cultist->homeZ = anchor.z; cultist->homeO = cultist->o;
+        c.cultistGuids.push_back(cultist->guid);
+        uint64_t shield = 0;
+        if (Entity* go = summonObject(GO_SUMMONER_SHIELD, x, y, anchor.z, cultist->o, 3600000, nowMs))
+            shield = go->guid;
+        c.shieldGuids.push_back(shield);
+        if (data_->spellInfo(SPELL_MINION_SPAWN_IN))
+            castSpell(*cultist, SPELL_MINION_SPAWN_IN, cultist->guid, nullptr, nowMs, true);
+    }
+    c.cultistsUp = true;
+    c.channelMs = nowMs + 1000;
+    c.buttressMs = nowMs + 3600000;
+}
+
+void World::scourgeClearCultists(ScourgeCamp& c, uint32_t nowMs) {
+    for (uint64_t g : c.cultistGuids) scourgeDespawn(g, nowMs);
+    for (uint64_t g : c.shieldGuids) if (g) scourgeDespawn(g, nowMs);
+    c.cultistGuids.clear();
+    c.shieldGuids.clear();
+    c.cultistsUp = false;
+    c.channelMs = 0;
+}
+
+// npc_cultist_engineer's gossip script (7166, command 85): the Shadow of Doom at the cultist, immune to
+// players for 5 s, its line and smoke; 8 Necrotic Runes taken; the cultist kills himself. Upstream sends
+// Summon Boss (31315) as a visual only (SendSpellGo) - the summon and the reagents are the script's, as here.
+void World::scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs) {
+    if (!player || cultist.entry != NPC_CULTIST_ENGINEER || !cultist.alive()) return;
+    ScourgeCamp* camp = nullptr;
+    for (int z = 0; z < 6 && !camp; ++z)
+        for (ScourgeCamp& c : scourgeZones_[z].camps)
+            for (uint64_t g : c.cultistGuids) if (g == cultist.guid) camp = &c;
+    if (Entity* shadow = summonCreature(NPC_SHADOW_OF_DOOM, cultist.x, cultist.y, cultist.z, cultist.o,
+                                        3600000, nowMs)) {
+        shadow->unitFlags |= 0x100u;   // UNIT_FLAG_IMMUNE_TO_PLAYER, for 5 s (EVENT_DOOM_START_ATTACK)
+        shadow->reactState = 0;
+        shadow->o = std::atan2(player->y - shadow->y, player->x - shadow->x);   // SetFacingToObject
+        shadow->homeX = shadow->x; shadow->homeY = shadow->y; shadow->homeZ = shadow->z;
+        aiSay(*shadow, kShadowTexts[rng_.below(4)], -1, player);
+        if (data_ && data_->spellInfo(SPELL_SPAWN_SMOKE))
+            castSpell(*shadow, SPELL_SPAWN_SMOKE, shadow->guid, nullptr, nowMs, true);
+        removeItemsEverywhere(ITEM_NECROTIC_RUNE, 8);   // DestroyItemCount
+        if (camp) {
+            camp->shadowGuid = shadow->guid;
+            camp->shadowAttackMs = nowMs + 5000;
+            camp->shadowMindflayMs = nowMs + 2000;      // ScourgeMinion::Reset
+            camp->shadowFearMs = nowMs + 2000;
+        }
+    }
+    if (data_ && data_->spellInfo(SPELL_QUIET_SUICIDE))
+        castSpell(cultist, SPELL_QUIET_SUICIDE, cultist.guid, nullptr, nowMs, true);
+    if (cultist.alive()) onDeath(cultist, cultist, nowMs);   // the suicide, if the spell did not land
+}
+
+// npc_cultist_engineer::JustDied / ScourgeMinion::JustDied (the Shadow)
+void World::scourgeDied(Entity& e, uint32_t nowMs) {
+    for (int z = 0; z < 6; ++z) {
+        for (ScourgeCamp& c : scourgeZones_[z].camps) {
+            if (e.entry == NPC_CULTIST_ENGINEER) {
+                for (size_t i = 0; i < c.cultistGuids.size(); ++i) {
+                    if (c.cultistGuids[i] != e.guid) continue;
+                    if (Entity* shard = entity(c.shardGuid);
+                        shard && shard->alive() && shard->entry == NPC_DAMAGED_NECROTIC_SHARD) {
+                        if (data_ && data_->spellInfo(SPELL_DAMAGE_CRYSTAL))
+                            castSpell(*shard, SPELL_DAMAGE_CRYSTAL, shard->guid, nullptr, nowMs, true);
+                        removeAurasOf(*shard, SPELL_BUTTRESS_CHANNEL, nowMs);
+                        if (UnitSpellState* st = spellStateIfMutable(*shard)) st->channelSpell = 0;
+                    }
+                    if (i < c.shieldGuids.size() && c.shieldGuids[i]) {
+                        scourgeDespawn(c.shieldGuids[i], nowMs);
+                        c.shieldGuids[i] = 0;
+                    }
+                    return;
+                }
+            } else if (e.entry == NPC_SHADOW_OF_DOOM && c.shadowGuid == e.guid) {
+                if (data_ && data_->spellInfo(SPELL_ZAP_CRYSTAL_CORPSE))
+                    castSpell(e, SPELL_ZAP_CRYSTAL_CORPSE, e.guid, nullptr, nowMs, true);
+                if (Entity* shard = entity(c.shardGuid);
+                    shard && shard->alive() && shard->entry == NPC_DAMAGED_NECROTIC_SHARD) {
+                    // DealDamage(max / 4, DIRECT_DAMAGE): the full quarter, no armour reduction
+                    const int32_t zap = (int32_t)(shard->maxHp / 4);
+                    shard->hp -= zap;
+                    shard->lastDamageMs = nowMs;
+                    emit(SimEvent::Damage, shard->guid, shard->guid, SPELL_ZAP_CRYSTAL_CORPSE, zap, 0);
+                    if (shard->hp <= 0) { shard->hp = 0; onDeath(*shard, *shard, nowMs); }
+                }
+                c.shadowGuid = 0;
+                return;
             }
         }
     }
@@ -482,12 +621,14 @@ void World::tickScourge(uint32_t nowMs) {
                 } else {
                     scourgeCampDied(z, ci, nowMs, unixNow);
                     if (!zone.active) break;   // the zone was won inside
-                    // the camp is spent: its doodads and helpers go (DespawnEventDoodads), minions stay to fight
+                    // the camp is spent: its doodads and helpers go (DespawnEventDoodads), minions stay to fight;
+                    // the cultists go too (JustDied's DespawnCultists - a Shadow still up stays, as upstream)
                     if (c.shardGuid) scourgeDespawn(c.shardGuid, nowMs);
                     if (c.relayGuid) scourgeDespawn(c.relayGuid, nowMs);
                     if (c.proxyGuid) scourgeDespawn(c.proxyGuid, nowMs);
                     if (c.circleGuid) scourgeDespawn(c.circleGuid, nowMs);
                     for (uint64_t g : c.doodadGuids) scourgeDespawn(g, nowMs);
+                    scourgeClearCultists(c, nowMs);
                     c.shardGuid = c.relayGuid = c.proxyGuid = c.circleGuid = 0;
                     c.doodadGuids.clear();
                     c.materialized = false;
@@ -495,6 +636,56 @@ void World::tickScourge(uint32_t nowMs) {
                 continue;
             }
             c.shardHp = shard->hp;
+            // stage 2: a damaged shard's cultists, the hourly refill and the Shadow of Doom
+            if (stage == 1) {
+                if (!c.cultistsUp) {
+                    scourgeSummonCultists(z, ci, nowMs);
+                } else if (nowMs >= c.buttressMs) {
+                    // EVENT_SHARD_MINION_SPAWNER_BUTTRESS: full health, an idle Shadow dismissed, cultists afresh
+                    shard->hp = (int32_t)shard->maxHp;
+                    c.shardHp = shard->hp;
+                    if (Entity* shadow = entity(c.shadowGuid);
+                        shadow && shadow->alive() && !shadow->victim) {
+                        scourgeDespawn(shadow->guid, nowMs);
+                        c.shadowGuid = 0;
+                    }
+                    scourgeSummonCultists(z, ci, nowMs);
+                }
+                if (c.channelMs && nowMs >= c.channelMs) {
+                    c.channelMs = 0;
+                    for (uint64_t g : c.cultistGuids)
+                        if (Entity* cultist = entity(g); cultist && cultist->alive() &&
+                            data_->spellInfo(SPELL_BUTTRESS_CHANNEL))
+                            castSpell(*cultist, SPELL_BUTTRESS_CHANNEL, shard->guid, nullptr, nowMs, false);
+                    // the shard wears the channel aura while all four channel (upstream sets it outright)
+                    if (data_->spellInfo(SPELL_BUTTRESS_CHANNEL) && !hasAuraFrom(*shard, SPELL_BUTTRESS_CHANNEL))
+                        castSpell(*shard, SPELL_BUTTRESS_CHANNEL, shard->guid, nullptr, nowMs, true);
+                }
+            }
+            if (Entity* shadow = entity(c.shadowGuid); shadow && shadow->alive()) {
+                if (c.shadowAttackMs && nowMs >= c.shadowAttackMs) {
+                    c.shadowAttackMs = 0;
+                    shadow->unitFlags &= ~0x100u;
+                    shadow->reactState = 2;
+                    if (player_ && player_->alive()) {   // it attacks its summoner (SetInCombatWith)
+                        addThreat(*shadow, player_->guid, 1);
+                        if (!shadow->victim) shadow->victim = shadow->target = player_->guid;
+                    }
+                }
+                Entity* victim = shadow->victim ? entity(shadow->victim) : nullptr;
+                if (victim && victim->alive()) {
+                    if (nowMs >= c.shadowMindflayMs) {
+                        c.shadowMindflayMs = nowMs + 6500 + rng_.below(6501);   // urand(6500, 13000)
+                        if (data_->spellInfo(SPELL_MINDFLAY))
+                            castSpell(*shadow, SPELL_MINDFLAY, victim->guid, nullptr, nowMs, false);
+                    }
+                    if (nowMs >= c.shadowFearMs) {
+                        c.shadowFearMs = nowMs + 14500;
+                        if (data_->spellInfo(SPELL_FEAR))
+                            castSpell(*shadow, SPELL_FEAR, victim->guid, nullptr, nowMs, false);
+                    }
+                }
+            }
             // a dead minion zaps the shard itself (its EventAI death event casts Zap Crystal 28032,
             // 15 damage before the shard's armour; NecroticShard::DamageTaken counts that same-faction
             // damage and refuses the player's). Here the dead are only struck off the camp's list.

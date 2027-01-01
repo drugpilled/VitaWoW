@@ -679,7 +679,29 @@ void World::ghostSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32
         target.respawnAtMs = nowMs + 0x40000000u;
         return;
     }
-    if (spell == SPELL_STUDENT_TRANSFORM && en == NPC_STUDENT) { ghost_[target.guid].transformed = true; return; }
+    if (spell == SPELL_STUDENT_TRANSFORM && en == NPC_STUDENT) {
+        GhostState& st = ghost_[target.guid];
+        st.transformed = true;
+        // npc_scholomance_studentAI::SpellHit: the one student (spawn guid 48949) is despawned
+        // and respawned on the transform - gone, then back fresh at its spawn with the
+        // transform re-added (JustRespawned's AddAura, which is no SpellHit: studentRespawned
+        // stands for that, and for EnterEvadeMode's re-add, so neither despawns it again).
+        // The event code that follows the cast (leave the group, turn hostile) still lands
+        // on it, as upstream, where the faction set after the cast survives the respawn.
+        if (ekIsSpawn(target, 48949) && !st.studentRespawned) {
+            st.studentRespawned = true;
+            const uint32_t faction = target.faction;
+            const uint8_t react = target.reactState;
+            emit(SimEvent::Vanish, target.guid, 0, 0, 0);   // ForcedDespawn
+            respawn(target, nowMs);                          // Respawn: fresh, at its spawn
+            brains_.erase(target.guid); chase_.erase(target.guid);
+            target.faction = faction; target.reactState = react;
+            emit(SimEvent::UnitField, target.guid, 0, UF_FACTION, (int32_t)target.faction, 0, 0);
+            castSpell(target, SPELL_STUDENT_TRANSFORM, target.guid, nullptr, nowMs, true, 0);   // JustRespawned
+            emit(SimEvent::Appear, target.guid, 0, 0, 0);
+        }
+        return;
+    }
     if (spell != SPELL_EGAN_BLASTER) return;
     if (en == NPC_RESTLESS_SOUL) {   // tagged by a player on the quest
         GhostState& st = ghost_[target.guid];

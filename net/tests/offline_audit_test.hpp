@@ -15206,6 +15206,51 @@ static int parityAuditTestsR4Charmed(const WorldData& data) {
     CHECK(dummy && !w.engineHasAuraForTest(*held, dummy), "charm strips the dummy summon-possessed aura");
     w.charmRemoved(*held, h.now);
     held->victim = held->target = 0;
+    // item 14 leftovers (r9): charm end clears the PvP flag unless the creature is
+    // PvP-flagged by default; a warlock's charmed demon gets a pet number and a name
+    // timestamp, and loses the number (not the timestamp) when the charm ends
+    held->unitFlags |= 0x1000u;   // UNIT_FLAG_PVP, picked up while held
+    w.charmApplied(*p, *held, h.now);
+    w.charmRemoved(*held, h.now);
+    held->victim = held->target = 0;
+    CHECK(!(held->unitFlags & 0x1000u), "charm end clears the PvP flag");
+    {
+        uint32_t pvpEntry = 0;
+        for (const auto& kv : data.staticFlags)
+            if ((kv.second.first & 0x00400000u) && data.creature(kv.first)) { pvpEntry = kv.first; break; }
+        Entity* flagged = pvpEntry ? w.summonCreature(pvpEntry, p->x + 6, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(flagged != nullptr, "a PvP-flagged-by-default creature (%u) is in the pack", pvpEntry);
+        if (flagged) {
+            flagged->unitFlags |= 0x1000u;
+            w.charmApplied(*p, *flagged, h.now);
+            w.charmRemoved(*flagged, h.now);
+            flagged->victim = flagged->target = 0;
+            CHECK((flagged->unitFlags & 0x1000u) != 0, "its PvP flag is its own: charm end keeps it");
+            flagged->despawnMs = h.now + 1;
+        }
+    }
+    {
+        Entity* demon = w.summonCreature(1860, p->x + 6, p->y + 2, p->z, 0, 600000, h.now);   // Voidwalker
+        CHECK(demon && demon->creatureType == 3, "a wild demon to enslave");
+        if (demon) {
+            w.charmApplied(*p, *demon, h.now);   // a priest holding it: no pet number
+            CHECK(demon->petNumber == 0, "a priest's charmed demon gets no pet number");
+            w.charmRemoved(*demon, h.now);
+            demon->victim = demon->target = 0;
+            w.playerProfileMutable().cls = 9;   // the holder is a warlock now
+            w.charmApplied(*p, *demon, h.now);
+            const uint32_t stamp = demon->petNameTimestamp;
+            CHECK(demon->petNumber != 0 && stamp > 1700000000u,
+                  "a warlock's charmed demon gets a pet number (%u) and a name timestamp (%u)",
+                  demon->petNumber, stamp);
+            w.charmRemoved(*demon, h.now);
+            demon->victim = demon->target = 0;
+            CHECK(demon->petNumber == 0 && demon->petNameTimestamp == stamp,
+                  "charm end takes the pet number back, the timestamp stays");
+            w.playerProfileMutable().cls = 5;
+            demon->despawnMs = h.now + 1;
+        }
+    }
     // default autocast per demon spell: upstream has no per-spell table (Pet::AddSpell
     // ACT_DECIDE disables every non-passive), so the manual list is pinned as-is
     {

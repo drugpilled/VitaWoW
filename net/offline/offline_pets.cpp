@@ -358,6 +358,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
             }
         }
         p->petNumber = ++petNumberCounter_;
+        if (profileOfMutable(owner).cls == 9) p->petNameTimestamp = (uint32_t)std::time(nullptr);   // EffectSummonDemon
         p->dead = false;
         p->hp = 0;
         petStatsForLevel(*p, owner.level);

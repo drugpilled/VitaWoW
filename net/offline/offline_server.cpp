@@ -312,11 +312,16 @@ void addCreatureCreate(UpdateBuilder& u, Entity& ent) {
         f.set((uint16_t)14, (uint32_t)e->petOwner); f.set((uint16_t)15, (uint32_t)(e->petOwner >> 32));   // CREATEDBY
         if (e->petKind == 1) {
             f.set(UF::UNIT_FIELD_PETNUMBER, e->petNumber);
-            f.set((uint16_t)140, 1);                     // PET_NAME_TIMESTAMP (a name to ask for)
+            f.set((uint16_t)140, e->petNameTimestamp ? e->petNameTimestamp : 1);   // PET_NAME_TIMESTAMP (a name to ask for)
             if (e->petHunter) f.set((uint16_t)141, e->petXp);   // PETEXPERIENCE (NEXTLEVELEXP comes with the pet bar)
             // UNIT_FLAG_PLAYER_CONTROLLED; a hunter's pet can be renamed once (UNIT_FLAG_PET_RENAME)
             f.set(UF::UNIT_FLAGS, e->unitFlags | 0x8u | (e->petHunter && !e->petRenamed ? 0x10u : 0u));
         }
+    } else if (e->petNumber) {   // a warlock's charmed demon: its pet number and name timestamp (HandleModCharm)
+        f.set(UF::UNIT_FIELD_PETNUMBER, e->petNumber);
+        f.set((uint16_t)140, e->petNameTimestamp ? e->petNameTimestamp : 1);
+    }
+    if (e->petOwner) {
         if (e->petHunter) {   // focus, happiness (happy), loyalty
             f.set(UF::UNIT_BYTES_0, 0u | (1u << 8) | (0u << 16) | (2u << 24));
             f.set(UF::UNIT_POWER1 + 2, (uint32_t)std::max(0, e->power)); f.set(UF::UNIT_MAXPOWER1 + 2, 100);
@@ -1865,8 +1870,20 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 return;
             }
             if (opt == 31000 && v && near && world_.instanceGossipText(*v)) {   // batch H: Majordomo summons Ragnaros, Vaelastrasz ...
-                Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
-                if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect(*mv, nowMs);
+                Entity* mv = world_.entity(npc);
+                const bool reopen = mv && world_.gossipSelectReopens(*mv);   // Krug Skullsplit: "Continue." shows the next page
+                if (mv) world_.instanceGossipSelect(*mv, nowMs);
+                if (reopen && mv && world_.instanceGossipText(*mv)) {
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(1);
+                    w.u32(31000u); w.u8(0); w.u8(0); w.cstr(world_.instanceGossipText(*mv));
+                    w.u32(0);   // (no quests on the second page, as upstream)
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                } else {
+                    Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                }
                 return;
             }
             if (opt == 31001 && v && near && world_.instanceGossipText2(*v)) {   // remainders 52: Knot's teach option
@@ -1970,6 +1987,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (Entity* sv = world_.entity(npc)) world_.mobsTalked(*sv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 14337)   // Field Repair Bot 74A: teaches a 300-engineer on hello
                 if (Entity* bv = world_.entity(npc)) world_.repairBotHello(*bv, nowMs);
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near) world_.gossipHello(*v);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
                 Writer w;
                 w.u64(npc);
@@ -5835,7 +5853,7 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 name = loc(LocSurface::Creature, pet->entry, LocField::Name, t->name);
         }
         Writer w;
-        w.u32(number); w.cstr(name); w.u32(1);
+        w.u32(number); w.cstr(name); w.u32(pet && pet->petNameTimestamp ? pet->petNameTimestamp : 1);
         send(0x053, w.b);
         return;
     }

@@ -8578,6 +8578,31 @@ ekdungeons:
                     CHECK(grouped == 0 && hostileN == studs, "Vectus's Gambit: students leave their group and turn hostile (%d grouped, %d/%d hostile)", grouped, hostileN, studs);
                     Entity* m = find(10433);
                     CHECK(v->faction == 16 && m && m->faction == 16 && m->reactState == 2, "Vectus's Gambit: Vectus and Marduk hostile");
+                    // npc_scholomance_studentAI::SpellHit: spawn 48949 alone despawns and respawns on
+                    // the transform (fresh at its spawn, transform re-added, the hostile faction the
+                    // event set kept); any other student just transforms where it stands
+                    CHECK(data.spawnByGuid.count(48949) != 0, "student spawn 48949 is in the pack");
+                    Entity* one = nullptr; Entity* other = nullptr;
+                    for (int i = 0; i < kMaxEntities; ++i) {
+                        Entity* x = w.byIndex(i);
+                        if (!x || !x->used || !x->alive() || x->entry != 10475) continue;
+                        if (w.ekIsSpawn(*x, 48949)) one = x; else if (!other) other = x;
+                    }
+                    CHECK(one && other, "the 48949 student and another are in the room");
+                    if (one && other) {
+                        for (Entity* x : {one, other}) {
+                            x->hp = 1; x->x = x->homeX + 6; x->y = x->homeY; x->victim = x->target = 0; x->threatCount = 0;
+                        }
+                        w.ghost_[one->guid].studentRespawned = false;   // (the event already spent it: run the SpellHit again)
+                        w.castSpell(*one, 18115, one->guid, nullptr, h.now, true, 0);
+                        CHECK(one->hp == (int32_t)one->maxHp && one->x == one->homeX && one->y == one->homeY,
+                              "48949 despawns and respawns fresh at its spawn (%d/%u)", one->hp, one->maxHp);
+                        CHECK(w.engineHasAuraForTest(*one, 18115) && one->faction == 16,
+                              "48949 comes back transformed and hostile");
+                        w.castSpell(*other, 18115, other->guid, nullptr, h.now, true, 0);
+                        CHECK(other->hp == 1 && other->x == other->homeX + 6,
+                              "another student transforms where it stands, unwounded no more (%d)", other->hp);
+                    }
                 } else CHECK(false, "Vectus found");
             }
         } else CHECK(false, "into Scholomance (ghosts)");
@@ -8627,9 +8652,15 @@ ekdungeons:
                     Entity* fr = find(11136, true);
                     CHECK(fr != nullptr, "Restless Soul: a Freed Soul is left");
                     if (fr) {   // (the way away must be open ground: try the four directions)
-                        float best = 1e9f; const float dx[4] = {30, -30, 0, 0}, dy[4] = {0, 0, 30, -30};
-                        for (int d = 0; d < 4 && best >= 12.0f; ++d) { goTo(p->x + dx[d], p->y + dy[d], p->z); safe(8000); best = std::hypot(fr->x - p->x, fr->y - p->y); }
-                        CHECK(best < 12.0f, "the Freed Soul follows the shooter (%.1f)", best);
+                        float best = 1e9f; const float dx[4] = {20, -20, 0, 0}, dy[4] = {0, 0, 20, -20};
+                        // (each try starts beside the soul: where the citizens left it is random, and a
+                        // soul wedged on a building from the last try must not fail the next direction)
+                        for (int d = 0; d < 4 && best >= 10.0f; ++d) {
+                            goTo(fr->x + 3, fr->y, fr->z); safe(500);
+                            goTo(fr->x + dx[d], fr->y + dy[d], fr->z); safe(20000);
+                            best = std::min(best, std::hypot(fr->x - p->x, fr->y - p->y));
+                        }
+                        CHECK(best < 10.0f, "the Freed Soul follows the shooter (%.1f)", best);
                     }
                 }
             }

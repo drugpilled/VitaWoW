@@ -61,7 +61,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    exporter dropped it. It is Narm Skychaser's breadcrumb to Islen Waterseer's 1530, and its siblings 1528 / 1529 / 2985
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
-8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
+8. ~~Scourge Invasion~~ SKIPPED by the owner (Ace, 2027-01-01: "Exclude scourge invasion. Chopping block."): not built, not an open gap; supersedes the 2026-12-30 level-60 plan (section 3, item 10).
 9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
    + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
    left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
@@ -229,7 +229,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 9. (done 2026-12-31) 2986 "Call of Water" is in the pack: Narm Skychaser gives it and Islen Waterseer ends it, like its
    siblings 1528 / 1529 / 2985 - vMaNGOS simply has no ender relation row for it (no event completes it), so the exporter
    supplies one (QUEST_ENDER_FIXES) and add_call_of_water.py patched the shipped pack.
-10. The Scourge Invasion (owner's decision, 2026-12-30: open work, not an accepted gap): implement it as a level 60 event.
+10. The Scourge Invasion: SKIPPED by the owner on 2027-01-01 (cut for good; the note below is kept only as the record of what it would take). Earlier plan (2026-12-30): a level 60 event.
     The six low-level "Investigate the Scourge of ..." quests (9260-9265, levels 6-10) are cut and never offered; the rest of
     the event (zone -368) shows up for level 60 characters only. It is code in vMaNGOS, not data: the hardcoded event
     `ScourgeInvasionEvent` (HardcodedEvents.cpp, game events 17, 81, 90-99, 129, 130, all flagged hardcoded + disabled; a

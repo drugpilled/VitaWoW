@@ -93,6 +93,7 @@ static int parityAuditTests(const WorldData& data) {
     if (getenv("ONLY_REM36")) return parityAuditTestsRem36(data);
     if (getenv("ONLY_REM31")) return parityAuditTestsRem31(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
+    if (getenv("ONLY_REM57")) return parityAuditTestsRem57(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
     if (parityAuditTestsI2(data)) return 1;
@@ -14469,7 +14470,9 @@ static int parityAuditTestsRem55(const WorldData& data) {
 // summons one of Gri'lek / Hazza'rah / Renataki / Wushoolay at random, one
 // per lockout, the mojo spent only when a boss comes. Renataki's rotation
 // (remainders 35) must run for the summoned boss too; the other three run
-// the approximated rotations in tickMadness.
+// their database EventAI / spell lists (r16: the hand copies remainders 57
+// added cast everything twice), with Gri'lek's Avatar fixate and the
+// illusion / vanish reset cleanup in tickMadness / tickRenataki.
 static int parityAuditTestsRem57(const WorldData& data) {
     std::string err;
     printf("\n== D3 Edge of Madness (mojo summon + rotations) ==\n");
@@ -14483,6 +14486,7 @@ static int parityAuditTestsRem57(const WorldData& data) {
         for (uint32_t t = 0; t < ms; t += 250) {
             if (p->maxHp < 50000000) p->maxHp = 50000000;
             p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            w.removeAurasOf(*p, 24664, h.now);   // Hazza'rah's Sleep must not drop his victim mid-check
             h.run(250);
         }
     };
@@ -14550,6 +14554,7 @@ static int parityAuditTestsRem57(const WorldData& data) {
         if (!b) b = w.summonCreature(entry, p->x + 4, p->y, p->z, 0, 0, h.now);
         if (!b) return nullptr;
         b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        b->dmgMin = b->dmgMax = 1;   // the checks are about timers, not surviving the boss
         w.setPosition(*p, b->x + 4, b->y, b->z, 0);
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         w.clearAurasForTest(*p);
@@ -14567,24 +14572,31 @@ static int parityAuditTestsRem57(const WorldData& data) {
         Entity* b = fight(entry);
         CHECK(b != nullptr && b->victim != 0, "boss %u is fighting", entry);
         if (!b) continue;
-        if (entry == 15082) {   // Gri'lek: Avatar rearms 25-35 s
-            CHECK(w.ek_.zgMadAggro, "Gri'lek's rotation seeded on the pull");
-            w.ek_.zgMadAt[0] = h.now;
+        if (entry == 15082) {   // Gri'lek: database list (Ground Tremor / Roots) + Avatar fixate
+            CHECK(w.brainHasSpellForTest(*b, 6524, h.now) && w.brainHasSpellForTest(*b, 24648, h.now),
+                  "Gri'lek's database spell list runs (no hand copies)");
+            w.castSpell(*b, 24646, b->guid, nullptr, h.now, true, 0);   // Avatar lands (database timer)
             safe(1000);
-            CHECK(w.ek_.zgMadAt[0] > h.now + 20000, "Avatar rearms 25-35 s");
-            CHECK(!data.spellInfo(24646) || w.engineHasAuraForTest(*b, 24646), "Avatar is on him");
-        } else if (entry == 15083) {   // Hazza'rah: illusions, Chain Burn, Sleep
+            CHECK(w.engineHasAuraForTest(*b, 24646), "Avatar is on him");
+            CHECK(w.ek_.zgMadAvatar && b->victim != 0, "Avatar fixates a random attacker");
+            w.clearAurasForTest(*p);
+        } else if (entry == 15083) {   // Hazza'rah: database list + illusions, gone on reset
+            CHECK(w.brainHasSpellForTest(*b, 24684, h.now) && w.brainHasSpellForTest(*b, 24664, h.now) &&
+                  w.brainHasSpellForTest(*b, 24685, h.now),
+                  "Hazza'rah's database spell list runs (Chain Burn / Sleep / Earth Shock)");
             const int illBefore = count(15163);
-            w.ek_.zgMadAt[0] = w.ek_.zgMadAt[1] = w.ek_.zgMadAt[3] = h.now + 600000;
-            w.ek_.zgMadAt[2] = h.now;
-            safe(1000);
+            for (auto& hd : w.brain(*b, h.now).events) if (hd.ev->type == 0) hd.time = 0;   // the 20-25 s illusion timer falls due
+            safe(3000);
             CHECK(count(15163) >= illBefore + 3, "three Nightmare Illusions are called (%d)", count(15163) - illBefore);
-            w.ek_.zgMadAt[0] = h.now;
-            safe(1000);
-            CHECK(w.ek_.zgMadAt[0] > h.now + 5000, "Chain Burn rearms 8-12 s");
-            w.ek_.zgMadAt[1] = h.now;
-            safe(1000);
-            CHECK(w.ek_.zgMadAt[1] > h.now + 15000, "Sleep rearms 20-30 s");
+            p->hp = 0; p->dead = true;   // wipe
+            h.run(2000);
+            p->hp = (int32_t)p->maxHp; p->dead = false;
+            w.setPosition(*p, b->x + 80, b->y, b->z, 0);   // revive out of aggro range: the reset must show first
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            CHECK(count(15163) == illBefore, "the illusions go when Hazza'rah resets (%d)", count(15163) - illBefore);
+            w.setPosition(*p, b->x + 4, b->y, b->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             w.clearAurasForTest(*p);
         } else if (entry == 15084) {   // Renataki: summoned, his rotation still runs
             CHECK(w.ek_.renAggro, "summoned Renataki's rotation seeded on the pull");
@@ -14592,11 +14604,29 @@ static int parityAuditTestsRem57(const WorldData& data) {
             w.ek_.renGougeAt = w.ek_.renShuffleAt = w.ek_.renVanishAt = h.now + 600000;
             safe(1000);
             CHECK(w.ek_.renBladesAt > h.now + 5000, "Thousand Blades rearms 7-12 s");
-        } else {   // Wushoolay: chain / forked / cloud all rearm
-            w.ek_.zgMadAt[0] = w.ek_.zgMadAt[1] = w.ek_.zgMadAt[2] = h.now;
-            safe(1500);
-            CHECK(w.ek_.zgMadAt[0] > h.now + 5000 && w.ek_.zgMadAt[1] > h.now + 8000 && w.ek_.zgMadAt[2] > h.now + 15000,
-                  "Chain Lightning / Forked Lightning / Lightning Cloud rearm");
+            // vanish ending with an attacker still up: Ambush
+            w.ek_.renInvisible = true; w.ek_.renVisibleAt = h.now;
+            b->hidden = true; b->victim = b->target = 0;
+            safe(1000);
+            CHECK(!w.ek_.renInvisible && !b->hidden && b->victim == p->guid, "vanish ends in an Ambush on a living attacker");
+            // vanish ending after a wipe: he resets, no Ambush on the run-back
+            const float bx = b->x, by = b->y;
+            w.ek_.renInvisible = true; w.ek_.renVisibleAt = h.now;
+            b->hidden = true; b->victim = b->target = 0; b->threatCount = 0;
+            p->hp = 0; p->dead = true;   // wipe while he is vanished
+            h.run(1500);
+            p->hp = (int32_t)p->maxHp; p->dead = false;
+            w.setPosition(*p, b->x + 80, b->y, b->z, 0);   // revive out of aggro range: the reset must show first
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            CHECK(!w.ek_.renInvisible && !b->hidden && !w.ek_.renAggro, "a wipe while vanished resets Renataki");
+            CHECK(std::hypot(b->x - bx, b->y - by) < 30.0f, "and he does not teleport after the player");
+            w.setPosition(*p, b->x + 4, b->y, b->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        } else {   // Wushoolay: database list only
+            CHECK(w.brainHasSpellForTest(*b, 24680, h.now) && w.brainHasSpellForTest(*b, 24682, h.now) &&
+                  w.brainHasSpellForTest(*b, 24683, h.now),
+                  "Wushoolay's database spell list runs (Chain / Forked / Cloud)");
         }
         kill(b);
         w.clearAurasForTest(*p);

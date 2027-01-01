@@ -708,6 +708,103 @@ static int mobsTests(const WorldData& data) {
         }
         w.setPosition(*w.player(), sx, sy, sz, 0);
     }
+
+    {   printf("\n== Blackrock Depths: Rocknot's barrel walk and Phalanx ==\n");
+        for (uint32_t t : {5166u, 5167u, 5168u, 5169u, 5172u, 5263u, 5264u, 5265u, 5281u, 5300u, 5389u, 5390u})
+            CHECK(data.texts.count(t) != 0, "bar text %u is in the pack", t);
+        for (uint32_t sp : {14872u, 15588u, 15285u, 14099u})
+            CHECK(data.spellInfo(sp) != nullptr, "bar spell %u is in the pack", sp);
+        Entity* pp = w.player();
+        const float sx = pp->x, sy = pp->y, sz = pp->z;
+        pp->x = 885.0f; pp->y = -190.0f; pp->z = -43.4f;
+        Entity* rock = w.summonCreature(9503, 891.198f, -197.924f, -43.62f, 0, 0, h.now);
+        Entity* ph = w.summonCreature(9502, 847.8f, -230.1f, -43.6f, 0, 0, h.now);
+        Entity* patron = w.summonCreature(9545, 850.0f, -196.0f, -43.7f, 0, 0, h.now);
+        Entity* keg = w.summonObject(170607, 848.3f, -197.2f, -43.7f, 0, 0, h.now);
+        Entity* trap = w.summonObject(171941, 848.1f, -194.9f, -43.7f, 0, 0, h.now);
+        Entity* door = w.summonObject(170571, 870.7f, -228.9f, -43.8f, 0, 0, h.now);
+        CHECK(rock && ph && patron && keg && trap && door, "the bar stands");
+        if (rock && ph && keg && trap && door) {
+            const uint64_t gr = rock->guid, gp = ph->guid, gk = keg->guid, gt = trap->guid, gd = door->guid;
+            door->goState = 1;
+            w.mobsQuestRewarded(4295, rock, h.now);
+            CHECK(w.bar_.ale == 1 && !w.bar_.walking, "first beer counted, no walk");
+            h.run(2000); keepAlive();
+            CHECK(!w.bar_.walking, "he only cheers");
+            rock = w.entity(gr);
+            w.mobsQuestRewarded(4295, rock, h.now);
+            h.run(2000); keepAlive();
+            CHECK(w.bar_.ale == 2 && !w.bar_.walking, "second beer: still no walk");
+            rock = w.entity(gr);
+            w.mobsQuestRewarded(4295, rock, h.now);
+            h.run(2000); keepAlive();
+            CHECK(w.bar_.ale == 3 && w.bar_.walking, "third beer: the barrel walk starts");
+            // run the walk out: points, waits, keg, door, reaction
+            for (int t = 0; t < 240 && w.instData_[230][2] != 3; ++t) { h.run(1000); keepAlive(); }
+            CHECK(w.instData_[230][2] == 3, "TYPE_ROCKNOT done after the bar reacts");
+            Entity* k2 = nullptr; for (Entity& g : w.goPool_) if (g.used && g.guid == gk) k2 = &g;
+            Entity* t2 = nullptr; for (Entity& g : w.goPool_) if (g.used && g.guid == gt) t2 = &g;
+            Entity* d2 = nullptr; for (Entity& g : w.goPool_) if (g.used && g.guid == gd) d2 = &g;
+            CHECK(k2 && k2->goState == 0, "the keg is broken open");
+            CHECK(t2 && t2->goState == 0, "the keg trap is sprung");
+            CHECK(d2 && d2->goState == 2, "the bar door went to its alternative state (%u)", d2 ? d2->goState : 99);
+            ph = w.entity(gp);
+            CHECK(w.bar_.phalanxActive && ph && ph->faction == 14, "Phalanx is awake and hostile-factioned");
+            for (int t = 0; t < 180 && w.bar_.walking; ++t) { h.run(1000); keepAlive(); }
+            rock = w.entity(gr);
+            CHECK(rock && std::hypot(rock->x - 891.198f, rock->y + 197.924f) < 3.0f,
+                  "Rocknot walked home (%.1f %.1f)", rock ? rock->x : 0, rock ? rock->y : 0);
+            if (rock) rock->despawnMs = h.now + 1;
+            if (ph) ph->despawnMs = h.now + 1;
+            if (patron) patron->despawnMs = h.now + 1;
+        }
+        w.setPosition(*w.player(), sx, sy, sz, 0);
+    }
+    {   printf("\n== Blackrock Depths: Plugger's death calls the patrol ==\n");
+        Entity* pp = w.player();
+        const float sx = pp->x, sy = pp->y, sz = pp->z;
+        pp->x = 870.0f; pp->y = -200.0f; pp->z = -43.4f;
+        w.bar_ = World::BarEvent();
+        w.instData_[230].clear();
+        Entity* rock = w.summonCreature(9503, 891.198f, -197.924f, -43.62f, 0, 0, h.now);
+        Entity* nag = w.summonCreature(9500, 867.1f, -201.3f, -43.7f, 0, 0, h.now);
+        Entity* ph = w.summonCreature(9502, 847.8f, -230.1f, -43.6f, 0, 0, h.now);
+        Entity* patron = w.summonCreature(9547, 860.0f, -200.0f, -43.7f, 0, 0, h.now);
+        CHECK(rock && nag && ph && patron, "the bar stands again");
+        if (rock && nag && ph && patron) {
+            const uint64_t gr = rock->guid, gn = nag->guid, gpat = patron->guid;
+            w.pluggerDiedBar(h.now);
+            CHECK(w.instData_[230][34] == 3, "TYPE_PLUGGER done once Phalanx is called");
+            CHECK(w.bar_.phalanxActive && w.bar_.patrolAt != 0, "Phalanx active, patrol on its 10 s timer");
+            patron = w.entity(gpat);
+            CHECK(patron && patron->faction == 54, "the patrons turned Dark Iron");
+            h.run(3000); keepAlive();
+            CHECK(!w.entity(gr) || w.entity(gr)->despawnMs != 0, "Rocknot left");
+            CHECK(!w.entity(gn) || w.entity(gn)->despawnMs != 0, "Nagmara left");
+            for (int t = 0; t < 120 && w.instData_[230][31] != 3; ++t) { h.run(1000); keepAlive(); }
+            int patrol = 0;
+            for (Entity& e : w.pool_) if (e.used && e.objType == 3 && e.alive() && (e.entry == 8911 || e.entry == 8895)) ++patrol;
+            CHECK(patrol == 3, "the patrol came in: a destroyer and two officers (%d)", patrol);
+            CHECK(w.instData_[230][31] == 3, "TYPE_PATROL done after the yells");
+            for (Entity& e : w.pool_) if (e.used && (e.entry == 8911 || e.entry == 8895 || e.entry == 9502 || e.entry == 9547)) e.despawnMs = h.now + 1;
+        }
+        w.setPosition(*w.player(), sx, sy, sz, 0);
+    }
+    {   printf("\n== Bay of Storms: the storm object cycles its animations ==\n");
+        CHECK(data.gameObject(180670) != nullptr, "the Bay of Storms template is in the pack");
+        CHECK(data.texts.count(11160) != 0, "Maws' death text is in the pack");
+        Entity* pp = w.player();
+        Entity* storm = w.summonObject(180670, pp->x + 5, pp->y, pp->z, 0, 0, h.now);
+        CHECK(storm != nullptr, "the storm can be summoned (event script 9542's object)");
+        if (storm) {
+            const uint64_t gs = storm->guid;
+            h.run(1500); keepAlive();
+            auto aux = w.mobs_.find(gs);
+            CHECK(aux != w.mobs_.end() && aux->second.stage == 1 && aux->second.t2 == 1,
+                  "first custom animation (0) after 1 s, next is 1");
+            storm->despawnMs = h.now + 1;
+        }
+    }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

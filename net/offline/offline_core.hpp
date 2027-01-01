@@ -744,6 +744,14 @@ struct WorldData {
     // creature_template.inhabit_type (INHB; a creature not listed is the default 3, ground and water): Creature::CanWalk / CanSwim / CanFly
     std::unordered_map<uint32_t, uint8_t> inhabit;
     uint8_t inhabitType(uint32_t entry) const { auto it = inhabit.find(entry); return it == inhabit.end() ? 3 : it->second; }
+    // COLH: per display id, CreatureModelData.collisionHeight / modelScale and the display's native scale
+    // (modelScale x CreatureDisplayInfo.scale) - Unit::UpdateModelData / GetCollisionHeight, the breath threshold
+    struct CollisionHeight { float ratio = 0.0f, nativeScale = 1.0f; };
+    std::unordered_map<uint32_t, CollisionHeight> collisionHeights;
+    const CollisionHeight* collisionHeight(uint32_t displayId) const {
+        auto it = collisionHeights.find(displayId);
+        return it == collisionHeights.end() ? nullptr : &it->second;
+    }
     uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
@@ -2971,6 +2979,11 @@ public:
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
     bool fallDamage(Entity& victim, float zDiff, uint32_t nowMs);
     uint32_t breathIntervalMs(const Entity& e) const;           // 0: Water Breathing (no breath timer)
+    // Unit::GetCollisionHeight for a player-like entity (race / form / transform display, COLH pack data;
+    // 2.0 yd when the pack has no row for the display, upstream's default) and the underwater test breath
+    // runs on (Player::UpdateTerainEnvironmentFlags + GridMap::getLiquidStatus LIQUID_MAP_UNDER_WATER)
+    float collisionHeightOf(const Entity& e) const;
+    bool underwaterForBreath(const Entity& e, float liquidLevel) const;
     void companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs);   // breath / fatigue / lava / fall, per bot
     // remainders 11 (T3): Naxxramas slime is LiquidType 21, the one liquid entry with a SpellId
     // (28801); inSlime casts it triggered on the player-like victim, leaving removes it

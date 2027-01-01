@@ -331,6 +331,10 @@ AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 
                  10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935, 11427}
 # Dragons of Nightmare (offline_dragons.cpp): the four aggro lines and the dragons' special-ability lines (boss_emeriss.cpp etc.)
 DRAGON_TEXTS = set(range(10880, 10888))
+# Scourge Invasion (offline_scourge.cpp): the Mouth's yells, the Shadow of Doom's lines, the Pallid Horror's
+# yells and Bolvar's / Sylvanas's all-clear. No database script names them, so no text set picked them up.
+SCOURGE_TEXTS = {8436, 12112, 12243, 12318, 12325, 12326, 12327, 12328, 12329, 12330, 12331, 12342, 12343,
+                 12420, 12421, 12422, 13121, 13122, 13123, 13124, 13125, 13126, 13163, 13164, 13165}
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 # parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
 MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
@@ -1213,6 +1217,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
     texts.update(AQ_GATE_TEXTS)   # A Pawn on the Eternal Board's lines
     texts.update(DRAGON_TEXTS)   # the Dragons of Nightmare's lines
+    texts.update(SCOURGE_TEXTS)   # the Scourge Invasion's lines (offline_scourge.cpp)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))

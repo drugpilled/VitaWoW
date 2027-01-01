@@ -408,9 +408,15 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Necrotic Runes: the Shadow is summoned at the cultist, immune to players for 5 s with its line and smoke, the
     runes are taken, the cultist kills himself; the Shadow attacks its summoner with Mind Flay and Fear, drops
     30 runes, and its death zaps the damaged shard for a quarter of its maximum health). The cultists and their
-    Shadow materialize with their camp, like the rest of stage 1. Still Outstanding (later stages):
-    the Stormwind/Undercity Pallid Horror city attacks (events 129/130, Flameshockers, guard/citizen lines),
-    the Argent Dawn
+    Shadow materialize with their camp, like the rest of stage 1. Stage 3 DONE 2027-01-01
+    (branch parity/r19-scourge3, test ONLY_SCOURGE): the Stormwind/Undercity Pallid Horror city attacks
+    (events 129/130 in the database; HardcodedEvents runs them on saved variables 171497/171519) - a Pallid
+    Horror or Patchwork Terror at one of each city's two spots walking its special path, Aura of Fear, zone
+    yells, Damage vs Guards, a 5-9 Flameshocker ring in formation and more beside random defenders every 2 s
+    up to 30 (those fade after a minute out of combat), Flameshocker touch/revenge, guards and bosses turning
+    on sight, and on death its Flameshockers killed, a Cracked/Faint Necrotic Crystal left, Bolvar's or
+    Sylvanas's all-clear, and the next attack rolled 45-60 min. The attack materializes when the player nears
+    a summoning spot, like the camps. Still Outstanding (later stages): the Argent Dawn
     emissaries and champions at 50/100/150 victories (events 96-99, their gossip and world-state counts; the map
     icons and the storm weather over an attacked zone are not modelled yet either), the instance bosses of event
     81, minion combat abilities beyond their EventAI, and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295,

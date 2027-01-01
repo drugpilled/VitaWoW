@@ -1,4 +1,4 @@
-// Parity scripts: the Scourge Invasion stages 1-2 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// Parity scripts: the Scourge Invasion stages 1-3 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp). ONLY_SCOURGE=1 ./offline_spells_test data/offline_ek.w3do
 // Included by offline_spells_test.cpp after its Harness / CHECK helpers.
 #pragma once
@@ -49,6 +49,18 @@ static int scourgeTests(const WorldData& data) {
         bool runes = false;
         if (lt) for (const LootItem& li : lt->items) if (li.item == 22484 && li.minCount == 30) runes = true;
         CHECK(runes, "the Shadow of Doom drops 30 Necrotic Runes");
+    }
+
+    // stage 3: the Pallid Horror city attacks
+    for (uint32_t e : {16394u, 16382u, 16383u, 16431u, 16531u})
+        CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+    for (uint32_t s : {28313u, 28314u, 28323u, 28329u, 28330u, 28364u, 28424u, 28699u, 29826u})
+        CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    for (uint32_t t : {12318u, 12325u, 12326u, 12327u, 12328u, 12329u, 12330u, 12331u, 12342u, 12343u})
+        CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+    for (uint32_t path : {149701u, 149702u, 151901u, 151902u}) {
+        auto it = data.waypointsSpecial.find(path);
+        CHECK(it != data.waypointsSpecial.end() && !it->second.empty(), "special path %u is in the pack", path);
     }
 
     auto count = [&](World& w, uint32_t entry) {
@@ -250,5 +262,55 @@ static int scourgeTests(const WorldData& data) {
     for (int z = 0; z < 6; ++z) if (z != 3) w.savedVariables_[17000 + 90 + (uint32_t)z] = 0;
     w.scourgeCheck(h.now, unixNow);
     CHECK(w.scourgeZoneActive(3), "an unfinished attack resumes");
+
+    // stage 3: Stormwind under attack, then Undercity
+    printf("\n== the Pallid Horror in Stormwind ==\n");
+    auto goTo = [&](float x, float y, float z) {
+        Entity* pl = w.player();
+        pl->level = 60; pl->x = x; pl->y = y; pl->z = z; pl->o = 0.0f;
+        pl->maxHp = 2000000000; pl->hp = 2000000000; pl->dead = false;
+        h.gs.mover.reset(pl->x, pl->y, pl->z, pl->o, h.now);
+        h.run(2500);
+    };
+    w.savedVariables_[171519] = (uint32_t)unixNow - 10;   // Stormwind due
+    w.savedVariables_[171497] = (uint32_t)unixNow + 86400;   // Undercity not yet
+    goTo(-8578.15f + 15.0f, 886.382f, 87.3148f);
+    h.run(3000);
+    Entity* pallid = find(w, 16394);
+    if (!pallid) pallid = find(w, 16382);
+    CHECK(pallid != nullptr, "a Pallid Horror / Patchwork Terror stands in Stormwind");
+    CHECK(w.scourgeCityActive(1) && !w.scourgeCityActive(0), "Stormwind is attacked, Undercity is not");
+    const int ring = count(w, 16383);
+    CHECK(ring >= 5 && ring <= 30, "its Flameshockers ring it (%d)", ring);
+    if (pallid) {
+        CHECK(w.hasAuraFrom(*pallid, 28313), "it wears Aura of Fear");
+        const uint64_t pallidGuid = pallid->guid;
+        w.onDeath(*pallid, *w.player(), h.now);
+        h.run(2000);
+        CHECK(find(w, 16431) != nullptr, "a Cracked Necrotic Crystal is left behind");
+        CHECK(count(w, 16383) == 0, "its Flameshockers die with it (%d)", count(w, 16383));
+        CHECK(!w.scourgeCityActive(1), "the Stormwind attack is over");
+        const uint32_t nextSw = w.savedVariables_[171519];
+        CHECK(nextSw >= (uint32_t)(unixNow + 45 * 60) && nextSw <= (uint32_t)(unixNow + 60 * 60 + 120),
+              "the next Stormwind attack is rolled 45-60 minutes out (%u)", nextSw);
+        (void)pallidGuid;
+    }
+    printf("\n== the Pallid Horror in Undercity ==\n");
+    w.savedVariables_[171497] = (uint32_t)unixNow - 10;   // Undercity due now
+    goTo(1659.2f + 15.0f, 265.988f, -62.1788f);          // the Trade Quarter spot
+    h.run(3000);
+    pallid = find(w, 16394);
+    if (!pallid) pallid = find(w, 16382);
+    CHECK(pallid != nullptr, "a Pallid Horror / Patchwork Terror stands in Undercity");
+    CHECK(w.scourgeCityActive(0), "Undercity is attacked");
+    if (pallid) {
+        w.onDeath(*pallid, *w.player(), h.now);
+        h.run(2000);
+        CHECK(find(w, 16531) != nullptr, "a Faint Necrotic Crystal is left behind");
+        CHECK(count(w, 16383) == 0, "its Flameshockers die with it (%d)", count(w, 16383));
+        const uint32_t nextUc = w.savedVariables_[171497];
+        CHECK(nextUc >= (uint32_t)(unixNow + 45 * 60) && nextUc <= (uint32_t)(unixNow + 60 * 60 + 120),
+              "the next Undercity attack is rolled 45-60 minutes out (%u)", nextUc);
+    }
     return fails ? 1 : 0;
 }

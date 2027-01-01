@@ -10,15 +10,18 @@ rebuilding the rest of it (docs/PARITY_REMAINING.md section 3 item 10, stage 1):
   zone is under attack and the player is near. Event 17's spawns (the low-level invasion minions and the Argent
   Dawn emissaries) are not taken: the six low-level quests are cut and the rest of that set is a later stage.
 * The creature templates the camps need that the pack lacks (16995 Mouth of Kel'Thuzad, 16398 Necropolis Proxy,
-  16386 Necropolis Relay, and stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom; built the way
-  add_creatures.py builds one) and the gameobject templates of the SCIN objects (the Necropolises, circles,
-  undead fires and skull piles). The cultist's gossip menu/option/script, its 8-runes condition, the Necrotic
-  Rune item and the Shadow's loot ride in a full export (the engine names the entries); a pack patched only by
-  this script still needs those rows from a rebuild if it lacks them.
+  16386 Necropolis Relay, stage 2's 16230 Cultist Engineer / 16143 Shadow of Doom, and stage 3's city-attack
+  16394 Pallid Horror / 16382 Patchwork Terror / 16383 Flameshocker; built the way add_creatures.py builds
+  one) and the gameobject templates of the SCIN objects (the Necropolises, circles, undead fires and skull
+  piles). The cultist's gossip menu/option/script, its 8-runes condition, the Necrotic Rune item and the
+  Shadow's loot ride in a full export (the engine names the entries); a pack patched only by this script still
+  needs those rows from a rebuild if it lacks them. The city attacks need no spawns (HardcodedEvents summons
+  the Pallid at a hardcoded spot on a special waypoint path the pack already carries); their CAI1 records
+  (template auras) come from add_creature_ai.py --ids 16394 16382 16383.
 
 The spells and broadcast texts the engine casts/says by number come with the existing scripts:
-    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28326 28344 28345 28346 28349 28351 28365 28366 28367 28373 28386 28395 28449 28681 31315
-    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 8436 12112 12243 12420 12421 12422 13121 13122 13123 13124 13125 13126 13163 13164 13165
+    python3 add_spells.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 27866 27887 27888 27895 28041 28056 28078 28090 28132 28197 28198 28199 28201 28234 28313 28314 28323 28326 28329 28330 28344 28345 28346 28349 28351 28364 28365 28366 28367 28373 28386 28395 28424 28449 28681 28699 29826 31315
+    python3 add_texts.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do --ids 8436 12112 12243 12318 12325 12326 12327 12328 12329 12330 12331 12342 12343 12420 12421 12422 13121 13122 13123 13124 13125 13126 13163 13164 13165
 Idempotent: SCIN is rebuilt whole, templates already in the pack are skipped.
     python3 add_scourge_invasion.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do"""
 import argparse
@@ -33,7 +36,7 @@ from add_objects import parse_gobj, write_gobj
 
 g, num = ews.g, ews.num
 ZONE_EVENTS = (90, 91, 92, 93, 94, 95)   # Winterspring, Tanaris, Azshara, Blasted Lands, E. Plaguelands, Burning Steppes
-CREATURES = (16995, 16398, 16386, 16230, 16143)   # Mouth, Proxy, Relay, Cultist Engineer, Shadow of Doom
+CREATURES = (16995, 16398, 16386, 16230, 16143, 16394, 16382, 16383)   # Mouth, Proxy, Relay, Cultist, Shadow, Pallid, Patchwork, Flameshocker
 
 
 def scourge_rows(tables):
@@ -125,6 +128,91 @@ def add_creatures(sec, tables):
     return added
 
 
+def add_loot_tables(sec, tables):
+    """The loot tables CREATURES' templates name that the pack lacks (a money-only creature's table is its own
+    entry, as the exporter builds it; pack validation rejects a template naming a missing table)."""
+    # CREA -> {entry: loot id} (the walk add_escorts.crea_loot does)
+    b, loot_of = sec["CREA"], {}
+    p = 4
+    for _ in range(struct.unpack_from("<I", b, 0)[0]):
+        e = struct.unpack_from("<I", b, p)[0]
+        p += 4
+        for _ in range(2):
+            p += 2 + struct.unpack_from("<H", b, p)[0]
+        p += 4 + 2 * 2 + 4 * 4 + 2 * 2 + 4 + 1 + 4 + 1 + 1 + 4 + 4 * 5 + 4 + 1
+        loot_of[e] = struct.unpack_from("<I", b, p - 5)[0]
+    kept, have, p = [], set(), 4
+    for _ in range(struct.unpack_from("<I", sec["LOOT"], 0)[0]):
+        start = p
+        lid = struct.unpack_from("<I", sec["LOOT"], p)[0]
+        p += 14 + 10 * struct.unpack_from("<H", sec["LOOT"], p + 12)[0]
+        have.add(lid)
+        kept.append(sec["LOOT"][start:p])
+    templates = {}
+    for r in tables.get("creature_template", []):
+        e = int(num(g(r, "entry")))
+        if int(num(g(r, "patch", default=0))) <= 10 and (e not in templates or
+                int(num(g(r, "patch", default=0))) >= int(num(g(templates[e], "patch", default=0)))):
+            templates[e] = r
+    items, refs = {}, {}
+    for r in tables.get("creature_loot_template", []):
+        items.setdefault(int(num(g(r, "entry"))), []).append(r)
+    for r in tables.get("reference_loot_template", []):
+        refs.setdefault(int(num(g(r, "entry"))), []).append(r)
+
+    def expand(rows):
+        """(item, chance %, min, max): reference rows (mincountOrRef < 0) expand one level, their chance-0
+        group sharing the parent chance equally (the exporter's rule); conditional and quest-chance rows are
+        left out (this patcher has no LCND/quest-drop rows to carry them)."""
+        out_rows = []
+        for r in rows:
+            if int(num(g(r, "patch_min", default=0))) > 10 or int(num(g(r, "patch_max", default=10))) < 10:
+                continue
+            if int(num(g(r, "condition_id", default=0))):
+                continue
+            chance = num(g(r, "ChanceOrQuestChance", "chance"))
+            if chance < 0:
+                continue
+            ref = int(num(g(r, "mincountOrRef", "mincount", "min_count", default=1)))
+            if ref < 0:
+                group = [x for x in refs.get(-ref, [])
+                         if not int(num(g(x, "condition_id", default=0)))]
+                for x in group:
+                    xc = num(g(x, "ChanceOrQuestChance", "chance"))
+                    out_rows.append((int(num(g(x, "item"))),
+                                     chance * (xc / 100.0 if xc else 1.0 / max(1, len(group))),
+                                     max(1, int(num(g(x, "mincountOrRef", default=1)))),
+                                     max(1, int(num(g(x, "maxcount", "max_count", default=1))))))
+            else:
+                out_rows.append((int(num(g(r, "item"))), chance, max(1, ref),
+                                 max(1, int(num(g(r, "maxcount", "max_count", default=1))))))
+        return out_rows[:96]
+
+    added, out = [], Bin()
+    out.u32(0)   # count, patched below
+    for raw in kept:
+        out.b += raw
+    for entry in CREATURES:
+        lid = loot_of.get(entry, 0)
+        if not lid or lid in have or lid in added:
+            continue
+        t = templates.get(entry, {})
+        rows = expand(items.get(lid, []))
+        out.u32(lid)
+        out.u32(int(num(g(t, "MinLootGold", "gold_min", "mingold"))))
+        out.u32(int(num(g(t, "MaxLootGold", "gold_max", "maxgold"))))
+        out.u16(len(rows))
+        for item, chance, mn, mx in rows:
+            out.u32(item)
+            out.u16(min(10000, max(1, int(chance * 100))) if chance > 0 else 0)
+            out.u16(mn)
+            out.u16(mx)
+        added.append(lid)
+    struct.pack_into("<I", out.b, 0, len(kept) + len(added))
+    sec["LOOT"] = bytes(out.b)
+    return added
+
+
 def add_go_templates(sec, tables, entries):
     templates, spawns, pools, loot, qloot = parse_gobj(sec["GOBJ"])
     rows = {}
@@ -172,6 +260,7 @@ def main():
     _, sec = read_pack(a.pack)
     sec["SCIN"] = build_scin(rows)
     crea = add_creatures(sec, tables)
+    loot = add_loot_tables(sec, tables)
     go = add_go_templates(sec, tables, {r[4] for r in rows if r[1]})
     write_pack(a.out, sec, compress=compressed)
     _, back = read_pack(a.out)
@@ -180,7 +269,7 @@ def main():
         print("sections lost (not in TAGS):", missing)
         return 1
     assert back["SCIN"] == sec["SCIN"], "SCIN round trip"
-    print(f"{a.out}: SCIN {len(rows)} spawns, creature templates +{crea}, gameobject templates +{go}")
+    print(f"{a.out}: SCIN {len(rows)} spawns, creature templates +{crea}, loot tables +{loot}, gameobject templates +{go}")
     return 0
 
 

@@ -27,7 +27,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    student's last death breaks the group), Ghost Hunting (Restless Soul, Freed Soul, Spectral / Ghostly Citizen with Haunting Phantoms
    and emote replies), the plagued Supply Crates and the player's Scarlet cannon. DONE 2027-01-01 (parity/r3-rest): the Vectus gambit (boss_vectus: Dawn's Gambit trap 177304 found within 100 yd, deleted 2 s later, 12 s after
    that Marduk and every student within 100 yd turn hostile, the students cast 18115 on themselves and leave their group, Vectus yells 6883;
-   `ONLY_EKDUNGEONS`). Not ported: the 48949 student's despawn-and-respawn on the transform; the crates have no
+   `ONLY_EKDUNGEONS`). The 48949 student's despawn-and-respawn on the transform is DONE 2027-01-01 (parity/r9-leftovers:
+   SpellHit despawns and respawns that one spawn fresh at its place, transform re-added, hostile faction kept; `ONLY_EKDUNGEONS`).
+   Not ported: the crates have no
    spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
    fights when a test makes it hostile.
    dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
@@ -50,8 +52,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Geologist Larksbane (15183: "The Calling" turned in, three Glyphed Crystal Prisms, his 26 timed lines with Baristolth's answer, flags
    back) and Krug Skullsplit's Field Duty Papers event (15612: gossip starts it, nine lines, Merok and Shai step to their posts, the
    Hunter-Killer 15620 walks its 16 points and attacks Krug with Thunderclap / Charge / Cleave / Fear, Shai's Flash Heal, its death
-   completes the event, 30 min reset, Hunter-Killer gone or Krug dead resets). NOT exact: Krug's two gossip pages ("Continue." then "Very
-   well, let's go!") are one option; the Hunter-Killer waits for arrival at each point instead of upstream's distance timer; Merok has no
+   completes the event, 30 min reset, Hunter-Killer gone or Krug dead resets). Krug's two gossip pages ("Continue." then "Very
+   well, let's go!", only the second starts the event; a fresh talk starts on the first page) are DONE 2027-01-01
+   (parity/r9-leftovers, test ONLY_MOBS). NOT exact: the Hunter-Killer waits for arrival at each point instead of upstream's distance timer; Merok has no
    script upstream either (commented out); the prisms' Use does nothing (no spell); Krug's script_texts ride in the pack as broadcast
    texts 1780131-1780139. Nothing has run on a Vita.
    DONE 2026-12-31 (r2 world scripts; `offline_world_scripts.cpp`, tests ONLY_MOBS, pack spells 17743/24178 + texts
@@ -92,7 +95,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    trap, so a use cursor on device is unproven). The triage table's five GAP rows were the escorts of items
    1-4, already done; they now read PORTED. STILL OPEN in item 5: `go_bay_of_storms` (GAP minor: template
    and summon spell absent, client ignores custom GO animation ids) and the approximations named above
-   (dragons' event 66 rotation, the 48949 student, Rocknot's barrel walk, Krug's gossip pages).
+   (dragons' event 66 rotation, Rocknot's barrel walk, the suppression stealth
+   exclusion). The 48949 student and Krug's gossip pages closed 2027-01-01 (parity/r9-leftovers).
    Nothing has run on a Vita.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
@@ -193,8 +197,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     upstream has no per-spell default table (ACT_DECIDE resolves disabled for every non-passive), so the manual
     list in petLearnSpells (damage/taunt/buff spells on; Sacrifice, Seduction, Suffering, Devour Magic, Spell
     Lock, Phase Shift, Paranoia, Soothing Kiss, Lesser Invisibility off) stays as the deliberate approximation
-    PARITY_AUDIT P3 recorded, now pinned by test. STILL OPEN: a charmed creature's PvP flag clearing and
-    warlock-demon pet number/name timestamp (no PvP flag or pet-number field for it here).
+    PARITY_AUDIT P3 recorded, now pinned by test. DONE 2027-01-01 (parity/r9-leftovers, test ONLY_AUDIT
+    r4charmed): charm end clears the PvP flag unless the creature is PvP-flagged by default
+    (CREATURE_STATIC_FLAG_PVP_ENABLING, in the pack's static flags); a warlock's charmed demon gets a pet
+    number and a name timestamp on the charm and loses the number when it ends, and a summoned demon's
+    name timestamp is the summon time instead of a constant. The class byte upstream fixes up with the
+    pet number has no field here (wild-creature create blocks carry no class byte).
     (Autocast and react persist across dismiss and relog, save 46, current and stabled pets; Ritual of Doom /
     Infernal break-free timers are not a gap - see section 3 item 18.)
 15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
@@ -396,7 +404,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 18. Pets (P1-P4): Eyes of the Beast control depth done 2027-01-01
     (section 1 item 14, test ONLY_R7EOTB; walk-state following and the release-time grid dismiss not modelled,
     named there); charmed-creature PetAI
-    parity done 2027-01-01 except the leftovers named in section 1 item 14 (PvP flag, demon pet number;
+    parity done 2027-01-01, the leftovers named in section 1 item 14 (PvP flag, demon pet number) closed
+    2027-01-01 in parity/r9-leftovers;
     dummy auras, positive-autocast enemy target and pet stay radius closed 2027-01-01, default autocast
     verified - upstream has no per-spell table, the manual list is deliberate). Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots

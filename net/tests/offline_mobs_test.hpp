@@ -346,9 +346,19 @@ static int mobsTests(const WorldData& data) {
         if (kr && me && sh && gr) {
             const uint64_t kg = kr->guid, mg = me->guid, sg = sh->guid;
             kr->npcFlags |= 3;
-            CHECK(w.silGossipText(*kr) != nullptr, "with Field Duty under way Krug offers to begin");
+            CHECK(w.silGossipText(*kr) && !strcmp(w.silGossipText(*kr), "Continue."),
+                  "with Field Duty under way Krug's first page is Continue.");
             CHECK(w.worldGossipText(*kr) != nullptr, "and the world's gossip carries it");
-            CHECK(w.silGossipSelect(*kr, h.now), "the gossip starts the event");
+            CHECK(w.gossipSelectReopens(*kr), "selecting it shows the next page, not the event");
+            CHECK(w.silGossipSelect(*kr, h.now), "Continue. is picked");
+            CHECK(w.sil_[kg].stage == 0 && w.silGossipText(*w.entity(kg)) &&
+                  !strcmp(w.silGossipText(*w.entity(kg)), "Very well, let's go!"),
+                  "the second page offers to go, the event not started yet");
+            w.gossipHello(*w.entity(kg));
+            CHECK(w.silGossipText(*w.entity(kg)) && !strcmp(w.silGossipText(*w.entity(kg)), "Continue."),
+                  "talking to him again starts back on the first page");
+            CHECK(w.silGossipSelect(*w.entity(kg), h.now) && w.silGossipSelect(*w.entity(kg), h.now),
+                  "through both pages, the gossip starts the event");
             CHECK(w.silGossipText(*w.entity(kg)) == nullptr, "not twice");
             CHECK(!(w.entity(kg)->npcFlags & 2), "Krug is no quest giver meanwhile");
             uint64_t hg = w.sil_[kg].hk;
@@ -387,14 +397,14 @@ static int mobsTests(const WorldData& data) {
                 }
             }
             // a Hunter-Killer that vanishes resets the event
-            w.silGossipSelect(*w.entity(kg), h.now);
+            w.silGossipSelect(*w.entity(kg), h.now); w.silGossipSelect(*w.entity(kg), h.now);
             hg = w.sil_[kg].hk;
             CHECK(w.sil_[kg].stage == 1 && hg, "started again");
             if (Entity* x = w.entity(hg)) x->despawnMs = h.now + 1;
             h.run(500); keepAlive();
             CHECK(w.sil_[kg].stage == 0, "the Hunter-Killer gone: the event resets");
             // Krug's death resets it too
-            w.silGossipSelect(*w.entity(kg), h.now);
+            w.silGossipSelect(*w.entity(kg), h.now); w.silGossipSelect(*w.entity(kg), h.now);
             CHECK(w.sil_[kg].stage == 1, "started a third time");
             w.entity(kg)->hp = 0; w.onDeath(*w.entity(kg), *w.player(), h.now); w.aiJustDied(*w.entity(kg), w.player(), h.now);
             CHECK(w.sil_[kg].stage == 0, "Krug dead: the event resets");

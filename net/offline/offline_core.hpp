@@ -849,6 +849,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
     std::unordered_map<uint32_t, GroupMember> groups;                    // by member's spawn guid
     std::unordered_set<uint32_t> groupLeaders;                           // spawn guids some group row points at (a leader need not have a row of its own)
+    std::unordered_set<uint32_t> formationLeaders;                       // r14: leaders of groups with OPTION_FORMATION_MOVE (any member row: m_options is group-wide)
     std::unordered_map<uint32_t, CreatureLink> links;                    // by spawn guid
     std::unordered_map<uint32_t, CreatureAddon> addons;                  // by spawn guid
     std::unordered_map<uint32_t, FactionTpl> factionTemplates;
@@ -1074,6 +1075,10 @@ struct Entity {
     uint32_t summonLifeMs = 0;    // its despawn delay, for the types whose timer resets / starts at death
     uint32_t summonTimerEndMs = 0;   // when the current despawn timer runs out (0: not running)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
+    bool activePinned = false;    // r14: an active object by template/group (formation member or leader, or
+                                  // CREATURE_STATIC_FLAG_LARGE_AOI): Creature::AddToWorld / LoadFromDB set
+                                  // SetActiveObjectState, so its grid never unloads under it; here it is
+                                  // kept in the pool however far the player goes (bounded: updateActivation)
     bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     bool noXp = false;            // SetNoXP: a script's summon that gives no experience (Shakes O'Breen's naga)
@@ -3019,6 +3024,7 @@ public:
     std::string itemUseRequirement(uint32_t entry) const;
     uint8_t useItem(int index, uint64_t target, uint32_t nowMs, const float* dest = nullptr, int wornSlot = -1);   // wornSlot: a worn item (trinkets); dest: a ground target (quest items)
     int32_t itemTemplateCharges(uint32_t entry) const;   // I5: the on-use spell's charges (signed: negative = expendable)
+    int itemChargeSlot(uint32_t entry) const;            // r14: which spell slot carries the charges (ITEM_FIELD_SPELL_CHARGES + slot)
     int32_t itemChargesLeft(uint32_t entry, int16_t stored) const;   // charges left on one item (0 = none / not a charged item)
     void spendItemCharge(int at, uint32_t entry);   // one charge off the bag item at 'at' (100+slot: worn); expendables go at 0
     // a click on our bobber: 0 not hooked yet, 1 the fish escaped, 2 caught (the bobber's loot is rolled), 3 not ours

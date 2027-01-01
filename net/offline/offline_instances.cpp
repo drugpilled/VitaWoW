@@ -2337,6 +2337,20 @@ void World::tickCthun(uint32_t nowMs) {
         cthunReset(nowMs);
         return;
     }
+    // r14: the body is a large-AOI active object, so it (and this tick) now stays loaded
+    // however far the player goes; before, leaving the chamber unloaded the body and the
+    // missing-body branch above reset the encounter. Keep that reset explicitly: pulled
+    // with nobody left within the vanish distance of the body is a leave, not a fight
+    // that follows the player round the instance spawning tentacles at them.
+    if (inst_.cthunPulled) {
+        bool near = false;
+        auto nearBody = [&](const Entity* m) {
+            return m && m->alive() && !inStomach(m->guid) && std::hypot(m->x - body->x, m->y - body->y) <= 130.0f;
+        };
+        near = nearBody(player_);
+        for (Entity* b : bots_) near = near || nearBody(b);
+        if (!near) { cthunReset(nowMs); return; }
+    }
     auto ring = [&]() { for (const auto& p : kEyeTentaclePos) cthunTentacle(NPC_EYE_TENTACLE, p[0], p[1], p[2], cthunVictim(), nowMs); };
     auto nearTarget = [&](uint32_t entry) {
         if (Entity* t = cthunVictim()) {
@@ -2346,7 +2360,8 @@ void World::tickCthun(uint32_t nowMs) {
     };
     Entity* eye = entity(inst_.eye);
     if (inst_.cthunPhase == 0) {
-        if (!eye || !eye->alive()) {   // the Eye is dead: the transition
+        if (!eye) { cthunReset(nowMs); return; }   // r14: the Eye unloaded (a summon, not pinned like the body) - a reset, not a death; a fresh Eye is summoned next tick
+        if (!eye->alive()) {   // the Eye is dead: the transition
             inst_.cthunPhase = 1;
             inst_.cT[0] = nowMs + 4000;                        // flesh + Carapace at +4 s
             inst_.cT[1] = nowMs + 12000; inst_.cT[2] = nowMs + 42000; inst_.cT[3] = nowMs + 42000;

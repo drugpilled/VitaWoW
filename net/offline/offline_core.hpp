@@ -3151,6 +3151,11 @@ public:
     };
     std::unordered_map<uint64_t, DragonState> dragons_;
     std::unordered_map<uint64_t, std::array<uint32_t, 4>> dragonAux_;   // a druid's / shade's / fog's / spirit's timers
+    struct DragonEventState { bool away = false, initialized = false; bool dead[4] = {false, false, false, false}; uint32_t nextCheckMs = 0; } dragonEvent_;
+    bool dragonEventActiveAt(int64_t unixNow) const;
+    uint32_t dragonPermutedEntry(uint32_t spawnEntry) const;
+    void dragonEventCheck(uint32_t nowMs, int64_t unixNow);
+    void applyDragonPermutation(Entity& e);
     void tickDragons(uint32_t nowMs);
     void dragonReset(Entity& d, DragonState& s, uint32_t nowMs);
     void dragonDied(Entity& e, uint32_t nowMs);
@@ -3212,6 +3217,18 @@ public:
     } nagmara_;
     void nagmaraStart(Entity& nag, uint32_t nowMs);
     void tickNagmara(uint32_t nowMs);
+    // Rocknot's barrel walk, Phalanx and the bar patrol (same file; instance types 2 / 31 / 34)
+    struct BarEvent {
+        uint8_t ale = 0; uint64_t rocknot = 0; uint32_t emoteAt = 0;
+        bool walking = false, arrived = false; int walkIdx = -1; uint32_t walkAt = 0;
+        uint32_t breakKegAt = 0, doorAt = 0, reactAt = 0;
+        uint64_t phalanx = 0; bool phalanxActive = false; uint8_t phalanxMove = 0;
+        uint32_t thunderAt = 0, volleyAt = 0, blowAt = 0;
+        uint32_t patrolAt = 0, patrolYellAt = 0; uint8_t patrolStage = 0; uint64_t patrolOfficer = 0;
+    } bar_;
+    void tickRocknotBar(uint32_t nowMs);
+    void phalanxActivate(Entity& ph, uint32_t nowMs);
+    void pluggerDiedBar(uint32_t nowMs);
     const char* mobsWildGossipText(const Entity& e) const;
     bool mobsWildGossipSelect(Entity& e, uint32_t nowMs);
     void mobsWildQuestRewarded(uint32_t id, Entity* ender, uint32_t nowMs);

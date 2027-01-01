@@ -399,7 +399,9 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
         const bool ta = turned(sa), tb = turned(sb);
         if (ta || tb) return (sa.self || sa.bot) && (sb.self || sb.bot) && ta != tb && a0.alive() && b0.alive();
     }
-    if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
+    // IsValidAttackTarget checks only the target's targetability: a not-selectable / immune-to-NPC creature
+    // (the Jinxed Hoodoo Pile) still attacks and casts on the player; the reverse check refused its charm
+    if (unitImmune(a0, b0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a0, b0)) return true;
     const Entity& a = sideOf(a0);
     const Entity& b = sideOf(b0);
@@ -2870,6 +2872,7 @@ void World::step(uint32_t nowMs) {
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         tickDragons(now_);   // parity scripts: the Dragons of Nightmare (offline_dragons.cpp)
         tickMobs(now_);      // parity scripts: quest NPCs and objects (offline_mobs.cpp)
+        tickWorldScripts(now_);   // parity scripts: Lazy Peons, Mushgog, Jinxed Hoodoo Pile (offline_world_scripts.cpp)
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

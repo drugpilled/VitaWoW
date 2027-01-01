@@ -298,6 +298,130 @@ static int mobsTests(const WorldData& data) {
             tg->despawnMs = h.now + 1;
         }
     }
+    {   printf("\n== Durotar: Lazy Peons sleep, wake, work, sleep again ==\n");
+        for (uint32_t e : {10556u, 11447u, 15047u, 14395u}) CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+        for (uint32_t g : {175784u, 176589u}) CHECK(data.gameObject(g) != nullptr, "object %u is in the pack", g);
+        for (uint32_t s : {17743u, 19938u, 24178u, 22948u, 12747u, 21748u, 8599u})
+            CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+        for (uint32_t t : {5774u, 9502u}) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+        p = w.player();
+        Entity* pile = w.summonObject(175784, p->x + 18, p->y, p->z, 0, 600000, h.now);
+        Entity* peon = w.summonCreature(10556, p->x + 8, p->y, p->z, 0, 0, h.now);
+        CHECK(pile && peon, "a lumber pile and a Lazy Peon");
+        if (pile && peon) {
+            const uint64_t g = peon->guid;
+            const float homeX = peon->x;
+            w.forceQuestForTest(5441);
+            h.run(500); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && w.hasAura(*peon, 17743), "the peon sleeps under Peon Sleeping");
+            CHECK(w.castSpell(*w.player(), 19938, g, nullptr, h.now, true, 0) == 0, "Awaken Peon lands");
+            int kills = -1;
+            for (const auto& q : w.questLog_) if (q.id == 5441) kills = q.kills[0];
+            CHECK(kills == 1, "Lazy Peons credits the woken peon (%d)", kills);
+            h.run(3500); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && !w.hasAura(*peon, 17743), "3 s on, the sleep is off him");
+            h.run(3000); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && peon->x > homeX + 0.5f, "and he walks toward the lumber pile (%.1f -> %.1f)", homeX, peon ? peon->x : 0);
+            h.run(20000); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && peon->emoteState == 234, "at the pile he works (emote %u)", peon ? peon->emoteState : 0);
+            w.castSpell(*w.player(), 19938, g, nullptr, h.now, true, 0);
+            kills = -1;
+            for (const auto& q : w.questLog_) if (q.id == 5441) kills = q.kills[0];
+            CHECK(kills == 1, "waking a working peon credits nothing (%d)", kills);
+            h.run(121000); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && peon->emoteState == 0, "after 2 minutes he stops working");
+            h.run(20000); keepAlive();
+            peon = w.entity(g);
+            CHECK(peon && std::fabs(peon->x - homeX) < 2.0f && w.hasAura(*peon, 17743),
+                  "he walks home and sleeps again (x %.1f, home %.1f)", peon ? peon->x : 0, homeX);
+            if (peon) peon->despawnMs = h.now + 1;
+            pile->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Feralas: Mushgog's timers, Invocation, Enrage, Black Lotus ==\n");
+        p = w.player();
+        p->dead = false; keepAlive();
+        w.setPlayerInvulnerable(true);   // the Invocation drop must not kill the test player
+        w.clearAurasForTest(*p);
+        Entity* grin = w.summonCreature(14395, p->x + 30, p->y, p->z, 0, 0, h.now);
+        Entity* mush = w.summonCreature(11447, p->x + 10, p->y, p->z, 0, 0, h.now);
+        CHECK(grin && mush, "Griniblix and Mushgog");
+        if (grin && mush) {
+            const uint64_t g = mush->guid;
+            w.addThreatForTest(*mush, p->guid, 1000);
+            mush->victim = mush->target = p->guid;
+            p->z = 200.0f;   // above the arena floor: the Invocation pulls him down
+            h.run(1500); keepAlive();
+            mush = w.entity(g); p = w.player();
+            CHECK(mush && std::hypot(p->x - mush->x, p->y - mush->y) < 3.0f,
+                  "the Invocation pulls the player onto Mushgog");
+            CHECK(w.worldScripts_.count(g) && w.worldScripts_[g].flag2, "Griniblix announced the fight");
+            h.run(6000); keepAlive();
+            p = w.player();
+            mush = w.entity(g);
+            CHECK(w.hasAura(*p, 12747) || w.hasAura(*p, 22948), "Roots / Spore Cloud landed on the player");
+            mush = w.entity(g);
+            if (mush) {
+                // Enrage is attempted once, even mid-cast upstream: drop his health between casts
+                for (int i = 0; i < 60; ++i) {
+                    const auto& a = w.worldScripts_[g];
+                    const UnitSpellState* st = w.spellStateIf(*mush);
+                    if ((!st || !st->castSpell) && a.t > h.now + 1500 && a.t2 > h.now + 1500 && a.t3 > h.now + 1500) break;
+                    h.run(500); keepAlive();
+                    mush = w.entity(g);
+                    if (!mush) break;
+                }
+                if (mush) mush->hp = (int32_t)(mush->maxHp / 10);
+                h.run(2000); keepAlive();
+                mush = w.entity(g);
+                CHECK(mush && w.hasAura(*mush, 8599), "under 20 %% Mushgog enrages");
+                mush->despawnMs = h.now + 1;
+            }
+            grin->despawnMs = h.now + 1;
+        }
+        int lotus = 0;
+        for (int i = 0; i < 30; ++i) {
+            Entity* m = w.summonCreature(11447, p->x + 20 + i, p->y + 20, p->z, 0, 0, h.now);
+            if (!m) break;
+            w.worldScriptsDied(*m, h.now);
+            m->despawnMs = h.now + 1;
+            h.run(100); keepAlive();
+        }
+        for (Entity& o : w.goPool_) if (o.used && o.entry == 176589) ++lotus;
+        CHECK(lotus >= 1, "Mushgog's death leaves a Black Lotus 1 time in 6 (%d in 30)", lotus);
+    }
+    {   printf("\n== Zul'Gurub: the Jinxed Hoodoo Pile charms and dies ==\n");
+        p = w.player();
+        p->dead = false; keepAlive();
+        w.clearAurasForTest(*p);
+        Entity* far = w.summonCreature(15047, p->x + 20, p->y - 20, p->z, 0, 0, h.now);
+        if (far) {
+            h.run(1000); keepAlive();
+            CHECK(!w.hasAura(*w.player(), 24178) && far->alive(), "a pile 20 yd away does nothing");
+            far->despawnMs = h.now + 1;
+            h.run(500); keepAlive();
+        }
+        p = w.player();
+        Entity* pile = w.summonCreature(15047, p->x + 3, p->y, p->z, 0, 0, h.now);
+        CHECK(pile != nullptr, "a Jinxed Hoodoo Pile");
+        if (pile) {
+            const uint64_t g = pile->guid;
+            h.run(500); keepAlive();
+            pile = w.entity(g);
+            CHECK(w.hasAura(*w.player(), 24178), "Will of Hakkar is on the player within 5 yd");
+            CHECK(pile && pile->alive(), "the pile lives while the charm holds");
+            w.removeSpellAura(*w.player(), 24178);
+            h.run(500); keepAlive();
+            pile = w.entity(g);
+            CHECK(!pile || !pile->alive(), "once the charm is gone the pile dies");
+        }
+    }
+    w.setPlayerInvulnerable(false);
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

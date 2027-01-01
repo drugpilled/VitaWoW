@@ -1092,6 +1092,10 @@ struct Entity {
     uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
     bool petDisabled = false;             // parity audit P4 second pass: CharmInfo disabled while the owner is mounted
     bool petStaySet = false;               // parity audit P4: COMMAND_STAY's spot (CharmInfo stay position): it returns there
+    // CharmInfo's order flags (PetAI::CanAttack / HandlePetCommand): a commanded attack
+    // chases even from stay and may take a crowd-controlled target; returning under a
+    // Follow order (or a fresh charm) picks no fight of its own until it arrives
+    bool petCommandAttack = false, petReturning = false, petCommandFollow = false;
     uint64_t petFollowGuid = 0;            // pack2: MoveFollow a creature, not the owner (Umi's Yeti trails the NPC it is released beside)
     float petStayX = 0, petStayY = 0, petStayZ = 0;
     int8_t totemSlot = -1;

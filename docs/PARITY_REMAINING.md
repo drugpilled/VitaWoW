@@ -21,6 +21,14 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
    DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
    dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
+   dragons between the four spawns. DONE 2027-01-01 (parity/r2-ghosts; `offline_ek_dungeons3.cpp`, `ONLY_EKDUNGEONS`): the Scholomance and
+   Stratholme small scripts - Unstable Corpse (Dark Plague, Explosion), Reanimated Corpse (feigns death at a lethal blow, Full Heal after
+   10 s, once), Spectral Projection (Projection Leech), Vectus's students (the room, Marduk and Vectus turn hostile; a transformed
+   student's last death breaks the group), Ghost Hunting (Restless Soul, Freed Soul, Spectral / Ghostly Citizen with Haunting Phantoms
+   and emote replies), the plagued Supply Crates and the player's Scarlet cannon. Not ported: the Vectus gambit event that casts the
+   student transform (boss_vectus, not in this list); the 48949 student's despawn-and-respawn on the transform; the crates have no
+   spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
+   fights when a test makes it hostile.
    dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
    `mob_rotting_maggot` (1.5 yd aggro, no call for help, Retching Plague, evade 40 yd from the pull), `mob_shadow_fissure` (Void Blast),
    `spirit_of_naxxramas_ai` (Shadow Bolt Volley from the spell list, Portal of Shadows), `naxxramas_plague_slime_ai` (colours, scale 2,
@@ -36,8 +44,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
    whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Jinxed Hoodoo Pile (the engine
-   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, freed soul, the escorts'
+   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, the escorts'
    leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
+   STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,
    tests ONLY_AQGATE, pack patch tools/offline_data/add_aq_gate.py; scripted movement can now climb to a height: Brain::scriptZ).

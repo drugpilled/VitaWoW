@@ -146,7 +146,8 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: stage 1 built 2027-01-01
-   (branch parity/r15-scourge, test ONLY_SCOURGE; detail and what remains in section 3, item 10).
+   (branch parity/r15-scourge, test ONLY_SCOURGE; detail and what remains in section 3, item 10), stage 2 (Cultist
+   Engineers and the Shadow of Doom ritual) built 2027-01-01 (branch parity/r18-scourge2).
 9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
    + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
    left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
@@ -399,9 +400,17 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     Shard -> death bolt, the third camp brings its Necropolis down, the last one wins the zone). The camps' spawns
     (game events 90-95) ride in the pack's SCIN section (tools/offline_data/add_scourge_invasion.py; the exporter
     rebuilds it), materialized near the player only - a camp's stage persists, its shard's health is session state.
-    The six low-level quests are absent from the pack and hard-gated never offered. Still Outstanding (later stages):
+    The six low-level quests are absent from the pack and hard-gated never offered. Stage 2 DONE 2027-01-01
+    (branch parity/r18-scourge2, test ONLY_SCOURGE): the Cultist Engineers at a damaged shard (four in the circle,
+    a Summoner Shield each, channeling Buttress Channel on the shard; every hour the shard is refilled to full,
+    an idle Shadow of Doom is dismissed and the cultists are summoned afresh; a dead cultist hurts the shard for
+    100 and ends the channel aura) and the Shadow of Doom ritual (the database gossip menu 7166, offered with 8
+    Necrotic Runes: the Shadow is summoned at the cultist, immune to players for 5 s with its line and smoke, the
+    runes are taken, the cultist kills himself; the Shadow attacks its summoner with Mind Flay and Fear, drops
+    30 runes, and its death zaps the damaged shard for a quarter of its maximum health). The cultists and their
+    Shadow materialize with their camp, like the rest of stage 1. Still Outstanding (later stages):
     the Stormwind/Undercity Pallid Horror city attacks (events 129/130, Flameshockers, guard/citizen lines),
-    Cultist Engineers at a damaged shard and the Shadow of Doom ritual (8 Necrotic Runes), the Argent Dawn
+    the Argent Dawn
     emissaries and champions at 50/100/150 victories (events 96-99, their gossip and world-state counts; the map
     icons and the storm weather over an attacked zone are not modelled yet either), the instance bosses of event
     81, minion combat abilities beyond their EventAI, and the quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295,

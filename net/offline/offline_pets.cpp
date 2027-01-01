@@ -844,10 +844,12 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
     }
     // PetAI::CanAttack / SelectNextTarget at stay: a target it picks itself is taken
-    // only within melee reach (CanReachWithMeleeAutoAttack), not within 5 yd - an
-    // attacker 4 yd off shooting its owner is left alone, as a held creature already
-    // was; a commanded attack (or the victim it is already fighting) still stands
-    if (t && (p.petCommand == 0 || p.petStaySet) && !p.petCommandAttack && p.victim != t->guid && !inMeleeRange(p, *t)) t = nullptr;
+    // only within melee reach (CanReachWithMeleeAutoAttack: GetCombatReachToTarget,
+    // floored at ATTACK_DISTANCE 5 yd, horizontal), not a flat 5 yd in 3D - a big
+    // pet's reach is longer, and one a step above/below is judged by the flat
+    // distance; a commanded attack (or the victim it is already fighting) stands
+    if (t && (p.petCommand == 0 || p.petStaySet) && !p.petCommandAttack && p.victim != t->guid &&
+        std::hypot(p.x - t->x, p.y - t->y) > meleeReachOf(p, *t)) t = nullptr;
     // parity audit P3/P4 (PetAI autocast + Spell::CanAutoCast): positive autocast spells are
     // evaluated in and out of combat (Blood Pact kept up, Consume Shadows when hurt, Fire Shield
     // on whoever is being hit). Not recast over its own aura; a heal not at full health.

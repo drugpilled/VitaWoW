@@ -190,7 +190,7 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     if (!t && !disabled && !pacified && e.petReact != 0 && !(e.petReturning && e.petCommandFollow)) {
         auto pickable = [&](Entity& o) {
             return o.used && o.objType == 3 && o.alive() && &o != &e && canAttack(e, o) &&
-                   !breakableCc(o) && (!e.petStaySet || inMeleeRange(e, o));
+                   !breakableCc(o) && (!e.petStaySet || std::hypot(e.x - o.x, e.y - o.y) <= meleeReachOf(e, o));   // CanReachWithMeleeAutoAttack
         };
         for (Entity& o : pool_)
             if (pickable(o) && o.victim == e.guid) { t = &o; break; }

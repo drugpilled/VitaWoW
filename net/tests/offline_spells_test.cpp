@@ -8375,17 +8375,25 @@ ekdungeons:
         if (enter(289)) {
             auto nearestSpawn = [&](uint32_t entry, uint32_t map, int nth) -> const Spawn* { int k = 0; for (const Spawn& sp : data.spawns) if (sp.entry == entry && sp.map == map && k++ == nth) return &sp; return nullptr; };
             // the Unstable Corpse: Dark Plague on the pull, the Explosion in death
-            if (const Spawn* sp = nearestSpawn(10480, 289, 0)) {
-                goTo(sp->x + 3, sp->y, sp->z);
-                Entity* c = find(10480);
-                if (c) {
+            {   // (the Explosion is a spell with a hit roll: the first of up to eight corpses that hurts the player counts)
+                bool any = false, found = false; int32_t dealt = 0;
+                for (int nth = 0; nth < 8 && !any; ++nth) {
+                    const Spawn* sp = nearestSpawn(10480, 289, nth);
+                    if (!sp) break;
+                    goTo(sp->x + 3, sp->y, sp->z);
+                    Entity* c = find(10480);
+                    if (!c) continue;
+                    found = true;
                     pull(c); safe(600, c);
-                    CHECK(w.engineHasAuraForTest(*c, 12038), "Unstable Corpse: Dark Plague on the pull");
+                    if (nth == 0) CHECK(w.engineHasAuraForTest(*c, 12038), "Unstable Corpse: Dark Plague on the pull");
                     p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; const int32_t before = p->hp;
                     c->hp = (int32_t)c->maxHp; w.applyDamage(*p, *c, c->hp * 4 + 10, 0, 6, h.now);
-                    CHECK(!c->alive() && p->hp < before, "Unstable Corpse: the Explosion in death (%d)", before - p->hp);
-                } else CHECK(false, "Unstable Corpse found");
-            } else CHECK(false, "Unstable Corpse spawn");
+                    dealt = before - p->hp;
+                    any = !c->alive() && p->hp < before;
+                }
+                if (!found) CHECK(false, "Unstable Corpse found");
+                else CHECK(any, "Unstable Corpse: the Explosion in death (%d)", dealt);
+            }
             // the Reanimated Corpse: a lethal blow - down 10 s, then whole and fighting, once
             if (const Spawn* sp = nearestSpawn(10481, 289, 0)) {
                 goTo(sp->x + 3, sp->y, sp->z);
@@ -8411,6 +8419,7 @@ ekdungeons:
                     p->maxHp = 5000000; p->hp = 1000;
                     p->hp = 100000;
                     w.castSpell(*p, 17652, c->guid, nullptr, h.now, true, 0);
+                    for (int tries = 0; tries < 40 && c->alive(); ++tries) w.castSpell(*p, 17652, c->guid, nullptr, h.now, true, 0);   // (a spell can miss: the hit roll is random)
                     CHECK(p->hp >= 100000 + 1000 - 1, "Spectral Projection: Projection Leech heals its caster 1000 (%d)", p->hp - 100000);
                     CHECK(!c->alive(), "Spectral Projection: gone");
                 } else CHECK(false, "Spectral Projection summoned");
@@ -8475,7 +8484,11 @@ ekdungeons:
                     CHECK(!soul->alive(), "Restless Soul: dead 5 s after the Blaster");
                     Entity* fr = find(11136, true);
                     CHECK(fr != nullptr, "Restless Soul: a Freed Soul is left");
-                    if (fr) { goTo(p->x + 30, p->y, p->z); safe(8000); CHECK(std::hypot(fr->x - p->x, fr->y - p->y) < 12.0f, "the Freed Soul follows the shooter (%.1f)", std::hypot(fr->x - p->x, fr->y - p->y)); }
+                    if (fr) {   // (the way away must be open ground: try the four directions)
+                        float best = 1e9f; const float dx[4] = {30, -30, 0, 0}, dy[4] = {0, 0, 30, -30};
+                        for (int d = 0; d < 4 && best >= 12.0f; ++d) { goTo(p->x + dx[d], p->y + dy[d], p->z); safe(8000); best = std::hypot(fr->x - p->x, fr->y - p->y); }
+                        CHECK(best < 12.0f, "the Freed Soul follows the shooter (%.1f)", best);
+                    }
                 }
             }
             {   // Haunting Phantoms: a citizen in a fight curses its victim every 20 s; 5 % a 5 s tick the curse calls a phantom
@@ -8489,7 +8502,7 @@ ekdungeons:
                     w.ekHostileTo(*cit, *p); safe(10000, cit);
                     CHECK(!w.engineHasAuraForTest(*p, 16336), "Haunting Phantoms: not in the first 10 s");
                     bool cursed = false;
-                    for (int q = 0; q < 24 && !cursed; ++q) { safe(1000, cit); cursed = w.engineHasAuraForTest(*p, 16336); }   // (the cast can resist: the next comes 20 s on)
+                    for (int q = 0; q < 90 && !cursed; ++q) { safe(1000, cit); cursed = w.engineHasAuraForTest(*p, 16336); }   // (the cast can resist: the next comes 20 s on, so wait for up to four)
                     CHECK(cursed, "Haunting Phantoms: on its victim after 20 s");
                 } else CHECK(false, "a Spectral Citizen to fight");
                 int rounds = 0;

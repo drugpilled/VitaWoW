@@ -1,6 +1,6 @@
 """Add what offline_mobs_wild.cpp uses to an existing world pack, without rebuilding the rest of it: the broadcast texts
-(add_texts.py) and the spells (add_spells.py; it also adds what they trigger) of Nagmara's Potion of Love and the
-Mission: Possible Venture Co. mobs.
+(add_texts.py) and the spells (add_spells.py; it also adds what they trigger) of Nagmara's Potion of Love, Rocknot's barrel walk / Phalanx / the bar patrol, Maws' death line and the
+Mission: Possible Venture Co. mobs. (The Bay of Storms object template 180670 rides in MOBS_OBJECTS on a rebuild.)
     python3 add_wild_data.py data/offline_ek.w3do --sql mangos.sql --out data/offline_ek.w3do
 Every step skips what the pack already has, so running it twice adds nothing."""
 import argparse
@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TEXTS = [5000, 5001, 5002, 5003]
+TEXTS = [5000, 5001, 5002, 5003,
+         5166, 5167, 5168, 5169, 5172, 5263, 5264, 5265, 5281, 5300, 5389, 5390, 11160]   # + Rocknot/Phalanx/patrol, Maws
 SPELLS = [14928, 15064, 10265, 10266, 10267, 10268]
 
 

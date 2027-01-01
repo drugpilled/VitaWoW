@@ -22,7 +22,7 @@ constexpr uint32_t GO_CONTAINMENT_COFFER = 122088, GO_UNFORGED_SEAL = 175321, GO
 constexpr uint32_t NPC_TOTEM_GLEBE = 5925, SPELL_BUFF_GLEBE = 8178, SPELL_BUFF_GLEBE_PASSIVE = 8179, ITEM_TRANSPOLYPORTER_FUSE = 9173;
 // go_suppression / go_herod_lever / mob_annora
 constexpr uint32_t GO_SUPPRESSION = 179784, NPC_LASHLAYER = 12017, MAP_BLACKWING_LAIR = 469;
-constexpr uint32_t GO_HEROD_LEVER = 101855, GO_HEROD_DOOR = 101854;
+constexpr uint32_t GO_HEROD_LEVER = 101855, GO_HEROD_DOOR = 101854, GO_BAY_OF_STORMS = 180670;
 constexpr uint32_t NPC_ANNORA = 11073, NPC_ANNORA_SCORPION = 7078;
 constexpr uint32_t UF_FLAGS = 46;   // UNIT_FIELD_FLAGS
 constexpr uint32_t FLAG_IMMUNE_TO_PLAYER = 0x100u, FLAG_IMMUNE_TO_NPC = 0x200u;
@@ -101,6 +101,16 @@ void World::tickMobsMisc(uint32_t nowMs) {
     for (Entity& o : goPool_) {
         if (!o.used) continue;   // (every game object carries dead=true: the loot code's "a corpse may be looted")
         if (o.entry == GO_HEROD_DOOR && o.goLootState == 2) o.goLootState = 0;   // GO_JUST_DEACTIVATED -> GO_READY
+        if (o.entry == GO_BAY_OF_STORMS) {   // go_bay_of_stormsAI: first anim after 1 s, then every 3-8 s, cycling 0,1,2
+            MobAux& a = mobs_[o.guid];
+            if (a.stage == 0) { a.stage = 1; a.t = nowMs + 1000; a.t2 = 0; }
+            else if (nowMs >= a.t) {
+                emit(SimEvent::GameObjectCustomAnim, o.guid, 0, a.t2, 0, 0, 0);
+                a.t2 = (a.t2 + 1) % 3;
+                a.t = nowMs + 3000 + rng_.below(5001);
+            }
+            continue;
+        }
         if (o.entry == GO_SUPPRESSION) {   // go_ai_suppression::UpdateAI: the fume timer
             MobAux& a = mobs_[o.guid];
             if (a.stage == 0) { a.stage = 1; a.t = nowMs + rng_.below(5001); }   // urand(0, 5 s) at spawn

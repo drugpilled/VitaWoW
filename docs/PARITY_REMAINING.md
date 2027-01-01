@@ -20,8 +20,12 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
    DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
-   dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
-   dragons between the four spawns. DONE 2027-01-01 (parity/r2-ghosts; `offline_ek_dungeons3.cpp`, `ONLY_EKDUNGEONS`): the Scholomance and
+   dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`). Event 66 DONE 2027-01-01 (parity/r10-leftovers,
+   `ONLY_DRAGONS`): the saved permutation (variables 30004-30007) decides which dragon stands at each spawn, applied at
+   spawn and respawn; once all four are dead the event stops after its 20 checks, rolls a fresh permutation and a 4-7 day
+   absence (30002), and the spawns stay empty until then. Adaptations: one check a minute here (upstream's cadence is the
+   game-event scheduler's), so the 20 checks are a 20-minute loot window; a partial kill is session state only, so logging
+   out with some dragons alive brings the dead ones back. Host tests only; nothing has run on a Vita. DONE 2027-01-01 (parity/r2-ghosts; `offline_ek_dungeons3.cpp`, `ONLY_EKDUNGEONS`): the Scholomance and
    Stratholme small scripts - Unstable Corpse (Dark Plague, Explosion), Reanimated Corpse (feigns death at a lethal blow, Full Heal after
    10 s, once), Spectral Projection (Projection Leech), Vectus's students (the room, Marduk and Vectus turn hostile; a transformed
    student's last death breaks the group), Ghost Hunting (Restless Soul, Freed Soul, Spectral / Ghostly Citizen with Haunting Phantoms
@@ -32,7 +36,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Not ported: the crates have no
    spawn in the dump, so no player meets one. The citizens' faction (7) is neutral to the party in the engine, so a citizen only
    fights when a test makes it hostile.
-   dragons between the four spawns. DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
+   DONE 2027-01-01 (r2, branch parity/r2-naxx, tests ONLY_NAXX and ONLY_AQ): `mob_diseased_maggot` /
    `mob_rotting_maggot` (1.5 yd aggro, no call for help, Retching Plague, evade 40 yd from the pull), `mob_shadow_fissure` (Void Blast),
    `spirit_of_naxxramas_ai` (Shadow Bolt Volley from the spell list, Portal of Shadows), `naxxramas_plague_slime_ai` (colours, scale 2,
    call for help), `dark_touched_warriorAI` (runs to the Skeletal Steed at 50 %), `go_anub_door` (greeting, one use), `mob_craftsman_omarion`
@@ -71,8 +75,26 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    DONE 2027-01-01 (round 3, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack patch `tools/offline_data/add_wild_data.py`): Mistress Nagmara
    (the Potion of Love gossip once quest 4201 is done, or the hand-in itself; she goes to Rocknot, says her lines, gives him the potion, they
    walk to the stair (his points 0 and 9-33, the bar door opens at 16) and kiss for ever) and the Mission: Possible mobs (7288, 7307, 7308,
-   7310). NOT done / approximations: Rocknot's own quest-4295 barrel walk and Phalanx (no one starts his path except the potion); the event
-   state is kept for the session, not in the instance save. Nothing has run on a Vita.
+   7310). The event state is kept for the session, not in the instance save. Nothing has run on a Vita.
+   DONE 2027-01-01 (parity/r10-leftovers, `offline_mobs_wild.cpp`, test ONLY_MOBS, pack texts via `add_wild_data.py`):
+   Rocknot's quest-4295 barrel walk (three hand-ins: cheer, cheer, then points 0-8 with his empty-barrel lines, Drunken
+   Rage at the keg, the keg breaking, the bar door to its alternative state, the trap, patrons near the barrel complaining,
+   TYPE_ROCKNOT done), mob_phalanx (Activate once: yell, faction 14, walk to his post; Thunderclap / Fireball Volley under
+   51 % / Mighty Blow timers) and Plugger's death in full (TYPE_PLUGGER in progress, patrons Dark Iron and standing,
+   Rocknot's despawn line unless he wears the kissing aura, Nagmara's vanish, Phalanx called and the patrol - a Fireguard
+   Destroyer and two Anvilrage Officers through the bar door with their two yells, TYPE_PATROL done). The ale count and
+   Phalanx's once-only activation are session state, as upstream's are instance-session state; the encounter types ride in
+   the instance data. Host tests only; nothing has run on a Vita.
+   DONE 2027-01-01 (parity/r10-leftovers, `offline_mobs_misc.cpp`, test ONLY_MOBS): `go_bay_of_storms`. The triage note
+   was wrong about a summon spell: event script 9542 (Place Arcanite Buoy) was already in the pack and summons object
+   180670 with command 76, which the engine already implements - only the object template was missing (the exporter never
+   collected DB-script summon-object entries; 180670 now rides in MOBS_OBJECTS and in the shipped pack). The storm cycles
+   custom animations 0, 1, 2 (first after 1 s, then every 3-8 s), and the client now stores the custom animation id and
+   plays the model's matching sequence when the converted blob carries it. NOT proven: whether converted model blobs
+   retain the AnimateCustom sequences (the converter keep-list is AnimationData-based), so the storm may still stand
+   still on device until that is checked with real client data; fixing it if absent would be converter work and a
+   reconvert, so it is not silently bundled here. Maws (15571, summoned by the same script) still has no scripted AI;
+   only his death broadcast text 11160 was added to the pack. Host tests only; nothing has run on a Vita.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
    and for the instance's lifetime once Broodlord Lashlayer is dead - TYPE_LASHLAYER is now set DONE on his death),
@@ -93,10 +115,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    summoner visual (visual only, no second portal), and `go_sapphiron_birth` (using the bones 181356 starts
    the 22 s birth and the bones go; the proximity start stays as a fallback because the pack template is a
    trap, so a use cursor on device is unproven). The triage table's five GAP rows were the escorts of items
-   1-4, already done; they now read PORTED. STILL OPEN in item 5: `go_bay_of_storms` (GAP minor: template
-   and summon spell absent, client ignores custom GO animation ids) and the approximations named above
-   (dragons' event 66 rotation, Rocknot's barrel walk, the suppression stealth
-   exclusion). The 48949 student and Krug's gossip pages closed 2027-01-01 (parity/r9-leftovers).
+   1-4, already done; they now read PORTED. The 48949 student and Krug's gossip pages closed 2027-01-01
+   (parity/r9-leftovers); dragons' event 66 rotation, Rocknot's barrel walk and `go_bay_of_storms` closed
+   2027-01-01 (parity/r10-leftovers). STILL OPEN in item 5: Maws' AI, and whether converted blobs retain the
+   Bay of Storms custom-animation sequences.
    Nothing has run on a Vita.
 6. ~~AQ gate event~~ DONE 2026-12-31: "A Pawn on the Eternal Board" (8519) plays the whole Anachronos scene (the dragons fly, Merithra's
    Wake lies on the conquerors) and the Scarab Gong (8743) announces the champion and opens the gate for good (offline_kalimdor.cpp,

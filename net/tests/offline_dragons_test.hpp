@@ -177,6 +177,56 @@ static int dragonTests(const WorldData& data) {
         d = w.entity(d->guid);
         CHECK(std::hypot(w.player()->x - d->x, w.player()->y - d->y) < 12.0f, "after 6 s the player stands before her (%.1f yd)", std::hypot(w.player()->x - d->x, w.player()->y - d->y));
     }
+
+    {   // ---- event 66: the permutation, the absence, the return
+        printf("\n== event 66: the dragons rotate ==\n");
+        DRG_HARNESS(h); h.party = false;
+        if (!setup(h, "/tmp/w3d_offline_spells/dragons_ev.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        CHECK(w.dragonPermutedEntry(kYsondre) == kYsondre, "no permutation saved: each stands as itself");
+        w.savedVariables_[30004] = kLethon; w.savedVariables_[30005] = kYsondre;
+        w.savedVariables_[30006] = kTaerar; w.savedVariables_[30007] = kEmeriss;
+        CHECK(w.dragonPermutedEntry(kYsondre) == kLethon && w.dragonPermutedEntry(kEmeriss) == kTaerar,
+              "the saved permutation decides who stands where");
+        w.savedVariables_[30007] = kTaerar;   // duplicated: corrupt
+        CHECK(w.dragonPermutedEntry(kYsondre) == kYsondre, "a corrupt permutation falls back to the spawn's own dragon");
+        w.savedVariables_[30007] = kEmeriss;
+        // applied at spawn: a Ysondre-spawn entity wears Lethon
+        int ysIdx = -1;
+        for (size_t i = 0; i < data.spawns.size(); ++i) if (data.spawns[i].entry == kYsondre) { ysIdx = (int)i; break; }
+        CHECK(ysIdx >= 0, "Ysondre's spawn is in the pack");
+        Entity* d = w.summonCreature(kYsondre, w.player()->x + 20, w.player()->y, w.player()->z, 0, 0, h.now);
+        CHECK(d != nullptr, "a dragon stands");
+        if (d && ysIdx >= 0) {
+            d->guid = 0xF130000000000000ull | ((uint64_t)kYsondre << 24) | (uint64_t)(ysIdx + 1);
+            d->summoned = false;
+            w.applyDragonPermutation(*d);
+            CHECK(d->entry == kLethon, "the spawn wears its permuted dragon (%u)", d->entry);
+            d->hp = 0; d->dead = true; d->despawnMs = h.now + 1;
+        }
+        // while the respawn time is in the future the spawn stays empty
+        w.savedVariables_[30002] = 4000000000u;
+        CHECK(ysIdx >= 0 && !w.spawnEventOpen((uint32_t)ysIdx), "away: the dragon spawn is gated shut");
+        w.savedVariables_[30002] = 1;
+        CHECK(ysIdx >= 0 && w.spawnEventOpen((uint32_t)ysIdx), "back: the dragon spawn is open");
+        // all four dead: 20 checks, then away 4-7 days with a fresh permutation
+        for (bool& dead : w.dragonEvent_.dead) dead = true;
+        w.savedVariables_[30001] = 2;
+        const int64_t t0 = 1000000000;
+        w.dragonEventCheck(h.now, t0);
+        CHECK(w.savedVariables_[30001] == 1 && !w.dragonEvent_.away, "one check left: still here");
+        w.dragonEventCheck(h.now, t0);
+        const uint32_t resp = w.savedVariables_[30002];
+        CHECK(w.dragonEvent_.away && w.savedVariables_[30001] == 20, "the event stops and the counter resets");
+        CHECK(resp >= (uint32_t)(t0 + 4 * 86400) && resp <= (uint32_t)(t0 + 7 * 86400),
+              "away for a rolled 4-7 days (%u)", resp);
+        bool seen[4] = {false, false, false, false};
+        for (int i = 0; i < 4; ++i) { const uint32_t e = w.savedVariables_[30004 + i]; if (e >= kYsondre && e <= kTaerar) seen[e - kYsondre] = true; }
+        CHECK(seen[0] && seen[1] && seen[2] && seen[3], "the new permutation holds all four dragons");
+        CHECK(!w.dragonEventActiveAt((int64_t)resp - 1) && w.dragonEventActiveAt((int64_t)resp + 1), "inactive until the respawn time");
+        w.dragonEventCheck(h.now, (int64_t)resp + 1);
+        CHECK(!w.dragonEvent_.away && !w.dragonEvent_.dead[0], "when the time passes they return");
+    }
     printf("\ndragon tests done\n");
     return fails ? 1 : 0;
 }

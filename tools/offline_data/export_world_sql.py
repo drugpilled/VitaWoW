@@ -209,6 +209,8 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929,
             6195, 6534,   # Herod's enrage / Whirlwind lines (boss_herod; the extracted events only carried the emote)
             5053, 5054, 5055, 5060, 5266, 5267, 5307, 5308, 5309, 5310,   # Plugger's warns, aggro and pickpocket yells, his idle lines
+            5166, 5167, 5168, 5169, 5172, 5263, 5264, 5265, 5281, 5300, 5389, 5390,   # Rocknot's barrel walk, Phalanx, the patrol
+            11160,   # Maws' death broadcast (Bay of Storms)
             6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
             10026, 10460,   # Venoxis transform / death lines (boss_venoxis, remainders 34)
             10027, 10369, 10370, 10452, 10494, 10446, 10505, 10601, 10604, 10628, 10545,   # Jeklik / Mandokir lines (remainders 35)
@@ -332,7 +334,7 @@ AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the
 # parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
 MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
                 174622, 174623, 174624, 174625, 174687, 164884, 173326, 174616, 174617, 174618, 174619, 174620, 174621, 174710, 174711,
-                180514}   # 180514: Geologist Larksbane's Glyphed Crystal Prisms (the Silithus Field Duty scene)
+                180514, 180670}   # 180514: Larksbane's prisms; 180670: Bay of Storms storm (event script 9542 summons it; no spawn)
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 # Call of Water (2986, the Tauren shaman's breadcrumb to 1530): vMaNGOS has no creature_involvedrelation row for it at all,
 # so nothing could ever complete it and the exporter dropped it. Its siblings 1528 / 1529 / 2985 (the same breadcrumb from

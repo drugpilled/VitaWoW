@@ -291,6 +291,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
         castSpawnSpell(e, it->second, nowMs);   // vMaNGOS: normal self-cast from Map::Add
     if (index >= 0 && (uint32_t)index < 0x800000u)   // WoWVita: a running holiday's change of this spawn (Creature::LoadFromDB: UpdateEntry with the event's data)
         if (const GameEventCreatureChange* ch = eventChangeFor((uint32_t)index)) applyEventChange(e, (uint32_t)index, ch, nullptr, nowMs);
+    applyDragonPermutation(e);   // event 66: the dragon this spawn wears (GetAI_boss_dragon_of_nightmare's UpdateEntry)
 }
 
 // vMaNGOS Creature::CastSpawnSpell: UNIT_FLAG_SPAWNING (not attackable, no aggro) until the spell's SPAWN effect hits it
@@ -1419,14 +1420,16 @@ void World::respawn(Entity& e, uint32_t nowMs) {
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= data_->spawns.size()) {
             const GameEventCreatureChange* ch = eventChangeFor(idx - 1);
-            const uint32_t want = ch && ch->entry && data_->creature(ch->entry) ? ch->entry : data_->spawns[idx - 1].entry;
+            const uint32_t spawnEntry = data_->spawns[idx - 1].entry;
+            const uint32_t baseWant = (spawnEntry >= 14887 && spawnEntry <= 14890) ? dragonPermutedEntry(spawnEntry) : spawnEntry;
+            const uint32_t want = ch && ch->entry && data_->creature(ch->entry) ? ch->entry : baseWant;
             if (e.entry != want) updateCreatureEntry(e, want);
             if (const CreatureTemplate* t = data_->creature(e.entry)) {
                 e.faction = t->faction;
                 e.npcFlags = t->npcFlags | ((t->npcFlags & 0x80u) ? 0x2u : 0u);   // as at spawn creation
                 if (t->entry == 620) e.npcFlags &= ~0x2u;
                 uint32_t display = t->displayId;
-                if (want == data_->spawns[idx - 1].entry && idx - 1 < data_->spawnExtra.size())
+                if (want == spawnEntry && idx - 1 < data_->spawnExtra.size())
                     if (auto ad = data_->addonDisplay.find(data_->spawnExtra[idx - 1].guid); ad != data_->addonDisplay.end())
                         display = ad->second;
                 e.displayId = display;

@@ -47,9 +47,20 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    Panther Cage, Screecher Spirit, Henze / Narm Faulk, Yenniku, Hillsbrad Dusty Rug, Felwood corrupted plants, Threshwackonator, King of the
    Foulweed (mound + Enraged Foulweald + Murgut), Shahram, EPL caravan (mule / Didier) and Mark of Detonation, Sandworm Base, seals,
    containment coffer, Deadmines lever, Transpolyporters, Totem of Glebe, target dummies, land mine, bomb dispenser, battle chicken, emerald
-   whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Jinxed Hoodoo Pile (the engine
-   refuses its charm cast on a player it is not hostile to), Mushgog, Nagmara, Annora, Mission Possible mobs, the escorts'
-   leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are approximations; nothing has run on a Vita.
+   whelp, Jubjub, Pat's Hellfire guy. NOT done: Geologist Larksbane, Krug Skullsplit (big multi-NPC events), Nagmara, Annora,
+   Mission Possible mobs, the escorts' leftovers. Rug keg "respawn" and the Foulweald banner-destroy spell chain are
+   approximations; nothing has run on a Vita.
+   DONE 2026-12-31 (r2 world scripts; `offline_world_scripts.cpp`, tests ONLY_MOBS, pack spells 17743/24178 + texts
+   5774/9502): Lazy Peons (sleep aura, Awaken Peon credit for 5441, walk to the lumber pile, work 2 min, back to
+   sleep), Mushgog (Spore Cloud / Roots / Thorn Volley timers, Invocation pull, Enrage, Griniblix's yell, 1-in-6 Black
+   Lotus) and the Jinxed Hoodoo Pile (Will of Hakkar on a player within 5 yd, zone combat, dies when the charm ends;
+   the earlier refusal root-caused: `canAttack` checked the attacker's own not-selectable/immune flags as well as the
+   target's, so the pile could not cast on anyone - a script's cast now checks only the target's targetability
+   (`canCastOn`, as upstream), while `canAttack` stays symmetric so a scripted out-of-reach boss's generic AI
+   stays quiet, and
+   24178 was also missing from the pack; the dump has no spawn of 15047, so it is tested by summoning it). Not
+   modelled: a mind-controlled player
+   keeps their own hands (a charmed companion turns, as with the other boss mind controls).
    STILL OPEN: Naxxramas trash and doors, Silithus / AQ mobs and the quest NPCs and objects still marked GAP in the triage table.
    DONE (r2 minor gaps; `offline_mobs_misc.cpp`, test ONLY_MOBS, no pack change - templates, spawns and spell 22247 were
    already in the pack): `go_suppression` (Blackwing Lair's devices vent 22247 every 5 s; use disables one for 30-120 s,
@@ -230,10 +241,10 @@ Each line says what is missing and where the detail lives.
    `spirit_of_naxxramas_ai`, `spell_anchor`, `go_anub_door`, `go_sapphiron_birth`, `go_suppression`); Scholomance ghosts
    (`mob_restless_soul`, `mob_freed_soul`, `mobs_spectral_ghostly_citizen`, `npc_spectral_projection`); Silithus / AQ
    (`mob_qiraji_mindslayer`, `mob_HiveRegal_HunterKiller`, `npc_resonating_Crystal`, `go_silithyste`, `go_scarab_gong`,
-   `npc_creeping_doom`, `npc_aqwar_ch_attack`); quest and town NPCs (`LazyPeons`, `TotemGlebe`, `mob_annora`,
+   `npc_creeping_doom`, `npc_aqwar_ch_attack`); quest and town NPCs (`TotemGlebe`, `mob_annora`,
    `mob_yenniku`, `npc_Balinda`-class, `npc_cannonball_runner`, `npc_death_talon_Captain` / `Seether`, `npc_enraged_foulweald`,
    `npc_goblin_bomb_dispenser`, `npc_goblin_land_mine`, `npc_gnomish_battle_chicken`, `npc_henze_faulk`, `npc_narm_faulk`,
-   `npc_jinxed_voodoo_pile`, `npc_mission_possible_but_not_probable`, `npc_oozeling_jubjub`, `npc_pats_hellfire_guy`,
+   `npc_mission_possible_but_not_probable`, `npc_oozeling_jubjub`, `npc_pats_hellfire_guy`,
    `npc_screecher_spirit`, `npc_shahram`, `npc_threshwackonator`, `npc_steam_tonk`, `npc_tonk_mine`, `npc_caravan_mule`,
    `npc_guard_didier`, `npc_emerald_dragon_whelp`, `mob_craftsman_omarion`, `dark_touched_warriorAI`); objects
    (`go_beached_quest`, `go_bells`, `go_containment_coffer`, `go_corrupted_plant`, `go_dusty_rug`, `go_forged_seal` /

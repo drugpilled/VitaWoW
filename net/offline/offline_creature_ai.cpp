@@ -2454,6 +2454,7 @@ void World::openBossDoors(uint32_t creatureEntry) {
 
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
     if (e.entry == 12921) mobsDied(e, nowMs);   // parity scripts: the Enraged Foulweald
+    if (e.entry == 10556 || e.entry == 11447 || e.entry == 15047) worldScriptsDied(e, nowMs);   // parity scripts: peon / Mushgog / pile
     if (e.entry == 16232 || e.entry == 16226) mobsEplDied(e, nowMs);   // parity scripts: the Eastern Plaguelands caravan
     if (e.entry >= 14887 && e.entry <= 15302) dragonDied(e, nowMs);   // parity scripts: the Dragons of Nightmare and what they summoned
     if (data_ && !data_->bossDoors.empty() && data_->bossDoors.count(e.entry)) openBossDoors(e.entry);   // batch H
@@ -2544,6 +2545,7 @@ void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint3
     questEventSpellHit(target, caster, s.id, nowMs);   // batch I
     ekSpellHit(target, caster, s.id, nowMs);            // (the Eastern Kingdoms audit: Triage's bandages)
     mobsSpellHit(target, caster, s.id, nowMs);          // (parity scripts: Yenniku, Henze Faulk)
+    worldScriptsSpellHit(target, caster, s.id, nowMs);  // (parity scripts: Lazy Peons)
     auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
     if (it != brains_.end()) {
         Brain& b = it->second;
@@ -3058,7 +3060,16 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         else if (b.scriptMove == 1) {
             const float d0 = std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY));
+            // SetWalk / a script's pace (the Lazy Peon walks to his lumber pile): a point move honours
+            // runMode and moveSpeed, as the idle point move below already did
+            const float savedSpeed = e.speed;
+            if (b.moveSpeed > 0.0f) e.speed = b.moveSpeed;
+            else if (b.runMode == 0) {
+                const CreatureAIInfo* cai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+                e.speed = b.walkRate > 0.0f ? b.walkRate * 2.5f : (cai && cai->walkSpeed > 0.0f) ? cai->walkSpeed * 2.5f : 2.5f;
+            }
             moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f);
+            e.speed = savedSpeed;
             if (b.scriptHasZ) {   // MovePoint to a height: climb / sink as it goes (a flyer, scriptFly set: no ground snap)
                 const float d1 = std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY));
                 e.z = !e.moving || d0 <= 0.01f ? b.scriptZ : e.z + (b.scriptZ - e.z) * std::min(1.0f, 1.0f - d1 / d0);

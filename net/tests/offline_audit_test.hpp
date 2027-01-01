@@ -76,10 +76,13 @@ static int parityAuditTestsRem57(const WorldData& data);
 static int parityAuditTestsG03(const WorldData& data);
 static int parityAuditTestsG03b(const WorldData& data);
 static int parityAuditTestsR4Charmed(const WorldData& data);
+static int parityAuditTestsR7Eotb(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_R4CHARMED")) return parityAuditTestsR4Charmed(data);
+    if (getenv("ONLY_R7EOTB")) return parityAuditTestsR7Eotb(data);
+    if (getenv("ONLY_REM24")) return parityAuditTestsRem24(data);
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
@@ -152,6 +155,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem55(data)) return 1;
     if (parityAuditTestsRem57(data)) return 1;
     if (parityAuditTestsR4Charmed(data)) return 1;
+    if (parityAuditTestsR7Eotb(data)) return 1;
     if (parityAuditTestsG03(data)) return 1;
     if (parityAuditTestsG03b(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -9980,7 +9984,7 @@ static int parityAuditTestsRem24(const WorldData& data) {
         }
         Entity* demon2 = data.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
         if (demon2) {
-            UnitSpellState& pst = w.spellState(*p);
+            UnitSpellState& pst = w.spellState(*demon2);   // the possess aura sits on the pet (spell 1002), not the owner
             EAura& pa = pst.auras[pst.auraCount++]; pa = EAura{};
             pa.spell = 990327; pa.caster = p->guid; pa.effMask = 1; pa.type[0] = 128; pa.amount[0] = 1;
             demon2->x = p->x + 200; demon2->y = p->y; demon2->z = p->z;
@@ -15206,5 +15210,95 @@ static int parityAuditTestsR4Charmed(const WorldData& data) {
     }
     held->x = p->x + 90; foe->x = p->x + 95; foe2->x = p->x + 97;
     held->victim = foe->victim = foe2->victim = 0;
+    return fails ? 1 : 0;
+}
+
+// Item 14/18 leftover: Eyes of the Beast control depth (spell 1002, aura 128 on the pet)
+static int parityAuditTestsR7Eotb(const WorldData& data) {
+    std::string err;
+    printf("\n== item 14/18: Eyes of the Beast ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_r7eotb.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Beasteye"; ci.race = 3; ci.cls = 3;   // dwarf hunter
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_r7eotb.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+    w.setPosition(*p, -9000, 0, 100, 0);   // empty ocean
+    h.run(300);
+    p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower; p->victim = 0;
+    CHECK(data.spellInfo(1002) != nullptr, "Eyes of the Beast (1002) is in the pack");
+    w.learnSpell(1002, false);
+    // no pet: SPELL_FAILED_NO_PET, and no channel is started at nothing
+    CHECK(w.castSpell(*p, 1002, 0, nullptr, h.now, false, 0) == 76, "Eyes of the Beast with no pet fails NO_PET");
+    CHECK(w.spellState(*p).channelSpell == 0 && w.steered() == 0, "and starts no channel / steering");
+    uint32_t beast = 0;
+    for (const CreatureTemplate& ct : data.creatures)
+        if (ct.creatureType == 1 && ct.minLevel >= 1 && ct.maxLevel <= 60) { beast = ct.entry; break; }
+    CharacterProfile& pr = w.playerProfileMutable();
+    pr.petEntry = beast; pr.petLevel = 60; pr.petHpPct = 100; pr.petDead = false; pr.petName = "Eyepet";
+    Entity* pet = beast ? w.callHunterPet(*p, h.now) : nullptr;
+    Entity* foe = w.summonCreature(6, p->x + 30, p->y, p->z, 0, 600000, h.now);
+    CHECK(pet && foe, "a pet and a foe for Eyes of the Beast");
+    if (!pet || !foe) return 1;
+    pet->maxHp = pet->hp = 1000000; pet->dmgMin = pet->dmgMax = 100;
+    foe->level = 60; foe->maxHp = foe->hp = 1000000; foe->dmgMin = foe->dmgMax = 1; foe->reactState = 0;
+    pet->x = p->x + 2; pet->y = p->y; pet->z = p->z;
+    pet->petReact = 2;   // aggressive: it would pick its own fight if PetAI ran it
+    pet->petReturning = pet->petCommandFollow = true;
+    w.startAttack(*pet, foe->guid, h.now);
+    h.run(2000);   // past the GCD of the failed cast attempt, if any
+    p->power = (int32_t)p->maxPower;
+    CHECK(w.castSpell(*p, 1002, 0, nullptr, h.now, false, 0) == 0, "Eyes of the Beast casts on the pet");
+    CHECK(w.steered() == pet->guid, "the client steers the pet");
+    CHECK(w.hasAuraTypeRaw(*pet, 128) && !w.hasAuraTypeRaw(*p, 128), "the possess aura is on the pet, not the hunter");
+    CHECK((pet->unitFlags & 0x01000000u) != 0, "UNIT_FLAG_POSSESSED is set on the pet");
+    CHECK(!pet->petReturning && !pet->petCommandFollow, "return/follow movement is cleared on possession");
+    CHECK(pet->victim == foe->guid, "its victim stands (PetAI's possessed part keeps swinging)");
+    CHECK(w.spellState(*p).channelSpell == 1002, "the hunter channels it (30 s)");
+    // steered far away: no far-despawn, no follow teleport back, no fight of its own
+    pet->x = p->x + 200; pet->y = p->y; pet->z = p->z;
+    const float farX = pet->x;
+    h.run(1000);
+    CHECK(w.petOf(*p) == pet && pet->x == farX, "possessed 200 yd out: not despawned, not teleported back");
+    CHECK(pet->victim == foe->guid, "aggressive but possessed: it picks no target of its own");
+    // steered into reach of its victim, it still melee-swings
+    pet->x = foe->x + 2; pet->y = foe->y; pet->z = foe->z; pet->nextSwingMs = h.now;
+    const int32_t foeHp = foe->hp;
+    h.run(1500);
+    CHECK(foe->hp < foeHp, "possessed pet in reach still hits its victim (%d -> %d)", foeHp, foe->hp);
+    // a Follow order while possessed changes only the command state (no AttackStop)
+    {
+        Bytes pkt;
+        for (int i = 0; i < 8; ++i) pkt.push_back((uint8_t)(pet->guid >> (8 * i)));
+        const uint32_t a = 1u | (7u << 24);   // COMMAND_FOLLOW
+        for (int i = 0; i < 4; ++i) pkt.push_back((uint8_t)(a >> (8 * i)));
+        for (int i = 0; i < 8; ++i) pkt.push_back(0);
+        h.session.onClientPacket(0x175, pkt, h.now);
+        h.run(200);
+    }
+    CHECK(pet->petCommand == 1 && pet->victim == foe->guid, "Follow while possessed keeps the victim");
+    // right-clicking the buff off cancels the channel and hands control back at once
+    {
+        Bytes pkt;
+        for (int i = 0; i < 4; ++i) pkt.push_back((uint8_t)(1002u >> (8 * i)));
+        h.session.onClientPacket(0x136, pkt, h.now);   // CMSG_CANCEL_AURA
+        h.run(200);
+    }
+    CHECK(w.steered() == 0 && !w.hasAuraTypeRaw(*pet, 128), "cancelling the buff ends possession");
+    CHECK((pet->unitFlags & 0x01000000u) == 0, "and clears UNIT_FLAG_POSSESSED");
+    CHECK(w.spellState(*p).channelSpell == 0, "and the channel");
+    // cancelling the cast itself likewise takes the pet aura with it
+    pet->x = p->x + 2; pet->y = p->y; pet->z = p->z; pet->victim = 0;
+    h.run(2000); p->power = (int32_t)p->maxPower;
+    CHECK(w.castSpell(*p, 1002, 0, nullptr, h.now, false, 0) == 0 && w.steered() == pet->guid, "possessed again");
+    w.cancelSpellCast(*p, 35, h.now);
+    CHECK(w.steered() == 0 && !w.hasAuraTypeRaw(*pet, 128), "cancelling the channel ends possession at once");
+    // a channel shortened by pushback ends the possession with it, not at the aura's time
+    h.run(2000); p->power = (int32_t)p->maxPower;
+    CHECK(w.castSpell(*p, 1002, 0, nullptr, h.now, false, 0) == 0 && w.steered() == pet->guid, "possessed a third time");
+    w.spellState(*p).channelEndMs = h.now + 100;
+    h.run(600);
+    CHECK(w.steered() == 0 && !w.hasAuraTypeRaw(*pet, 128), "channel end (pushback) ends possession");
+    pet->victim = foe->victim = 0;
     return fails ? 1 : 0;
 }

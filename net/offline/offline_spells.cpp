@@ -1704,6 +1704,21 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             if (caster.charmedBy) return 20;                     // SPELL_FAILED_CHARMED
             break;
         }
+    // Eyes of the Beast (vMaNGOS Spell::CheckCast, SPELL_AURA_MOD_POSSESS_PET): no pet is
+    // SPELL_FAILED_NO_PET (before, the cast went through, spent its mana and channelled at
+    // nothing); not while charmed yourself, not on top of a different held creature, and
+    // not on a pet someone else holds. Recasting on the pet already possessed is allowed
+    // upstream (its charm guid is the pet's) and refreshes the aura.
+    if (!triggered && (caster.self || caster.bot))
+        for (int k = 0; k < 3; ++k) {
+            if (s.effect[k] != E_APPLY_AURA || s.aura[k] != 128) continue;
+            if (caster.charmedBy) return 20;                     // SPELL_FAILED_CHARMED
+            Entity* pet = petOf(caster);
+            if (!pet) return 76;                                 // SPELL_FAILED_NO_PET
+            if (Entity* held = charmOf(caster); held && held != pet) return 4;   // ALREADY_HAVE_CHARM
+            if (pet->charmedBy && pet->charmedBy != caster.guid) return 20;      // SPELL_FAILED_CHARMED
+            break;
+        }
     // Spell::CheckCast (parity audit I5): a mounted player casting anything that is not passive,
     // triggered or SPELL_ATTR_ALLOW_WHILE_MOUNTED dismounts first and the cast goes ahead - a
     // potion, a heal, a buff all put you on foot. On a taxi it is refused instead (NOT_ON_TAXI).
@@ -1755,6 +1770,13 @@ void World::cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs) {
     if (st.channelSpell) {
         // the channel's auras on the target go with it
         if (Entity* t = entity(st.channelTarget)) removeSpellAura(*t, st.channelSpell, caster.guid);
+        // Eyes of the Beast channels on the caster but its aura sits on the pet (implicit
+        // target), so cancelling the channel left the pet possessed and steered while the
+        // hunter was free to cast again; the pet's aura goes with the channel too
+        if (const SpellInfo* ch = data_ ? data_->spellInfo(st.channelSpell) : nullptr)
+            for (int k = 0; k < 3; ++k)
+                if (ch->effect[k] == E_APPLY_AURA && ch->aura[k] == 128)
+                    if (Entity* pet = petOf(caster)) removeSpellAura(*pet, st.channelSpell, caster.guid);
         removeSpellAura(caster, st.channelSpell, caster.guid);
         st.areas.erase(std::remove_if(st.areas.begin(), st.areas.end(), [&](const UnitSpellState::Area& a) { return a.spell == st.channelSpell; }),
                        st.areas.end());
@@ -3427,6 +3449,18 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // does nothing for any other spell, and neither do we
     if ((s.aura[k] == 6 || s.aura[k] == 2 || (s.aura[k] == 177 && s.id == 28410)) && target.objType == 3) charmApplied(caster, target, nowMs);
     if (caster.self && target.objType == 3 && ((s.aura[k] == 2 && target.charmedBy == caster.guid) || (s.aura[k] == 128 && target.petOwner == caster.guid))) { farsightSpell_ = s.id; setSteered(target.guid); }   // MOD_POSSESS / MOD_POSSESS_PET: the client moves it   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
+    if (s.aura[k] == 128 && target.petOwner == caster.guid) {
+        // Player::ModPossessPet (apply): the pet stops where it is, its return/follow
+        // movement is cleared (the command state and a stay spot stand, so on release it
+        // goes back to them), and UNIT_FLAG_POSSESSED marks it as remotely controlled.
+        // Its victim stands: PetAI's possessed part keeps swinging at it in reach.
+        target.moving = false;
+        target.petReturning = target.petCommandFollow = false;
+        if (!(target.unitFlags & 0x01000000u)) {
+            target.unitFlags |= 0x01000000u;   // UNIT_FLAG_POSSESSED
+            emit(SimEvent::UnitField, target.guid, 0, 46, (int32_t)(target.unitFlags | 0x8u), 0, 0);   // + PLAYER_CONTROLLED, as its create block sends
+        }
+    }
     if (s.aura[k] == A_MOUNTED) removeAurasByInterrupt(target, 0x20000u, s.id);          // Unit::Mount: MOUNT_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) removeAurasByInterrupt(target, 0x8000u, s.id);        // SHAPESHIFTING_CANCELS
     if (s.aura[k] == 16 || s.aura[k] == 18) removeAurasByInterrupt(target, 0x100000u, s.id);   // MOD_STEALTH / MOD_INVISIBILITY: STEALTH_INVIS_CANCELS
@@ -3729,6 +3763,25 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
             (gone.type[k] == 177 && gone.spell == 28410)) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == 128) {
+            // Player::ModPossessPet (remove): control and camera hand back at once, not a
+            // tick later in steeredTick/farsightTick, the possessed flag clears and the pet
+            // stops where the owner left it (PetAI then returns it per its command state)
+            e.moving = false;
+            if (e.unitFlags & 0x01000000u) {
+                e.unitFlags &= ~0x01000000u;   // UNIT_FLAG_POSSESSED
+                emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)(e.unitFlags | 0x8u), 0, 0);
+            }
+            if (steered_ == e.guid) steered_ = 0;
+            if (farsight_ == e.guid && farsightSpell_ == gone.spell) {
+                farsight_ = 0; farsightSpell_ = 0;
+                if (player_) {
+                    emit(SimEvent::UnitField, player_->guid, 0, 712, 0, 0, 0);   // PLAYER_FARSIGHT
+                    emit(SimEvent::UnitField, player_->guid, 0, 713, 0, 0, 0);
+                }
+            }
+        }
     // T3: the Feign Death mirror bar running out kills for real (Player::OnMirrorTimerExpirationPulse:
     // DealDamage(this, GetHealth(), ...)) - only a natural expiry, not standing up / a dispel, and
     // only if no other feign aura is still holding the bar up
@@ -4055,6 +4108,12 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
         const uint32_t ended = st.channelSpell;
         const uint64_t on = st.channelTarget;
         st.channelSpell = 0;
+        // a channel shortened by damage pushback ends before its aura's own duration:
+        // Eyes of the Beast's pet aura ends with the channel, as on a cancel (above)
+        if (const SpellInfo* ch = data_ ? data_->spellInfo(ended) : nullptr)
+            for (int k = 0; k < 3; ++k)
+                if (ch->effect[k] == E_APPLY_AURA && ch->aura[k] == 128)
+                    if (Entity* pet = petOf(e)) removeSpellAura(*pet, ended, e.guid);
         for (const auto& r : kRod)
             if (r[0] == ended)
                 if (Entity* t = entity(on); t && t->alive() && e.alive() && data_->spellInfo(r[1])) castSpell(e, r[1], t->guid, nullptr, nowMs, true, 0);

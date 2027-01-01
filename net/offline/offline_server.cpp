@@ -5858,8 +5858,13 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     pet->petStaySet = false;
                     pet->petCommandAttack = false;
                     pet->petReturning = pet->petCommandFollow = true;
-                    world_.cancelSpellCast(*pet, 35, nowMs);
-                    world_.stopAttack(*pet, nowMs);
+                    // HandlePetCommand while possessed (Eyes of the Beast): only the command
+                    // state changes - no AttackStop, no cast interrupt; the owner is steering
+                    // it and its victim/cast stand until release, when it returns per Follow
+                    if (world_.steered() != pet->guid) {
+                        world_.cancelSpellCast(*pet, 35, nowMs);
+                        world_.stopAttack(*pet, nowMs);
+                    }
                 } else if (v == 3 && pet->charmedBy) {   // COMMAND_DISMISS on a held creature: Uncharm
                     world_.charmBreak(*pet, nowMs);
                 } else if (v == 3) {   // dismiss: a demon goes, a hunter's pet is put away
@@ -7781,8 +7786,14 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint32_t sid = r.u32();
                 Entity* pl = world_.player();
                 const SpellInfo* si = data_ ? data_->spellInfo(sid) : nullptr;
-                if (!r.bad && pl && world_.useSpellEngine() && si && !(si->attributes & 0x80000000u))
-                    world_.removeSpellAura(*pl, sid, 0);
+                if (!r.bad && pl && world_.useSpellEngine() && si && !(si->attributes & 0x80000000u)) {
+                    // HandleCancelAura: cancelling a channeled spell's buff interrupts the
+                    // channel (Eyes of the Beast / Mind Control end this way, aura and all)
+                    if (const UnitSpellState* st = world_.spellStateIf(*pl); st && st->channelSpell == sid)
+                        world_.cancelSpellCast(*pl, 35, nowMs);
+                    else
+                        world_.removeSpellAura(*pl, sid, 0);
+                }
                 break;
             }
             case 0x202: {   // CMSG_UNLEARN_SKILL: u32 skill (the profession's unlearn button)

@@ -4152,7 +4152,7 @@ static int parityAuditTestsQ5(const WorldData& data) {
                 hasBanker = hasBanker || t.find("deposit") != std::string::npos;
             }
             CHECK(hasTaxi, "a taxi option in a DB menu survives (combo NPC keeps its flight service)");
-            CHECK(hasVendor && hasBanker, "flag services the menu lacks are appended (vendor %d banker %d)", (int)hasVendor, (int)hasBanker);
+            CHECK(!hasVendor && !hasBanker, "a menu with rows gains no flag services it does not list (vendor %d banker %d)", (int)hasVendor, (int)hasBanker);   // parity r13: menu 0 is only for a menu with no rows
             bool hasArmorer = false, hasPetUnlearn = false, hasNoFlag = false, hasTrain = false;
             for (const std::string& t : last.opts) {
                 hasArmorer = hasArmorer || t == "Repair my armor";

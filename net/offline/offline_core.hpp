@@ -796,8 +796,10 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> gossipMenuOf;                     // creature entry -> gossip_menu_id
     std::unordered_map<uint32_t, std::vector<GossipMenuRow>> gossipMenus;
     std::unordered_map<uint32_t, uint32_t> addonDisplay;                      // CADI: creature_addon.display_id by database guid
-    std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order
+    std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order (menu 0: the default options)
     std::unordered_map<uint32_t, NpcTextDef> npcTexts;
+    std::unordered_map<uint32_t, uint32_t> npcGossipText;                    // npc_gossip: creature spawn guid -> npc_text id (menu 0's greeting)
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint8_t>> vendorKind;   // VNDK: entry -> item -> 1 npc_vendor / 2 npc_vendor_template / 3 both
     std::unordered_map<uint32_t, PoiDef> pois;                               // GPOI: points_of_interest by entry
     std::unordered_map<uint64_t, uint32_t> gossipPoi;                        // GPOI: (menu << 32 | option id) -> action_poi_id
     std::unordered_map<uint32_t, std::vector<EscortDef>> escorts;            // by creature entry

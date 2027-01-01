@@ -1822,7 +1822,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::LootMoney: g.takeLootMoney(now); break;
         case Act::LootAll: g.takeAllLoot(now); break;
         case Act::LootClose: g.closeLoot(now); break;
-        case Act::GossipOption: g.selectGossip((size_t)arg, now); break;
+        case Act::GossipOption:
+            if (arg >= 0 && arg < (int)g.gossip.options.size() && g.gossip.options[(size_t)arg].coded) {
+                // a coded option asks for its entry first (the original's password box)
+                const uint64_t npc = g.gossip.npc;
+                const std::string hint = g.gossip.options[(size_t)arg].text;
+                askText(in, hint, "", false, [npc, arg](w3n::GameSession& gg, uint32_t n, const std::string& code) {
+                    if (gg.gossip.open && gg.gossip.npc == npc) gg.selectGossip((size_t)arg, n, code);
+                });
+            } else g.selectGossip((size_t)arg, now);
+            break;
         case Act::GossipQuest: g.selectGossipQuest((size_t)arg, now); break;
         case Act::GossipClose: g.closeGossip(); break;
         case Act::VendorMode: vendorMode_ = arg; vendorSel_ = -1; vendorPage_ = 0; break;

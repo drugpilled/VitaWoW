@@ -121,6 +121,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
 #include "offline_bank_test.hpp"
+#include "offline_gossip_test.hpp"
 // The suites live in one huge function (dozens of Harnesses in its frame, and the audit/gaps
 // functions on top of it): at -O0 that frame alone overflows the default 8 MB main-thread stack
 // before the first check of some suites runs, and at -O1 ONLY_AUDIT segfaulted part-way through
@@ -485,6 +486,7 @@ static int testMain(int argc, char** argv) {
     if (getenv("ONLY_ISSUE28")) return issue28Tests(data);
     if (getenv("ONLY_ISSUES49")) return issues49Tests(data);
     if (getenv("ONLY_BANK")) return bankTests(data);
+    if (getenv("ONLY_GOSSIP")) return gossipTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_SHAMAN152")) goto shaman152;

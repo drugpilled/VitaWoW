@@ -223,8 +223,8 @@ Everything below is the supporting detail and the bookkeeping behind that list. 
 | Suite | Result |
 |---|---|
 | AI, AQ, AURAS, BWL, DUR, EKDUNGEONS, HOLIDAYS, ITEMS, KDUNGEONS, MAIL, NAXX, PARITY, PETS, PROF, RAID, SCRIPTS, TRAM | No failing check. |
-| GAPS | **2 checks fail.** "its leader leaves: the formation is disbanded" (the test expects the whole group gone after the leader leaves; remainders 16 added leader succession, so the test or the rule needs a decision) and "a creature's Lightning Shield hurts who hits it" (0 damage, 0 logs for entry 61; cause not investigated). |
-| AUDIT | **Crashes (SIGSEGV)** right after "Ossirian pulled, tornadoes up" in `parityAuditTestsG03b`, in the remainders-55 block. Reproducible, also with the tornado message arguments removed, so the crash is in the checks that follow, not in the message. Everything after Ossirian in that suite did not run, so Onyxia's egg pits, Vaelastrasz and later blocks are unverified on this build. |
+| GAPS | No failing check (fixed 2027-01-01, parity/r4-testfailures: a formation leader with no `creature_groups` row of its own was not recognised as leading, so leader-leaves and leader-death succession silently did nothing - engine fix; the Lightning Shield check fought a level ~11 creature at level 60, where its proc damage spell lands only at the 22 % spell-hit floor and its three charges usually all resist - test now fights it at its own level). |
+| AUDIT | No failing check (fixed 2027-01-01, parity/r4-testfailures: the SIGSEGV after Ossirian was the test harness overflowing the default 8 MB main-thread stack at -O0/-O1, not an engine crash - the same binary passed with a larger stack; the host tests now run on a thread with a 256 MB stack, so the blocks after Ossirian run again). |
 
 The two older flaky checks ("at 70 % she lands", "Polarity Shift") did not fail in this run.
 

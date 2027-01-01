@@ -846,6 +846,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint8_t> spellElixir;   // pack2 (SPGR): spell -> spell_elixir mask (flask = both low bits, well-fed 0x10)
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
     std::unordered_map<uint32_t, GroupMember> groups;                    // by member's spawn guid
+    std::unordered_set<uint32_t> groupLeaders;                           // spawn guids some group row points at (a leader need not have a row of its own)
     std::unordered_map<uint32_t, CreatureLink> links;                    // by spawn guid
     std::unordered_map<uint32_t, CreatureAddon> addons;                  // by spawn guid
     std::unordered_map<uint32_t, FactionTpl> factionTemplates;

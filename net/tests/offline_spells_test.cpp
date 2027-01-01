@@ -1,4 +1,5 @@
 #include <chrono>
+#include <pthread.h>
 #include <random>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
 #include <cmath>
@@ -120,7 +121,30 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
 #include "offline_bank_test.hpp"
+// The suites live in one huge function (dozens of Harnesses in its frame, and the audit/gaps
+// functions on top of it): at -O0 that frame alone overflows the default 8 MB main-thread stack
+// before the first check of some suites runs, and at -O1 ONLY_AUDIT segfaulted part-way through
+// (after Ossirian, docs/PARITY_REMAINING.md section 1) - a harness limit, not an engine crash:
+// the same binary passes every suite with a larger stack. Run the tests on a thread with a
+// stack sized for them instead of splitting every suite function by hand.
+static int testMain(int argc, char** argv);
 int main(int argc, char** argv) {
+    struct Args { int argc; char** argv; int rc; } args{argc, argv, 1};
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 256u * 1024u * 1024u);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, [](void* p) -> void* {
+            Args* a = (Args*)p;
+            a->rc = testMain(a->argc, a->argv);
+            return nullptr;
+        }, &args) != 0)
+        return testMain(argc, argv);   // no thread: run anyway, as before
+    pthread_join(thread, nullptr);
+    pthread_attr_destroy(&attr);
+    return args.rc;
+}
+static int testMain(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         // G10: wardrobe opcodes are offline-only and the window opens only
         // for the NPC just interacted with, so attach through a packetSink
@@ -6322,6 +6346,16 @@ naxx:
             auto cnt = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++c; } return c; };
             safe(500);
             // mob_diseased_maggot / mob_rotting_maggot
+            // (the companions are paused, not gone: one left standing by the test spot after Kel'Thuzad is a
+            //  fair 1.5 yd pull, and the check below would blame the maggot for aggroing it - so stand every
+            //  companion well away, and clear any other bystander near the spot, before asking who it pulls)
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) w.setPosition(*b, p->x - 60.0f, p->y, p->z, 0);
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* x = w.byIndex(i);
+                if (!x || !x->used || !x->alive() || x->guid == p->guid) continue;
+                const float dx = x->x - (p->x + 8.0f), dy = x->y - (p->y + 1.5f);
+                if (dx * dx + dy * dy < 15.0f * 15.0f) { w.setPosition(*x, p->x - 60.0f, p->y, p->z, 0); x->pausedUntilMs = 0xFFFFFFFFu; x->victim = 0; }
+            }
             Entity* dm = mk(16056, 60, 0);   // (far: the first tick does not pull it; the script's 1.5 yd is set from then on)
             Entity* rm = mk(16057, 60, 3);
             safe(1000);
@@ -6335,7 +6369,10 @@ naxx:
                 }
             safe(1500);
             CHECK(dm && rm && dm->aggroOverride == 1.5f && rm->aggroOverride == 1.5f && !dm->victim && !rm->victim,
-                  "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu %llu, player %llu)", dm ? (unsigned long long)dm->victim : 0ull, rm ? (unsigned long long)rm->victim : 0ull, (unsigned long long)p->guid);
+                  "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu/%u %llu/%u, player %llu)",
+                  dm ? (unsigned long long)dm->victim : 0ull, dm && dm->victim && w.entity(dm->victim) ? w.entity(dm->victim)->entry : 0u,
+                  rm ? (unsigned long long)rm->victim : 0ull, rm && rm->victim && w.entity(rm->victim) ? w.entity(rm->victim)->entry : 0u,
+                  (unsigned long long)p->guid);
             CHECK(dm && rm && w.brain(*dm, h.now).noCallAssist && w.brain(*rm, h.now).noCallAssist, "the maggots do not call for help");
             hitIt(dm); hitIt(rm);
             CHECK(dm && w.engineHasAuraForTest(*dm, 30079), "the Diseased Maggot keeps Retching Plague up");

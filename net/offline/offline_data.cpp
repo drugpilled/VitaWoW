@@ -1309,7 +1309,7 @@ bool readGroups(Bin& b, WorldData& w) {
         m.leader = b.u32();
         const uint32_t member = b.u32();
         m.dist = b.f32(); m.angle = b.f32(); m.flags = b.u32();
-        if (!b.bad) w.groups[member] = m;
+        if (!b.bad) { w.groups[member] = m; if (m.leader) w.groupLeaders.insert(m.leader); }
     }
     return !b.bad;
 }

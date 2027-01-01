@@ -82,6 +82,7 @@ static int parityAuditTests(const WorldData& data) {
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
     if (getenv("ONLY_REM36")) return parityAuditTestsRem36(data);
+    if (getenv("ONLY_REM31")) return parityAuditTestsRem31(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
@@ -10800,7 +10801,10 @@ static int parityAuditTestsRem31(const WorldData& data) {
             const float z0 = a->z;
             CHECK(!a->scriptFly, "Ayamiss starts at her spot, not yet flying");
             w.kd_.ayaRelocAt = h.now; safe(500);
-            CHECK(a->scriptFly && a->z > z0 + 19.0f && a->z < z0 + 21.0f, "Ayamiss rises 20 yd and flies (%.1f -> %.1f)", (double)z0, (double)a->z);
+            CHECK(a->scriptFly && a->z > z0 + 0.5f && a->z < z0 + 19.0f && a->vertMove, "Ayamiss climbs as a timed move, not one jump (%.1f -> %.1f)", (double)z0, (double)a->z);
+            w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaSprayAt = h.now + 600000;   // (nothing else fires during the climb)
+            safe(1250);
+            CHECK(a->scriptFly && a->z > z0 + 19.0f && a->z < z0 + 21.0f && !a->vertMove, "Ayamiss rises 20 yd and flies (%.1f -> %.1f)", (double)z0, (double)a->z);
             w.kd_.ayaZ = z0;
         }
         CHECK(!listed(*a, 25748) && !listed(*a, 25852) && !listed(*a, 3391) && !listed(*a, 25749),

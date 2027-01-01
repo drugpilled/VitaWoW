@@ -1039,6 +1039,7 @@ struct Entity {
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
     uint8_t sheathState = 1;      // SheathState (UNIT_FIELD_BYTES_2 byte 0): 0 unarmed/sheathed, 1 melee, 2 ranged
                                   // (Creature constructor + creature_addon; script command 51)
+    bool vertMove = false; float vertDestZ = 0;   // a straight climb / sink under way (Ayamiss's MovePoint): the spline goes up, not ahead
     bool scriptFly = false;       // MOVEFLAG_FLYING from script command 77 (SetFly): no ground snap, flying spline/anim
     bool netFlySent = false;      // the fly state the client was last told (a toggle is sent as a facing packet)
     // WoWVita step 6: what the creature AI changes on the wire, and its own switches
@@ -2148,6 +2149,7 @@ public:
     void tickZgTrash(uint32_t nowMs);     // remainders 51 (zulgurub_trash)
     void tickArlokk(uint32_t nowMs);     // remainders 36 (boss_arlokk + mob_prowler)
     void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
+    void ayaLand(Entity& a);              // Ayamiss back on the ground: the climb's script move ends
     void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus
     struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false;

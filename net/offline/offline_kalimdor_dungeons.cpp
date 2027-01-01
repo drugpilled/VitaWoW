@@ -412,7 +412,7 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
             }
             case 15369:
                 instData_[inst_.map][5] = DONE;
-                if (kd_.ayaRelocated) { e.scriptFly = false; e.z = kd_.ayaZ; kd_.ayaRelocated = false; }   // dead in the air: down on the ground
+                if (kd_.ayaRelocated) { ayaLand(e); e.z = kd_.ayaZ; kd_.ayaRelocated = false; }   // dead in the air: down on the ground
                 break;   // TYPE_AYAMISS (remainders 55: never set)
             case 15355:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
                 summonObject(181068, e.x, e.y, e.z, 0, 345600000, nowMs);
@@ -707,6 +707,11 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
     if (inst_.map == 349) tickMaraudon(nowMs);
     if (inst_.map == 429) tickDireMaul(nowMs);
     if (inst_.map == 509) tickRuinsAQ(nowMs);
+}
+
+void World::ayaLand(Entity& a) {
+    a.scriptFly = false; a.vertMove = false;
+    if (auto it = brains_.find(a.guid); it != brains_.end()) { it->second.scriptMove = 0; it->second.scriptHasZ = false; }
 }
 
 // ---- Ruins of Ahn'Qiraj (boss_kurinnaxx, boss_moam, boss_buru, boss_ayamiss, boss_ossirian, instance_ruins_of_ahnqiraj)
@@ -1066,11 +1071,13 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     // Relocate: SetFly(true) in Reset, then five seconds into the fight MovePoint 20 yd straight up (the
                     // move is a jump here: the client is told the flying flag and the new height together)
                     kd_.ayaRelocated = true; kd_.ayaZ = a->z;
-                    a->scriptFly = true; a->z += 20.0f;
+                    a->scriptFly = true;
+                    b.scriptMove = 1; b.scriptHasZ = true; b.scriptX = a->x; b.scriptY = a->y; b.scriptZ = a->z + 20.0f;   // timed, at her speed
                 }
+                if (kd_.ayaRelocated && b.scriptMove == 2) { b.scriptMove = 0; b.scriptHasZ = false; }   // arrived: the AI goes on (her victim, her turns)
                 if (a->maxHp && a->hp <= (int32_t)(a->maxHp * 7 / 10)) {
                     kd_.ayaGround = true; kd_.ayaUp = false;
-                    if (kd_.ayaRelocated) { a->scriptFly = false; a->z = kd_.ayaZ; kd_.ayaRelocated = false; }   // she comes down to chase
+                    if (kd_.ayaRelocated) { ayaLand(*a); a->z = kd_.ayaZ; kd_.ayaRelocated = false; }   // she comes down to chase
                     b.combatMovement = true; b.meleeAttack = true;
                     a->threatCount = 0;
                     if (Entity* v = raidVictim()) sendAt(*a, *v);
@@ -1121,7 +1128,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.ayaSwarmAt = 0;
                 kd_.ayaGround = kd_.ayaFrenzy = kd_.ayaUp = false;
                 kd_.ayaSacGuid = 0; kd_.ayaSacThreat = 0;
-                if (kd_.ayaRelocated) { a->scriptFly = false; a->z = kd_.ayaZ; kd_.ayaRelocated = false; }
+                if (kd_.ayaRelocated) { ayaLand(*a); a->z = kd_.ayaZ; kd_.ayaRelocated = false; }
                 for (uint64_t g : kd_.ayaSwarmers)   // Reset despawns swarmers and larvae
                     if (Entity* sw = entity(g); sw && sw->alive()) sw->despawnMs = nowMs + 1;
                 kd_.ayaSwarmers.clear();

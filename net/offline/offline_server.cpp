@@ -7411,7 +7411,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             // A spline every 400 ms starting at the server's position made the unit jump back to it whenever the server ran a
             // little behind (stutter): the next spline now starts where the client has drawn the last one got to, and ends where
             // the unit will be, so a unit that keeps going is never pulled back (it only speeds up a hair to catch up).
-            const float durationMs = 450.0f;
+            float durationMs = 450.0f;
             // AI may temporarily override Entity::speed for a walk waypoint and restore it after
             // moveToward. Use the speed that actually advanced the authoritative position, or
             // the client gets a longer run spline and is corrected back on the next packet.
@@ -7425,7 +7425,11 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
                             pz = e->netSpl[2] + (e->netSpl[5] - e->netSpl[2]) * t;
                 if (std::hypot(px - e->x, py - e->y) < 3.0f && std::fabs(pz - e->z) < 4.0f) { sx = px; sy = py; sz = pz; }
             }
-            const float ex = e->x + std::cos(e->o) * ahead, ey = e->y + std::sin(e->o) * ahead;
+            float ex = e->x + std::cos(e->o) * ahead, ey = e->y + std::sin(e->o) * ahead, ez = e->z;
+            if (e->vertMove) {   // a straight climb / sink: the spline ends at the height it is going to, taking the time it needs
+                ex = e->x; ey = e->y; ez = e->vertDestZ;
+                durationMs = std::max(100.0f, std::fabs(ez - sz) / std::max(0.1f, moveSpeed) * 1000.0f);
+            }
             Writer w;
             w.packedGuid(e->guid);
             w.f32(sx); w.f32(sy); w.f32(sz);
@@ -7436,8 +7440,8 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             w.u32(1);
             w.f32(ex);
             w.f32(ey);
-            w.f32(e->z);
-            e->netSpl[0] = sx; e->netSpl[1] = sy; e->netSpl[2] = sz; e->netSpl[3] = ex; e->netSpl[4] = ey; e->netSpl[5] = e->z;
+            w.f32(ez);
+            e->netSpl[0] = sx; e->netSpl[1] = sy; e->netSpl[2] = sz; e->netSpl[3] = ex; e->netSpl[4] = ey; e->netSpl[5] = ez;
             e->netSplMs = nowMs; e->netSplDur = (uint32_t)durationMs;
             send(0x0DD, w.b);
             e->netMoveState = 1;

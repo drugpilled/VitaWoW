@@ -4,7 +4,7 @@ Item 5 of `PARITY_REMAINING.md` listed about 100 ScriptNames with no reference i
 
 Verdicts: **PORTED** (done on this branch), **GAP** (the engine lacks it; a player can notice), **GAP (minor)** (cosmetic, a pet item, a rarely used object), **ESCORT (ESC2)** (an escort / quest-hook script `extract_escorts.py` already carries into the pack's ESC2 section; what it lacks is the generic-escort list of item 5 of the parity list, not a script), **FALSE POSITIVE** (the engine does it by another mechanism, or there is nothing to do), **ACCEPTED** (holiday, battleground, war effort, multiplayer-only or GM tool).
 
-Counts: PORTED 58, GAP 9, GAP (minor) 2, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
+Counts: PORTED 63, GAP 5, GAP (minor) 1, ESCORT (ESC2) 16, FALSE POSITIVE 6, ACCEPTED 40 (total 131).
 
 Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + ACCEPTED): 62.
 
@@ -49,7 +49,7 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_henze_faulk` | 6172 | Henze Faulk: lies dead; Symbol of Life 8593 stands him up, line, evades after 2 min | no script | PORTED |
 | `npc_jinxed_voodoo_pile` | 15047 | Zul'Gurub Jinxed Hoodoo Pile: Will of Hakkar on a player within 5 yd, dies after | PORTED 2026-12-31: offline_world_scripts.cpp (Will of Hakkar 24178 on the nearest player within 5 yd, zone combat, dies once the charm is gone; a charmed companion turns, the player keeps their hands); spell added to the pack; a script's cast checks only the target's targetability (`canCastOn`, as upstream), so the not-selectable pile can still cast on the player while `canAttack` stays symmetric for AI/melee. The dump has no spawn of 15047, so it is tested by summoning it | PORTED |
 | `npc_Krug_SkullSplit` | 15612 | Silithus Krug Skullsplit's Field Duty Papers event (Shai, Merok, hunter killers walk and talk) | no script | PORTED (offline_mobs_silithus.cpp, with mob_HiveRegal_HunterKiller 15620 and npc_Shai 15615; Merok's AI is commented out upstream) |
-| `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | gossip / event not ported (the quest 4201 chain) | GAP |
+| `npc_mistress_nagmara` | 9500 | BRD Nagmara: Potion of Love gossip, she and Rocknot walk off together | offline_mobs_wild.cpp: the potion gossip (quest 4201 done) or the hand-in; she follows Rocknot, two lines, the potion, his walk of points 0 and 9-33 (the bar door opens), the kiss loop. Rocknot's own quest-4295 barrel walk is not ported | PORTED |
 | `npc_narm_faulk` | 6177 | Narm Faulk (Dun Morogh): same as Henze | no script | PORTED |
 | `npc_plains_vision` | 2983 | Plains Vision (Mulgore) escort | item 4 in PARITY_REMAINING | GAP |
 | `npc_reanimated_corpse` | 10481 | Scholomance Reanimated Corpse: Dark Plague aura; on lethal damage feigns death 10 s, then Full Heal and fights on, once | no script | PORTED |
@@ -78,7 +78,7 @@ Real gaps (PORTED + GAP + GAP (minor)): 69. Not gaps (ESCORT + FALSE POSITIVE + 
 | `npc_gnomish_battle_chicken` | 8836 | Gnomish Battle Chicken pet: Chicken Fury when hurt (25 s), Battle Squawk once after 30-80 s | no script (the item's pet fights as a plain pet) | PORTED |
 | `npc_goblin_bomb_dispenser` | 8937 | Goblin Bomb Dispenser pet: passive bomb, explodes after 1 min | no script | PORTED |
 | `npc_goblin_land_mine` | 7527 | Goblin Land Mine: armed after 10 s, detonates within 5 yd of an enemy, gone in 70 s | no script | PORTED |
-| `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | no script | GAP (minor) |
+| `npc_mission_possible_but_not_probable` | 7288, 7307, 7308, 7310 | Barrens Venture Co. mobs: take extra spells from rogue Garrote / Rupture / Ambush (Mission: Possible) | offline_mobs_wild.cpp (mobsWildSpellHit): the four mobs cast their extra spell when hit by the rogue finishers | PORTED |
 | `npc_oozeling_jubjub` | 14878, 15429 | Jubjub the oozeling pet: runs to a Dark Iron Mug, guzzles it | no script | PORTED |
 | `npc_pats_hellfire_guy` | 15073 | Pat's Hellfire guy: casts Hellfire visual 2 s after spawn | cosmetic | PORTED |
 | `npc_scholomance_student` | 10475 | Vectus's students: Aggro turns Marduk / Vectus hostile; transform aura on respawn; the last one dead breaks the group | no script | PORTED |

@@ -277,7 +277,7 @@ struct Job { std::vector<w3gui::Step> steps; std::wstring out; };
 DWORD WINAPI worker(LPVOID p) {
     Job* job = (Job*)p;
     SHCreateDirectoryExW(nullptr, job->out.c_str(), nullptr);
-    int failed = 0;
+    int failed = 0, failedCore = 0;   // failedCore: a step the packs come from (an optional extra failing does not stop the next ones)
     for (size_t i = 0; i < job->steps.size() && !g_cancel; ++i) {
         const w3gui::Step& st = job->steps[i];
         const std::wstring head = TF("Step %1 of %2: %3", {std::to_string(i + 1), std::to_string(job->steps.size()), w3vita::trTitle(st.title, g_lang)});
@@ -286,17 +286,27 @@ DWORD WINAPI worker(LPVOID p) {
         setStatus(head);
         g_progDone = 0; g_progTotal = 0;   // (a step that reports nothing keeps the moving bar)
         InterlockedIncrement(&g_stepNo);
-        if (st.needsPack && failed) { addLine(T("Skipped: an earlier step failed.")); continue; }
+        if (st.needsPack && failedCore) { addLine(T("Skipped: an earlier step failed.")); continue; }
         const std::wstring exe = g_exeDir + (st.exe.empty() ? L"w3dconv.exe" : widen(st.exe));
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
             ++failed;
+            if (!st.optional) ++failedCore;
             addLine(TF("!!! %1 is missing: keep all the program files together.", {narrow(exe)}));
             continue;
         }
-        const int rc = runStep(exe, st, job->out);
+        int rc = runStep(exe, st, job->out);
         if (g_cancel) break;
+        if (rc != 0 && !st.retryArg.empty()) {   // e.g. the graphics card failed: once more on the processor alone
+            addLine(widen("The step ended with code " + std::to_string(rc) + "; trying again with " + st.retryArg + " (first log kept as " + st.logFile + ")."));
+            w3gui::Step again = st;
+            again.args.push_back(st.retryArg);
+            again.logFile = st.logFile + ".retry.txt";
+            rc = runStep(exe, again, job->out);
+            if (g_cancel) break;
+        }
         if (rc != 0) {
             ++failed;
+            if (!st.optional) ++failedCore;
             addLine(TF("!!! The step ended with code %1. The LAST lines of %2 in the output folder say what went wrong.", {std::to_string(rc), st.logFile}));
         } else addLine(T("Step done."));
     }

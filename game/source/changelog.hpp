@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"More boss details", "Arlokk pulls the whole party in and her panthers leave when the fight is over, Jin'do's Banish is the real spell, Ayamiss climbs into the air instead of jumping, and the Kolkar ambushers on Cork Gizelton's caravan now fight and flee as they should. No reconvert needed."},
     {"Dragons of Nightmare", "Ysondre, Lethon, Emeriss and Taerar now fight with their own tricks: the Mark and Aura of Nature, the sleeping fog, Ysondre's druids, Lethon's spirit shades, Emeriss's infection and mushrooms, and Taerar's three shades. No reconvert needed."},
     {"Four escorts finished", "Death From Below sends the naga at Shakes O'Breen in waves. In Rescue From Jaedenar Arko'narin changes, is ambushed and meets the spirit of Trey. The Gizelton Caravan crosses Desolace, calls for a bodyguard and pays him. The Plains Vision walks its path in the Rite of Vision. No reconvert needed."},
     {"Boss fights closer to the original", "Ayamiss now rises into the air, Kurinnaxx's Sand Traps spring a few seconds after they appear and reach much further, and Arlokk keeps her panther's bigger size and harder hits when she turns back. No reconvert needed."},
     {"Dungeons remember", "A dungeon you leave or log out of stays as you left it for half an hour: dead monsters, opened doors and won fights. Raids keep their fights until the weekly reset. No reconvert needed."},
-    {"Object menus and map hints", "Signs, levers and other objects with a talk menu now open it, and a guide can point out a place by name. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

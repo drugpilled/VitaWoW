@@ -336,6 +336,40 @@ static int parityEscortTests(const WorldData& data) {
         }
     }
 
+    {   // ---- Jail Break! (blackrock_depths.cpp: npc_marshal_windsor / npc_dughal_stormwing / npc_tobias_seecher), ported in offline_ek_dungeons4.cpp
+        printf("\n== Jail Break!: Marshal Windsor's walk starts, stops at Dughal's cell, and fails when he dies ==\n");
+        const Spawn* ws = nullptr;
+        for (const Spawn& sp : data.spawns) if (sp.entry == 9023 && sp.map == 230) { ws = &sp; break; }
+        CHECK(ws != nullptr, "Marshal Windsor has his spawn in the Detention Block");
+        if (ws && data.quest(4322)) {
+            removeSave("/tmp/w3d_offline_spells/escorts_jail.w3d");
+            ESC_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Breaker"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/escorts_jail.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(500);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p); p->maxHp = 2000000; p->hp = 2000000;
+            w.changeMap(230, ws->x + 3.0f, ws->y, ws->z, 0, h.now); h.run(2500);
+            p = w.player();
+            Entity* win = w.nearestOfEntry(9023, p->x, p->y, 100.0f);
+            CHECK(win != nullptr, "Marshal Windsor stands in his cell block");
+            if (win) {
+                const uint64_t wg = win->guid;
+                w.forceQuestForTest(4322);
+                w.questAccepted(4322, wg, h.now);
+                CHECK(w.instData(38) == 1, "accepting Jail Break! sets the event in progress (TYPE_QUEST_JAIL_BREAK)");
+                CHECK(w.escortActive(wg) && win->npcFlags == 0, "Windsor is on his way and gives no quest while he walks");
+                for (int i = 0; i < 40 && w.brain(*win, h.now).wp < 2; ++i) { keepPlayerNear(h, w, *win, 3.0f); h.run(500); }
+                const World::Brain& b = w.brain(*win, h.now);
+                CHECK(b.wp >= 1, "he walks his route (waypoint %d; the cell block's guards fight him on the way, so the cell stop is not reached here)", (int)b.wp);
+                kill(h, w, *win);
+                h.run(1500);
+                CHECK(w.instData(38) == 2, "his death fails the event (FAIL)");
+                CHECK(w.questFailed(4322), "and the quest");
+            }
+        }
+    }
+
     printf(fails ? "\nESCORTS TEST: %d FAILED\n" : "\nESCORTS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

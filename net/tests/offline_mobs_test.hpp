@@ -298,6 +298,112 @@ static int mobsTests(const WorldData& data) {
             tg->despawnMs = h.now + 1;
         }
     }
+    {   printf("\n== Blackwing Lair: the Suppression Device vents, use disables it ==\n");
+        CHECK(data.gameObject(179784) != nullptr && data.spellInfo(22247) != nullptr,
+              "the Suppression Device and its trap spell are in the pack");
+        Entity* dev = w.summonObject(179784, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(dev != nullptr, "a Suppression Device stands");
+        if (dev) {
+            const uint64_t g = dev->guid;
+            dev->goState = 1;   // GO_STATE_READY, as spawned
+            bool vented = false;
+            for (int t = 0; t < 70 && !vented; ++t) { h.run(100); keepAlive(); vented = w.hasAuraFrom(*w.player(), 22247); }
+            CHECK(vented, "ready, it vents the Suppression Aura on the player within 5 s");
+            const uint32_t savedMap = w.inst_.map;
+            w.inst_.map = 469;   // Blackwing Lair (the script needs its instance)
+            dev = w.entity(g);
+            w.setPosition(*w.player(), dev->x + 2, dev->y, dev->z, 0);
+            CHECK(w.useGameObject(*dev, h.now) == World::GoToggled && dev->goState == 0 && (dev->goFlags & 0x01u),
+                  "using it disables it (active, in use)");
+            const uint32_t rearm = w.mobs_[g].t - h.now;
+            CHECK(rearm >= 30000 && rearm <= 120000, "it rearms in 30-120 s while Lashlayer lives (%u ms)", rearm);
+            w.removeAurasOf(*w.player(), 22247, h.now);
+            h.run(6000); keepAlive();
+            CHECK(!w.hasAuraFrom(*w.player(), 22247), "disabled, it does not vent");
+            // the rearm: the timer out, it is ready again and vents on the next 5 s beat
+            w.mobs_[g].t = h.now;
+            h.run(200); keepAlive();
+            dev = w.entity(g);
+            CHECK(dev && dev->goState == 1 && !(dev->goFlags & 0x01u), "the timer out, it rearms");
+            vented = false;
+            for (int t = 0; t < 130 && !vented; ++t) { h.run(100); keepAlive(); vented = w.hasAuraFrom(*w.player(), 22247); }
+            dev = w.entity(g);
+            CHECK(vented, "rearmed, it vents again (dev %p state %u dist %.1f timer-in %d)", (void*)dev,
+                  dev ? dev->goState : 99, dev ? std::hypot(w.player()->x - dev->x, w.player()->y - dev->y) : -1,
+                  (int)(w.mobs_[g].t - h.now));
+            // Lashlayer dead: using it disables it for the instance's lifetime
+            w.instData_[469][2] = 3;   // TYPE_LASHLAYER DONE
+            dev = w.entity(g);
+            w.useGameObject(*dev, h.now);
+            CHECK(dev->goState == 0 && w.mobs_[g].t - h.now > 24u * 3600u * 1000u,
+                  "with Lashlayer dead it does not rearm (%u ms)", w.mobs_[g].t - h.now);
+            w.instData_[469][2] = 0;
+            w.inst_.map = savedMap;
+            w.removeAurasOf(*w.player(), 22247, h.now);
+            if (Entity* d2 = w.entity(g)) d2->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Scarlet Monastery: Herod's lever toggles his door ==\n");
+        CHECK(data.gameObject(101855) != nullptr && data.gameObject(101854) != nullptr,
+              "Herod's lever and door are in the pack");
+        Entity* lever = w.summonObject(101855, p->x + 3, p->y + 3, p->z, 0, 600000, h.now);
+        Entity* door = w.summonObject(101854, p->x + 6, p->y + 3, p->z, 0, 600000, h.now);
+        CHECK(lever && door, "lever and door stand");
+        if (lever && door) {
+            door->goState = 1; door->goLootState = 0;   // shut and ready, as spawned
+            w.setPosition(*w.player(), lever->x + 1, lever->y, lever->z, 0);
+            CHECK(w.useGameObject(*lever, h.now) == World::GoToggled && door->goState == 0,
+                  "the lever opens Herod's door");
+            h.run(200); keepAlive();
+            CHECK(w.useGameObject(*lever, h.now) == World::GoToggled && door->goState == 1,
+                  "the lever again shuts it");
+            h.run(200); keepAlive();
+            CHECK(door->goLootState == 0, "the door is ready again after the reset");
+            CHECK(w.useGameObject(*lever, h.now) == World::GoToggled && door->goState == 0,
+                  "and the lever opens it once more");
+            // Herod's death opens it too (ekObjectState): the lever then toggles from there
+            door->goState = 0; door->goLootState = 0;
+            h.run(200); keepAlive();
+            CHECK(w.useGameObject(*lever, h.now) == World::GoToggled && door->goState == 1,
+                  "after Herod's death opened it, the lever still toggles it");
+            lever->despawnMs = h.now + 1; door->despawnMs = h.now + 1;
+        }
+    }
+    {   printf("\n== Uldaman: Annora waits invisible for her scorpions ==\n");
+        CHECK(data.creature(11073) != nullptr && data.creature(7078) != nullptr,
+              "Annora and her scorpions are in the pack");
+        // her walk ends at (-164.3657, 210.7687, -49.572): stand her and the player near it
+        w.setPosition(*w.player(), -170.0f, 205.0f, -49.572f, 0);
+        Entity* ann = w.summonCreature(11073, -172.0f, 203.0f, -49.572f, 0, 0, h.now);
+        Entity* sc1 = w.summonCreature(7078, -175.0f, 200.0f, -49.572f, 0, 0, h.now);
+        Entity* sc2 = w.summonCreature(7078, -160.0f, 215.0f, -49.572f, 0, 0, h.now);
+        CHECK(ann && sc1 && sc2, "Annora and two scorpions stand");
+        if (ann && sc1 && sc2) {
+            const uint64_t g = ann->guid;
+            h.run(500); keepAlive();
+            ann = w.entity(g);
+            CHECK(ann && ann->hidden && (ann->unitFlags & 0x300u) == 0x300u,
+                  "she is invisible and immune while scorpions live");
+            sc1->hp = 0; sc1->dead = true;
+            h.run(500); keepAlive();
+            ann = w.entity(g);
+            CHECK(ann && ann->hidden, "one scorpion left within 30 yd: still hidden");
+            sc2->hp = 0; sc2->dead = true;
+            h.run(500); keepAlive();
+            ann = w.entity(g);
+            CHECK(ann && !ann->hidden, "the scorpions dead, she shows herself");
+            CHECK(ann && (ann->unitFlags & 0x300u) == 0x300u, "the immune flags stay, as upstream");
+            bool arrived = false;
+            for (int t = 0; t < 200 && !arrived; ++t) {
+                h.run(100); keepAlive();
+                ann = w.entity(g);
+                arrived = ann && std::hypot(ann->x - -164.3657f, ann->y - 210.7687f) < 1.5f;
+            }
+            CHECK(arrived, "she walks out to her spot (%.1f, %.1f)", ann ? ann->x : 0, ann ? ann->y : 0);
+            if (ann) ann->despawnMs = h.now + 1;
+            sc1->despawnMs = h.now + 1; sc2->despawnMs = h.now + 1;
+        }
+    }
     printf("\n%s\n", fails ? "FAILURES" : "all mobs checks passed");
     return fails ? 1 : 0;
 }

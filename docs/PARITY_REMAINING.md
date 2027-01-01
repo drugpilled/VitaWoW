@@ -345,11 +345,26 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 
 **Engine and systems (from the PARITY_AUDIT rows still marked Outstanding)**
 
-12. Instances (T6): no persistent instance save across logout / restart (respawns, doors, object state; a dungeon is still
-    fully reset by the 30-minute rule), no encounter-in-progress zoning block, exact ghost inner-entrance landing (the pack's
-    parent field is 0).
-13. Transports (T2): (jumping / falling off a moving deck and multi-level deck collision, tram and ship walls: see item 10)
-    schedule drift
+12. Instances (T6): DONE 2027-01-01 (branch parity/r7-instance-leftovers, test ONLY_GAPS). Persistent instance save: item 9
+    above. Encounter-in-progress zoning block: DungeonMap::CanEnter ported - a living player may not zone into a raid
+    while an encounter is in progress (only the seven raid scripts that override IsEncounterInProgress upstream: Molten
+    Core, Blackwing Lair slots 0-7 so the scepter run never counts, Onyxia's Lair, Zul'Gurub, both Ahn'Qiraj raids,
+    Naxxramas; SPECIAL counts except in Blackwing Lair and Onyxia's Lair) and a group member is in combat inside
+    (Group::InCombatToInstance); the transfer aborts with TRANSFER_ABORT_ZONE_IN_COMBAT, at the door and on a spell
+    teleport alike. Zoning out and combat resurrection / soulstone / reincarnate are not gated, as upstream. Offline the
+    companions leave with the player, so nobody is left fighting inside while the player is out and the block does not
+    fire in ordinary play - it is the upstream rule, ready if that ever changes, and a stale encounter slot with nobody
+    inside does not lock the raid. Ghost inner-entrance landing: a ghost at the Blackrock Depths / Upper Blackrock Spire
+    door whose body is in the Molten Core / Blackwing Lair now lands alive at half health at the raid's own entrance
+    (HandleAreaTriggerOpcode's parent-chain walk and GetMapEntranceTrigger swap, then TeleportTo's revive - so a ghost
+    blocked by the encounter rule would be left alive at the outside entrance, as upstream); it used to come back alive
+    in the parent dungeon. The pack's parent field is 0 for every map (checked in the shipped pack), so the two nested
+    pairs are named in code - they are the only nested instances in Vanilla, and the walk uses the pack field first if a
+    future pack carries it. A ghost refused another dungeon gets upstream's "You cannot enter <name> while in ghost
+    form.", and the swapped trigger's level / required condition gate ghosts as upstream (no corpse-inside exemption).
+    Not modelled: the engine does not maintain m_auiEncounter slots for most raids, so encounter-in-progress also counts
+    a boss-rank creature in combat with the party; nothing has run on a Vita.
+13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
     against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
 14. Environment (T3): breath threshold DONE 2027-01-01 (parity/r4-breath, item 11 above: per-model collision
     height from the pack's COLH section, liquid gate and all); one liquid surface per cell.
@@ -362,7 +377,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     here: no client data). Real difference fixed: the core's environmental timer hurts in slime like lava (DAMAGE_LAVA) unless the entry
     has a spell, so slime outside Naxxramas now burns like lava (player and companions).
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
-    pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
+    pack); WMO interior area credit unverified. (Ghost parent-chain: done with item 12 above - MC-in-BRD and BWL-in-UBRS
+    are the only nested instances in Vanilla.)
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
 17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 

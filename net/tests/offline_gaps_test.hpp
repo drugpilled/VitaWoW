@@ -2383,6 +2383,106 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // T6 leftovers: the encounter-in-progress zoning block and the ghost's inner-entrance landing
+        printf("\n== instance entry: encounter block, ghost inner entrance ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_instentry.w3d");
+        uint32_t brdIn = 0, mcIn = 0, dmIn2 = 0;
+        for (const auto& [id, t] : data.areaTeleports) {
+            if (t.map == 230 && !brdIn) brdIn = id;
+            if (t.map == 409 && !t.condition && !mcIn) mcIn = id;   // the Blackrock Depths portal
+            if (t.map == 36 && !dmIn2) dmIn2 = id;
+        }
+        if (!brdIn || !mcIn || !data.hasMap(409)) printf("  (this pack has no Molten Core: skipped)\n");
+        else {
+            GAP_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Raider"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_instentry.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(1500);
+            Entity* p = w.player();
+            p->level = 60;
+            std::vector<std::pair<uint16_t, Bytes>> got;
+            h.session.setSink([&](uint16_t op, const Bytes& b) { got.push_back({op, b}); h.gs.handle(op, b, h.now); });
+            auto trigger = [&](uint32_t id) { Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(2000); };
+            trigger(brdIn);
+            CHECK(h.session.currentMapForTest() == 230, "into Blackrock Depths");
+            trigger(mcIn);
+            CHECK(h.session.currentMapForTest() == 409, "into the Molten Core (map %u)", h.session.currentMapForTest());
+            for (int i = 0; i < kMaxEntities; ++i)   // the entrance giants may have noticed us: start the checks out of combat
+                if (Entity* e = w.byIndex(i); e && e->used) { e->victim = 0; e->threatCount = 0; }
+            // IsEncounterInProgress: only the seven raid scripts, their slot ranges and states
+            CHECK(!w.encounterInProgress(409) && !w.encounterBlocksEntry(409), "no encounter yet");
+            w.instData_[409][0] = 1;   // TYPE_SULFURON IN_PROGRESS
+            CHECK(w.encounterInProgress(409), "an encounter slot in progress");
+            CHECK(!w.encounterBlocksEntry(409), "but nobody in combat inside: entry not blocked");
+            p->victim = 424242;   // the group is in combat inside (InCombatToInstance)
+            CHECK(w.encounterBlocksEntry(409), "encounter + group in combat inside blocks entry");
+            p->victim = 0;
+            w.instData_.erase(409);
+            w.instData_[469][9] = 1;   // Blackwing Lair's scepter run is not an encounter
+            CHECK(!w.encounterInProgress(469), "the scepter run does not count");
+            w.instData_[469][9] = 0; w.instData_[469][0] = 4;   // SPECIAL does not count in Blackwing Lair
+            CHECK(!w.encounterInProgress(469), "SPECIAL does not count in Blackwing Lair");
+            w.instData_[469][0] = 1;
+            CHECK(w.encounterInProgress(469), "IN_PROGRESS counts in Blackwing Lair");
+            w.instData_.erase(469);
+            w.instData_[249][0] = 4;
+            CHECK(!w.encounterInProgress(249), "SPECIAL does not count in Onyxia's Lair");
+            w.instData_[249][0] = 1;
+            CHECK(w.encounterInProgress(249), "IN_PROGRESS counts in Onyxia's Lair");
+            w.instData_.erase(249);
+            w.instData_[36][0] = 1;   // the Deadmines script has no IsEncounterInProgress override
+            CHECK(!w.encounterInProgress(36) && !w.encounterBlocksEntry(36), "a plain dungeon never blocks");
+            w.instData_.erase(36);
+            // die in the Core, release, run back: the Depths door lands the ghost at the
+            // Core's own entrance, alive at half health (not alive in the Depths). The host
+            // pack has no graveyard safe-locs (the converter's), so lend the Core's linked
+            // zone one at its ghost entrance, and take it back after.
+            const auto& mcDoor = data.areaTeleports.at(mcIn);
+            WorldData& mut = const_cast<WorldData&>(data);
+            uint32_t gyId = 0;
+            const auto mcInfo = data.mapInfo.find(409);
+            if (mcInfo != data.mapInfo.end())
+                for (const GraveyardLink& g : data.graveyards)
+                    if (g.zone == mcInfo->second.linkedZone && (g.faction == 0 || g.faction == 469)) { gyId = g.safeLoc; break; }
+            const bool hadGy = gyId && mut.safeLocs.count(gyId);
+            const SafeLoc oldGy = hadGy ? mut.safeLocs[gyId] : SafeLoc{};
+            if (gyId && mcInfo != data.mapInfo.end())
+                mut.safeLocs[gyId] = SafeLoc{(uint32_t)mcInfo->second.ghostMap, mcInfo->second.ghostX, mcInfo->second.ghostY, 0};
+            p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+            h.gs.releaseSpirit(h.now); h.run(2000);
+            CHECK(h.session.ghostForTest() && h.session.currentMapForTest() != 409,
+                  "a ghost outside the Core (map %u)", h.session.currentMapForTest());
+            trigger(brdIn);
+            CHECK(h.session.currentMapForTest() == 409 && !h.session.ghostForTest() && p->alive(),
+                  "through the Depths door: alive in the Core (map %u)", h.session.currentMapForTest());
+            CHECK(std::hypot(p->x - mcDoor.x, p->y - mcDoor.y) < 5,
+                  "at the Core's inner entrance (%.0f %.0f)", p->x, p->y);
+            CHECK(p->hp > 0 && p->hp <= (int32_t)p->maxHp * 3 / 5, "at half health (%d / %u)", p->hp, p->maxHp);
+            // a ghost whose corpse is elsewhere is refused another dungeon, by name
+            p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+            h.gs.releaseSpirit(h.now); h.run(2000);
+            CHECK(h.session.ghostForTest(), "a ghost again");
+            const uint32_t ghostMap = h.session.currentMapForTest();
+            got.clear();
+            if (dmIn2) {
+                trigger(dmIn2);
+                bool named = false;
+                for (const auto& [op, b] : got)
+                    if (op == 0x2B8 && std::string((const char*)b.data(), b.size()).find("while in ghost form") != std::string::npos) named = true;
+                CHECK(h.session.currentMapForTest() == ghostMap && h.session.ghostForTest(),
+                      "the Deadmines door refuses a ghost whose body is in the Core");
+                CHECK(named, "refused with the ghost-form message");
+            }
+            // a stale encounter slot with nobody inside does not lock the raid
+            w.instData_[409][0] = 1;
+            trigger(brdIn);
+            CHECK(h.session.currentMapForTest() == 409 && p->alive(),
+                  "back in with a stale encounter slot and nobody fighting inside (map %u)", h.session.currentMapForTest());
+            w.instData_.erase(409);
+            if (gyId) { if (hadGy) mut.safeLocs[gyId] = oldGy; else mut.safeLocs.erase(gyId); }
+        }
+    }
+
     {   // 13b / 13c: an object's gossip menu, and a point of interest an option names (SMSG_GOSSIP_POI)
         printf("\n== Object gossip and map POIs ==\n");
         removeSave("/tmp/w3d_offline_spells/gaps_gpoi.w3d");

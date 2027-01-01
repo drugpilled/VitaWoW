@@ -1814,18 +1814,29 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         std::string quest;
         if (id == kInnText + 20) quest = "Greetings, $N.";   // a quest giver's (the packs have no NPC texts)
         if (auto nt = data_->npcTexts.find(id); nt != data_->npcTexts.end() && id < kInnText) {   // batch B: npc_text
+            // the Scourge Invasion's world-state counts ($2219W battles won, $2279W-$2284W remaining):
+            // upstream sends SMSG_UPDATE_WORLD_STATE and the client substitutes; this client has no
+            // world-state layer, so the counts are substituted here (World::scourgeWorldState)
+            auto worldStates = [&](std::string s) {
+                for (uint32_t ws : {2219u, 2279u, 2280u, 2281u, 2282u, 2283u, 2284u}) {
+                    const std::string token = "$" + std::to_string(ws) + "W";
+                    for (size_t at = s.find(token); at != std::string::npos; at = s.find(token, at))
+                        s.replace(at, token.size(), std::to_string(world_.scourgeWorldState(ws)));
+                }
+                return s;
+            };
             Writer w;
             w.u32(id);
             for (int i = 0; i < 8; ++i) {
                 const auto bt = data_->texts.find(nt->second.broadcast[i]);
                 const uint32_t bid = nt->second.broadcast[i];
                 const std::string m = bt != data_->texts.end()
-                                          ? loc(LocSurface::BroadcastText, bid, LocField::Male, bt->second.male)
+                                          ? worldStates(loc(LocSurface::BroadcastText, bid, LocField::Male, bt->second.male))
                                           : std::string();
                 // the female line: its translation, else the English female line, else the male line
                 const std::string f = bt != data_->texts.end()
-                                          ? loc(LocSurface::BroadcastText, bid, LocField::Female,
-                                                bt->second.female.empty() ? m : bt->second.female)
+                                          ? worldStates(loc(LocSurface::BroadcastText, bid, LocField::Female,
+                                                bt->second.female.empty() ? m : bt->second.female))
                                           : std::string();
                 w.f32(nt->second.broadcast[i] ? std::max(nt->second.prob[i], i == 0 ? 1.0f : 0.0f) : 0.0f);
                 w.cstr(m.empty() && i == 0 ? "Greetings, $N." : m); w.cstr(f.empty() && i == 0 ? "Greetings, $N." : f);
@@ -1912,6 +1923,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt >= 33000 && opt < 33200 && v && near && v->entry == 16365) {   // Omarion's tree
                 omarionSelect(npc, opt, nowMs);
+                return;
+            }
+            if (opt >= 34001 && opt <= 34011 && v && near && (v->entry == 16285 || v->entry == 16359)) {
+                argentSelect(npc, opt, nowMs);   // npc_argent_emissary's tree
                 return;
             }
             if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
@@ -2035,6 +2050,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 16365) {   // Master Craftsman Omarion (Naxxramas)
                 omarionHello(npc);
+                return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && (v->entry == 16285 || v->entry == 16359)) {
+                argentHello(npc);   // npc_argent_emissary (the Scourge Invasion, stage 4)
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch B: a gossip menu with scripted options
@@ -2818,6 +2837,94 @@ bool OfflineSession::omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs) {
         return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------- Argent Emissary (npc_argent_emissary)
+// scourge_invasion.cpp's GossipHello/GossipSelect, action for action (options 34000 + upstream's
+// GOSSIP_ACTION_INFO_DEF + n, n = 1..11). The hello also re-sends the world-state counts upstream; here
+// they ride in the npc text itself (handleVendor's $2219W substitution). Option labels are the script's
+// broadcast texts; the menu body is its npc_text id.
+namespace {
+enum : uint32_t { kArgentBase = 34000 };
+struct ArgentOption { uint32_t action, label; };   // label: broadcast text id
+constexpr ArgentOption kArgentMain[] = {{1, 12176}, {2, 12207}, {3, 12434}, {4, 12398}};   // what's happening / what can I do / where / how many won
+constexpr ArgentOption kArgentZones[] = {   // upstream's order in the "where" menu
+    {10, 12476},   // Azshara
+    {8, 12203},    // Blasted Lands
+    {9, 12205},    // Burning Steppes
+    {7, 12201},    // Tanaris
+    {11, 12477},   // Eastern Plaguelands
+    {6, 12198},    // Winterspring
+};
+}  // namespace
+
+void OfflineSession::argentMenu(uint64_t npc, uint32_t textId,
+                                const std::vector<std::pair<uint32_t, uint32_t>>& opts) {
+    auto bc = [&](uint32_t id) -> std::string {
+        static const std::unordered_map<uint32_t, const char*> fallback = {
+            {12176, "What's happening?"}, {12207, "What can I do?"}, {12434, "Where are we battling the Scourge?"},
+            {12398, "How many battles have we won?"}, {12478, "I have another question."},
+            {12198, "Is Winterspring currently under attack?"}, {12201, "Is Tanaris currently under attack?"},
+            {12203, "Are the Blasted Lands currently under attack?"},
+            {12205, "Are the Burning Steppes currently under attack?"},
+            {12476, "Is Azshara currently under attack?"},
+            {12477, "Are the Eastern Plaguelands currently under attack?"}};
+        const auto it = data_ ? data_->texts.find(id) : std::unordered_map<uint32_t, BroadcastText>::iterator{};
+        const std::string m = data_ && it != data_->texts.end() ? it->second.male : std::string();
+        const std::string t = loc(LocSurface::BroadcastText, id, LocField::Male, m);
+        if (!t.empty()) return t;
+        const auto f = fallback.find(id);
+        return f != fallback.end() ? f->second : "...";
+    };
+    Writer w;
+    w.u64(npc);
+    w.u32(textId && data_ && data_->npcTexts.count(textId) ? textId : kGreetingText);
+    w.u32((uint32_t)opts.size());
+    for (const auto& o : opts) {
+        w.u32(kArgentBase + o.first); w.u8(0); w.u8(0); w.cstr(bc(o.second));   // GOSSIP_ICON_CHAT
+    }
+    w.u32(0);   // (no quests, as upstream's script menu)
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+}
+
+void OfflineSession::argentHello(uint64_t npc) {
+    std::vector<std::pair<uint32_t, uint32_t>> opts;
+    for (const ArgentOption& o : kArgentMain) opts.push_back({o.action, o.label});
+    argentMenu(npc, 8434, opts);   // BCT_ARGENT_EMISSARY_GOSSIP
+}
+
+bool OfflineSession::argentSelect(uint64_t npc, uint32_t opt, uint32_t nowMs) {
+    (void)nowMs;
+    const uint32_t action = opt - kArgentBase;
+    auto mainMenu = [&] {
+        std::vector<std::pair<uint32_t, uint32_t>> opts;
+        for (const ArgentOption& o : kArgentMain) opts.push_back({o.action, o.label});
+        argentMenu(npc, 8434, opts);
+    };
+    auto backToMain = [&](uint32_t textId) { argentMenu(npc, textId, {{5, 12478}}); };   // "I have another question."
+    switch (action) {
+        case 1: backToMain(8471); return true;    // what's happening
+        case 2: backToMain(8486); return true;    // what can I do
+        case 3: {                                  // where are we battling
+            std::vector<std::pair<uint32_t, uint32_t>> opts;
+            for (const ArgentOption& o : kArgentZones) opts.push_back({o.action, o.label});
+            opts.push_back({5, 12478});
+            argentMenu(npc, 8573, opts);
+            return true;
+        }
+        case 4: backToMain(world_.scourgeBattlesWonText()); return true;   // how many battles won (random line)
+        case 5: mainMenu(); return true;
+        case 6: case 7: case 8: case 9: case 10: case 11: {
+            // a zone's answer, or free of Scourge (8481); back to the "where" menu (action 3)
+            const int zone = action == 6 ? 0 : action == 7 ? 1 : action == 10 ? 2
+                             : action == 8 ? 3 : action == 11 ? 4 : 5;   // kZones order
+            const uint32_t answer = action == 6 ? 8480 : action == 7 ? 8482 : action == 8 ? 8483
+                                    : action == 9 ? 8484 : action == 10 ? 8593 : 8594;
+            argentMenu(npc, world_.scourgeRemaining(zone) > 0 ? answer : 8481, {{3, 12478}});
+            return true;
+        }
+        default: return false;
+    }
 }
 
 bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs, const std::string& code) {

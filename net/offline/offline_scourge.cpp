@@ -1,4 +1,4 @@
-// offline_scourge.cpp - the Scourge Invasion, stages 1-3 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
+// offline_scourge.cpp - the Scourge Invasion, stages 1-4 (vMaNGOS HardcodedEvents::ScourgeInvasionEvent +
 // scripts/world/scourge_invasion.cpp/.h; docs/PARITY_REMAINING.md section 3 item 10).
 //
 // What runs here: the six attacked zones (Winterspring, Tanaris, Azshara, the Blasted Lands, the Eastern
@@ -41,6 +41,20 @@
 // attack it. Its death kills its Flameshockers, leaves a Cracked (Stormwind) or Faint (Undercity) Necrotic
 // Crystal, Bolvar or Sylvanas yells the all-clear if near, and the next attack is rolled 45-60 minutes out.
 //
+// Stage 4: the Argent Dawn. The emissaries (Argent Emissary 16285 in the Alliance capitals and at Light's
+// Hope, Argent Messenger 16359 in the Horde capitals - event 17's spawns) stand while the invasion runs and
+// answer npc_argent_emissary's gossip tree (offline_server.cpp): what's happening, what to do, which zones
+// are under attack and how many necropolises remain there, and how many battles have been won. Those counts
+// are upstream's world states (2219 battles won, 2279-2284 remaining per zone - UpdateWorldState, and the
+// emissary hello re-sends them); this client has no world-state packet or map-icon layer, so the server
+// substitutes the $2219W-style counts into the npc text itself and the map icons stay unmodelled. At 50 /
+// 100 / 150 victories HandleDefendedZones swaps the capital champions (events 96 / 97 / 98: Paladin/Initiate,
+// then Crusader/Cleric, then Champion/Priest), whose database gossip menu 7230 hands out a Mark of the Dawn
+// (the Lesser / plain / Greater spell its condition picks by entry - the database's pairing, kept as-is).
+// At 150 the invasions are done (event 99): the zone and city attacks stop, the emissaries leave, and the
+// Argent Quartermasters/Outfitters and their banners stand in the capitals (their turn-in quests are the
+// later quest stage). Argent spawns materialize near the player like the camps.
+//
 // In-house, and said so in the PR: camps materialize within ~130 yd of the player and go away beyond ~170
 // (upstream's active objects keep them up zone-wide; a shard's health is session state, its stage persists);
 // the communique bolts are visuals on the upstream cadences, not the spell chain that drives upstream's state
@@ -52,9 +66,8 @@
 // attack likewise materializes when the player comes within 250 yd of a summoning spot (upstream's Pallid
 // walks the city whether anyone watches; here it then stays up until slain, and leaving the map or dropping
 // below 60 dismisses it unharmed, the attack still due), and its extra Flameshockers pick from the defenders
-// actually materialized near the player. Not in this stage: the Argent Dawn emissaries/champions (50/100/150
-// victories), the instance bosses, minion combat abilities beyond EventAI and the event quests - the item stays
-// Outstanding for those.
+// actually materialized near the player. Not in this stage: the instance bosses, minion combat abilities
+// beyond EventAI and the event quests - the item stays Outstanding for those.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -79,6 +92,12 @@ constexpr uint32_t NPC_CULTIST_ENGINEER = 16230, NPC_SHADOW_OF_DOOM = 16143;
 constexpr uint32_t NPC_PALLID_HORROR = 16394, NPC_PATCHWORK_TERROR = 16382, NPC_FLAMESHOCKER = 16383;
 constexpr uint32_t NPC_CRACKED_NECROTIC_CRYSTAL = 16431, NPC_FAINT_NECROTIC_CRYSTAL = 16531;
 constexpr uint32_t NPC_HIGHLORD_BOLVAR_FORDRAGON = 1748, NPC_LADY_SYLVANAS_WINDRUNNER = 10181;
+// stage 4 (scourge_invasion.h + the database events): the emissaries and the victory-tier Argent Dawn
+constexpr uint32_t NPC_ARGENT_EMISSARY = 16285, NPC_ARGENT_MESSENGER = 16359;
+constexpr uint32_t NPC_ARGENT_DAWN_INITIATE = 16384, NPC_ARGENT_DAWN_PALADIN = 16395;    // event 96 (50 victories)
+constexpr uint32_t NPC_ARGENT_DAWN_CLERIC = 16435, NPC_ARGENT_DAWN_CRUSADER = 16433;     // event 97 (100)
+constexpr uint32_t NPC_ARGENT_DAWN_PRIEST = 16436, NPC_ARGENT_DAWN_CHAMPION = 16434;     // event 98 (150)
+constexpr uint32_t NPC_ARGENT_QUARTERMASTER = 16786, NPC_ARGENT_OUTFITTER = 16787;       // event 99 (done)
 constexpr uint32_t ITEM_NECROTIC_RUNE = 22484;
 constexpr uint32_t GO_NECROPOLIS_TINY = 181154, GO_NECROPOLIS_SMALL = 181373, GO_NECROPOLIS_MEDIUM = 181374,
                    GO_NECROPOLIS_BIG = 181215, GO_NECROPOLIS_HUGE = 181223, GO_SUMMON_CIRCLE = 181136,
@@ -161,6 +180,76 @@ uint32_t World::scourgeRemaining(int zone) const {
 uint32_t World::scourgeVictories() const {
     auto it = savedVariables_.find(kVarVictories);
     return it == savedVariables_.end() ? 0 : it->second;
+}
+
+// HandleDefendedZones: which victory tier stands (0 = none yet; 99 joins 98 at 150, the invasions done)
+int World::scourgeArgentTier() const {
+    const uint32_t v = scourgeVictories();
+    return v >= 150 ? 98 : v >= 100 ? 97 : v >= 50 ? 96 : 0;
+}
+
+// UpdateWorldState's counts (WorldStates.h): 2219 battles won, 2279-2284 necropolises remaining by zone
+// (Azshara, Blasted Lands, Burning Steppes, Eastern Plaguelands, Tanaris, Winterspring - kZones indices
+// 2, 3, 5, 4, 1, 0). The invaded map icons (2259-2264) have no client layer here.
+uint32_t World::scourgeWorldState(uint32_t id) const {
+    switch (id) {
+        case 2219: return scourgeVictories();
+        case 2279: return scourgeRemaining(2);
+        case 2280: return scourgeRemaining(3);
+        case 2281: return scourgeRemaining(5);
+        case 2282: return scourgeRemaining(4);
+        case 2283: return scourgeRemaining(1);
+        case 2284: return scourgeRemaining(0);
+        default: return 0;
+    }
+}
+
+// GossipSelect_npc_argent_emissary's "how many battles" answer: urand(0, 2), 1 / 2 / else
+uint32_t World::scourgeBattlesWonText() {
+    const uint32_t roll = rng_.below(3);
+    return roll == 1 ? 8551 : roll == 2 ? 8554 : 8555;
+}
+
+// Stage 4 materialization, like the camps: an Argent spawn stands while its event is the current one
+// (17 emissaries until the invasions are done, the tier event, 99 once done), the player is level 60 and
+// near; it goes away beyond the vanish radius, on another map, or when its tier is superseded.
+void World::scourgeArgentMaterialize(uint32_t nowMs) {
+    if (!data_ || !player_) return;
+    const auto& sp = data_->scourgeSpawns;
+    const int tier = scourgeArgentTier();
+    const bool done = scourgeVictories() >= 150;
+    auto eventUp = [&](uint16_t ev) {
+        if (player_->level < 60) return false;
+        if (ev == 17) return !done;
+        if (ev == 99) return done;
+        return ev == tier;
+    };
+    for (int i = 0; i < (int)sp.size(); ++i) {
+        const auto& s = sp[(size_t)i];
+        if (s.event != 17 && (s.event < 96 || s.event > 99)) continue;
+        auto it = scourgeArgent_.find(i);
+        const float d = std::hypot(player_->x - s.x, player_->y - s.y);
+        const bool want = eventUp(s.event) && s.map == currentMap() && d < kCampAppear;
+        if (it == scourgeArgent_.end() && want) {
+            uint64_t guid = 0;
+            if (s.isGo) {
+                if (Entity* go = summonObject(s.entry, s.x, s.y, s.z, s.o, 0, nowMs)) {
+                    guid = go->guid;
+                    go->despawnMs = 0;   // a banner stands while its event does
+                }
+            } else if (Entity* e = summonCreature(s.entry, s.x, s.y, s.z, s.o, 0, nowMs)) {
+                guid = e->guid;
+                e->reactState = 0;   // they stand their post and talk; they do not fight
+                e->speed = 0.0f;
+                e->homeX = s.x; e->homeY = s.y; e->homeZ = s.z; e->homeO = s.o;
+            }
+            if (guid) scourgeArgent_[i] = guid;
+        } else if (it != scourgeArgent_.end() &&
+                   (!eventUp(s.event) || s.map != currentMap() || d > kCampVanish)) {
+            scourgeDespawn(it->second, nowMs);
+            scourgeArgent_.erase(it);
+        }
+    }
 }
 
 // Group the SCIN spawns: a camp is a summoning circle with its nearest relay/proxy, the finders and doodads
@@ -318,6 +407,15 @@ void World::scourgeCheck(uint32_t nowMs, int64_t unixNow) {
     if (!player_ || player_->level < 60) {
         for (int z = 0; z < 6; ++z)
             if (scourgeZones_[z].active) { scourgeDematerializeZone(z, nowMs); scourgeZones_[z].active = false; }
+        return;
+    }
+    if (scourgeVictories() >= 150) {
+        // HandleDefendedZones at 150: the invasions are done (event 99) - Disable stops the zone attacks
+        // and clears what remains; the champions/quartermasters stand instead (scourgeArgentMaterialize)
+        for (int z = 0; z < 6; ++z) {
+            if (scourgeZones_[z].active) { scourgeDematerializeZone(z, nowMs); scourgeZones_[z].active = false; }
+            savedVariables_[remainingVar(z)] = 0;
+        }
         return;
     }
     int active = 0;
@@ -649,7 +747,8 @@ void World::scourgeCityTick(uint32_t nowMs, int64_t unixNow) {
         ScourgeCity& city = scourgeCities_[ci];
         const CityDef& def = kCities[ci];
         Entity* pallid = city.pallidGuid ? entity(city.pallidGuid) : nullptr;
-        if (city.pallidGuid && (!pallid || !pallid->alive() || currentMap() != 0 || player_->level < 60)) {
+        if (city.pallidGuid && (!pallid || !pallid->alive() || currentMap() != 0 || player_->level < 60 ||
+                                scourgeVictories() >= 150)) {   // stage 4: done at 150, Disable removes it
             // gone without dying here (a map change, a level drop): the attack stays due, unharmed
             if (pallid && pallid->alive()) scourgeDespawn(pallid->guid, nowMs);
             for (uint64_t g : city.flameshockers) scourgeDespawn(g, nowMs);
@@ -657,7 +756,7 @@ void World::scourgeCityTick(uint32_t nowMs, int64_t unixNow) {
             pallid = nullptr;
         }
         if (!city.pallidGuid) {
-            if (currentMap() != 0 || player_->level < 60 || !player_->alive()) continue;
+            if (currentMap() != 0 || player_->level < 60 || !player_->alive() || scourgeVictories() >= 150) continue;
             auto it = savedVariables_.find(def.timeVar);
             if (it != savedVariables_.end() && (int64_t)it->second > unixNow) continue;   // not yet time
             int loc = -1;
@@ -785,11 +884,12 @@ void World::tickScourge(uint32_t nowMs) {
         scourgeCheck(nowMs, (int64_t)std::time(nullptr));
     }
     scourgeCityTick(nowMs, (int64_t)std::time(nullptr));   // stage 3 (its own level/map gates)
-    if (player_->level < 60) return;
     if (nowMs >= scourgeNextMatMs_) {
         scourgeNextMatMs_ = nowMs + 1000;
-        scourgeMaterialize(nowMs);
+        scourgeArgentMaterialize(nowMs);   // stage 4 (gates itself on level/tier, so a drop dismisses them)
+        if (player_->level >= 60) scourgeMaterialize(nowMs);
     }
+    if (player_->level < 60) return;
     const auto& sp = data_->scourgeSpawns;
     const int64_t unixNow = (int64_t)std::time(nullptr);
     for (int z = 0; z < 6; ++z) {

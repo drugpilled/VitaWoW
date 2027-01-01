@@ -6328,6 +6328,12 @@ naxx:
             if (dm) w.setPosition(*dm, p->x + 8, p->y, p->z, 0);
             if (rm) w.setPosition(*rm, p->x + 8, p->y + 3, p->z, 0);
             safe(1500);
+            for (Entity* mg : {dm, rm})   // (a companion standing by the maggot is a fair 1.5 yd pull: move it off and ask again)
+                if (mg && mg->victim && mg->victim != p->guid) {
+                    if (Entity* v = w.entity(mg->victim)) w.setPosition(*v, p->x - 40.0f, p->y, p->z, 0);
+                    mg->victim = mg->target = 0; mg->threatCount = 0; w.brain(*mg, h.now).inCombat = false;
+                }
+            safe(1500);
             CHECK(dm && rm && dm->aggroOverride == 1.5f && rm->aggroOverride == 1.5f && !dm->victim && !rm->victim,
                   "the maggots aggro only within 1.5 yd (someone 8 yd away is left alone) (%llu %llu, player %llu)", dm ? (unsigned long long)dm->victim : 0ull, rm ? (unsigned long long)rm->victim : 0ull, (unsigned long long)p->guid);
             CHECK(dm && rm && w.brain(*dm, h.now).noCallAssist && w.brain(*rm, h.now).noCallAssist, "the maggots do not call for help");
@@ -6459,14 +6465,15 @@ naxx:
                 w.inst_.naxx.sapBorn = false; w.inst_.naxx.sapBirthAt = 0; w.inst_.naxx.sapOn = false;
                 {   // (he was killed above, so his lockout would refuse the use: lift it for this check, then put it back)
                     const std::vector<uint32_t> done0 = w.scriptedDone_;
-                    w.scriptedDone_.clear();
+                    const auto instDone0 = w.instanceDone_;
+                    w.scriptedDone_.clear(); w.instanceDone_.clear();
                     if (Entity* bones = w.summonObject(181356, p->x + 2.0f, p->y, p->z, 0, 600000, h.now)) {
                         const auto r = w.useGameObject(*bones, h.now);
                         CHECK(r == World::GoToggled && w.inst_.naxx.sapBirthAt == h.now + 22000,
                               "Sapphiron's bones used: he is born 22 s later (result %d, at %u)", (int)r, w.inst_.naxx.sapBirthAt);
                         w.inst_.naxx.sapBirthAt = 0; w.inst_.naxx.sapBorn = true;
                     } else CHECK(false, "Sapphiron's bones object");
-                    w.scriptedDone_ = done0;
+                    w.scriptedDone_ = done0; w.instanceDone_ = instDone0;
                 }
                 if (Entity* tt = mk(16400, 10, 0)) {
                     safe(1000);

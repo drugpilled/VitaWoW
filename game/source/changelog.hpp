@@ -13,6 +13,5 @@ static constexpr ChangelogEntry kChangelog[] = {
     {"Patrols keep their leader", "Creature patrols and formations now recognise their leader even when only the followers are listed: kill the leader of a patrol and the rest keep walking their route under a new leader instead of standing where they were. No reconvert needed."},
     {"Mind-controlled creatures behave", "A creature you hold with Mind Control or Enslave Demon now comes to you before picking fights, leaves sheeped enemies alone, holds its ground on Stay instead of running off, stops fighting while feared, and lets go cleanly when the charm ends or you dismiss it. No reconvert needed."},
     {"Holding your breath", "How deep you can wade before you start holding your breath now depends on your character's height, as it should: tall night elves and orcs keep breathing deeper, and a moonkin deeper still. No reconvert needed."},
-    {"More wild and dungeon scripts", "Mistress Nagmara now walks off with Rocknot after the Potion of Love quest, and the Venture Co. mobs of Mission: Possible But Not Probable answer a rogue's finishers. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

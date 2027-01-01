@@ -863,7 +863,8 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
     // WoWVita: the holidays (GEVT): the events, which spawns each brings (> 0) or takes away (< 0) while it runs, the quests it
     // offers, the creatures it changes (by spawn index)
-    // The Scourge Invasion attacked zones' spawns (SCIN, game events 90-95; offline_scourge.cpp)
+    // The Scourge Invasion's spawns (SCIN: events 90-95 attacked zones, 17's Argent emissaries, 96-99 the
+    // Argent Dawn tiers; offline_scourge.cpp)
     struct ScourgeSpawn { uint16_t event = 0; bool isGo = false; uint8_t map = 0; uint32_t guid = 0, entry = 0;
                           float x = 0, y = 0, z = 0, o = 0, rot[4] = {0, 0, 0, 0}; };
     std::vector<ScourgeSpawn> scourgeSpawns;
@@ -3181,10 +3182,11 @@ public:
     void dragonDied(Entity& e, uint32_t nowMs);
     void dragonPlayerDied(Entity& e, bool emerissAura, bool markOfNature, uint32_t nowMs);
     bool dragonScriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
-    // parity scripts: the Scourge Invasion, stages 1-3 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
+    // parity scripts: the Scourge Invasion, stages 1-4 (offline_scourge.cpp; HardcodedEvents::ScourgeInvasionEvent
     // + scripts/world/scourge_invasion.cpp): the six attacked zones in rotation for a level 60 character, their
-    // Necropolises and Necrotic Shard camps, the Cultist Engineers / Shadow of Doom at a damaged shard, and the
-    // Stormwind / Undercity Pallid Horror attacks. The Argent Dawn and the event quests are later stages
+    // Necropolises and Necrotic Shard camps, the Cultist Engineers / Shadow of Doom at a damaged shard, the
+    // Stormwind / Undercity Pallid Horror attacks, and the Argent Dawn emissaries / victory-tier champions
+    // (HandleDefendedZones: events 96/97/98+99 at 50/100/150 victories). The event quests are a later stage
     // (docs/PARITY_REMAINING.md item 10).
     struct ScourgeCamp {
         int zone = -1, necro = -1;                       // indices into scourgeZones_ / its necropolises
@@ -3228,6 +3230,9 @@ public:
         uint32_t yellMs = 0, guardMs = 0, summonMs = 0, guardScanMs = 0;
     };
     ScourgeCity scourgeCities_[2];
+    // stage 4: the Argent Dawn spawns materialized near the player (spawn index into scourgeSpawns -> guid;
+    // events 17 emissaries, 96/97/98 champions by victories, 99 quartermasters + banners once done)
+    std::unordered_map<int, uint64_t> scourgeArgent_;
     bool scourgeBuilt_ = false;
     uint32_t scourgeNextCheckMs_ = 0, scourgeNextMatMs_ = 0;
     void scourgeBuild();                                 // group SCIN spawns into zones / necropolises / camps
@@ -3236,6 +3241,11 @@ public:
     bool scourgeZoneActive(int zone) const { return zone >= 0 && zone < 6 && scourgeZones_[zone].active; }
     uint32_t scourgeRemaining(int zone) const;
     uint32_t scourgeVictories() const;
+    // stage 4: HandleDefendedZones' tier (0 under 50 victories, else the game event 96 / 97 / 98 that stands;
+    // 99 joins 98 at 150) and UpdateWorldState's counts (2219 battles won, 2279-2284 necropolises remaining)
+    int scourgeArgentTier() const;
+    uint32_t scourgeWorldState(uint32_t id) const;
+    uint32_t scourgeBattlesWonText();   // npc_argent_emissary's random answer (8551 / 8554 / 8555)
     bool scourgeDamageGate(const Entity& src, const Entity& dst) const;   // true: the blow does nothing
     void scourgeRitual(Entity& cultist, Entity* player, uint32_t nowMs);  // gossip script 7166: 8 runes -> Shadow of Doom
     void scourgeDied(Entity& e, uint32_t nowMs);   // a Cultist Engineer / Shadow of Doom / Pallid Horror / Flameshocker died
@@ -3248,6 +3258,7 @@ private:
     void scourgeCampDied(int zone, int camp, uint32_t nowMs, int64_t unixNow);
     void scourgeMaterialize(uint32_t nowMs);
     void scourgeCityTick(uint32_t nowMs, int64_t unixNow);   // stage 3: the Pallid Horror city attacks
+    void scourgeArgentMaterialize(uint32_t nowMs);           // stage 4: emissaries / champions near the player
     void scourgeDematerializeZone(int zone, uint32_t nowMs);
     void scourgeDespawn(uint64_t guid, uint32_t nowMs);
 public:

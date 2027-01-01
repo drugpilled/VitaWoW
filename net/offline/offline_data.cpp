@@ -91,7 +91,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("CEQI"): case fourcc("CSTF"): case fourcc("SSTG"): case fourcc("CHSP"): case fourcc("PTRN"): case fourcc("DOOR"): case fourcc("LGRP"): case fourcc("LCND"):
         case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
         case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
-        case fourcc("VEND"): case fourcc("INHB"):
+        case fourcc("VEND"): case fourcc("INHB"): case fourcc("COLH"):
             return true;
         default: return false;
     }
@@ -1946,6 +1946,20 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 if (b.bad || n > 500000 || !b.plausible(n, 5)) { ok = false; break; }
                 out.inhabit.reserve(n);
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.inhabit[e] = b.u8(); }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("COLH"): {   // display collision heights (u32 n, n x {u32 display, f32 collisionHeight/modelScale, f32 native scale})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 500000 || !b.plausible(n, 12)) { ok = false; break; }
+                out.collisionHeights.reserve(n);
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t d = b.u32();
+                    WorldData::CollisionHeight c;
+                    c.ratio = b.f32(); c.nativeScale = b.f32();
+                    if (c.ratio > 0.0f && c.ratio < 100.0f && c.nativeScale > 0.0f && c.nativeScale < 100.0f)
+                        out.collisionHeights[d] = c;
+                }
                 ok = !b.bad;
                 break;
             }

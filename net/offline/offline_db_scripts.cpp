@@ -367,6 +367,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     kdQuestRewarded(id, g, nowMs);   // (remainders 52: Knot Thimblejack freed, the broken trap fixed)
     aqQuestRewarded(id, g, nowMs);   // (Silithus: Bang a Gong! opens the Ahn'Qiraj gate)
     mobsQuestRewarded(id, g, nowMs); // (parity scripts: the Dusty Rug, the corrupted plants)
+    silQuestRewarded(id, g, nowMs);  // (parity scripts: Geologist Larksbane's story)
     // batch F: the quest's reward letter (Player::RewardQuest: RewMailTemplateId, its items, after RewMailDelaySecs)
     if (auto qm = data_->questMail.find(id); qm != data_->questMail.end()) {
         PendingMail m;

@@ -331,7 +331,8 @@ DRAGON_TEXTS = set(range(10880, 10888))
 AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 # parity mobs (offline_mobs.cpp): the cleansed twins of Felwood's corrupted plants (go_corrupted_plant swaps a rewarded plant for its twin)
 MOBS_OBJECTS = {164881, 173325, 174609, 174685, 164882, 171940, 171943, 174612, 174613, 174614, 174615, 174714, 174715, 164883,
-                174622, 174623, 174624, 174625, 174687, 164884, 173326, 174616, 174617, 174618, 174619, 174620, 174621, 174710, 174711}
+                174622, 174623, 174624, 174625, 174687, 164884, 173326, 174616, 174617, 174618, 174619, 174620, 174621, 174710, 174711,
+                180514}   # 180514: Geologist Larksbane's Glyphed Crystal Prisms (the Silithus Field Duty scene)
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 # Call of Water (2986, the Tauren shaman's breadcrumb to 1530): vMaNGOS has no creature_involvedrelation row for it at all,
 # so nothing could ever complete it and the exporter dropped it. Its siblings 1528 / 1529 / 2985 (the same breadcrumb from

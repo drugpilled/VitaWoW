@@ -1462,11 +1462,11 @@ void World::tickHakkar(uint32_t nowMs) {
         } else ek_.hakInsaneGuid = 0;
     }
     if (nowMs >= ek_.hakBerserkAt && aiTryCast(*h, h, 27680, 0x20u, 100, nowMs) == 0) ek_.hakBerserkAt = nowMs + 2000;
-    // Aspects, only while their priest lives (types: Jeklik 2, Venoxis 3, Mar'li 4, Thekal 6, Arlokk 1)
+    // Aspects, only while their priest lives (Thekal's and Arlokk's on himself; types: Jeklik 2, Venoxis 3, Mar'li 4, Thekal 6, Arlokk 1)
     struct Aspect { int i; uint32_t spell, type, lo, hi; bool self; };
     for (const Aspect& asp : {Aspect{0, 24687, 2, 10000, 14000, false}, Aspect{1, 24688, 3, 8000, 8000, false},
                               Aspect{2, 24686, 4, 10000, 10000, false}, Aspect{3, 24689, 6, 15000, 15000, true},
-                              Aspect{4, 24690, 1, 10000, 15000, false}}) {
+                              Aspect{4, 24690, 1, 10000, 15000, true}}) {
         if (instData(asp.type) == DONE || nowMs < ek_.hakAspectAt[asp.i]) continue;
         if (aiTryCast(*h, asp.self ? h : v, asp.spell, 0, 100, nowMs) == 0)
             ek_.hakAspectAt[asp.i] = nowMs + asp.lo + rng_.below(asp.hi - asp.lo + 1);
@@ -1590,9 +1590,10 @@ void World::tickJindo(uint32_t nowMs) {
         std::vector<Entity*> cand = attackers(true);
         if (!cand.empty()) {
             Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            aiTryCast(*j, t, 24306, 0, 100, nowMs);   // (in the pack; tracked here as well)
-            ek_.jinDelusionGuid = t->guid;
-            ek_.jinDelusionAt = nowMs + (3 + rng_.below(7)) * 1000;
+            if (aiTryCast(*j, t, 24306, 0, 100, nowMs) == 0) {   // delusion guid and timer only on CAST_OK
+                ek_.jinDelusionGuid = t->guid;
+                ek_.jinDelusionAt = nowMs + (3 + rng_.below(7)) * 1000;
+            }
         }
     }
     if (nowMs >= ek_.jinShadeAt) {

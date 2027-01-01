@@ -8697,6 +8697,12 @@ ekdungeons:
                 } else CHECK(false, "Thekal and both Zealots in Zul'Gurub");
                 if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
                     w.testUnkillable_ = true;   // N6 zone combat: she and the spiders are on the player
+                    // Her formation mate is evade-together with her (creature_groups flags 0xe): left
+                    // alive, it can leave combat mid-fight (its victim dies, it cannot reach it) and
+                    // the group evade resets her, restarting the 35 s transform timer under test -
+                    // whether she transforms inside the window then depends on the fight's rolls.
+                    // Clear the mate first, as a raid would; the timer is what is under test.
+                    for (Entity* mate : w.groupMembersOf(*m)) if (mate != m) kill(mate);
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
                     CHECK(count(15041) >= 4 && open >= 4, "Mar'li's pull: four eggs hatch (%d spawn, %d eggs)", count(15041), open);

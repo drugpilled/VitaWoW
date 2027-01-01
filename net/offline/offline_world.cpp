@@ -2351,7 +2351,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     int slot = equipSlotFor(it->inventoryType);
     if (slot < 0) return 1;
     if (it->requiredLevel > player_->level) return 2;
-    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : why == 5 ? 9 : 6;   // WoWVita step 3 (9: reputation)
+    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : why == 5 ? 9 : why == 6 ? 11 : 6;   // WoWVita step 3 (9: reputation, 11: honor rank)
     if (const uint8_t why = equipStateBlock(p.bag[index].entry)) return why == 37 ? 7 : 8;   // (stunned / in combat)
     // a one-hander: the off hand when the main hand is taken and it can dual wield (vMaNGOS FindEquipSlot)
     if (it->inventoryType == 13 && slot == 15 && p.equipment[15] && !p.equipment[16] && player_ && knows(*player_, 674)) {

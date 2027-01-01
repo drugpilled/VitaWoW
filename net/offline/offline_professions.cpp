@@ -1008,6 +1008,10 @@ std::string World::itemUseRequirement(uint32_t entry) const {
     }
     if (auto rs = data_->itemReqSpell.find(entry); rs != data_->itemReqSpell.end() && !knows(*player_, rs->second))
         return "You do not know the required spell to use this item.";   // CanUseItem: required_spell (specialist plans)
+    if (!honorAllowsItem(entry))
+        return "You don't have the required rank for that item.";   // CanUseItem: RequiredHonorRank
+    if (const uint16_t skill = proficiencySkillOf(it->cls, it->subclass); skill && !skillValue(skill))
+        return "You do not have the required proficiency for that item.";   // CanUseItem: GetProficiencySkill
     if (!repAllowsItem(entry)) {
         const auto& req = data_->itemRep.at(entry);
         const auto* faction = data_->factionEntry(req.faction);

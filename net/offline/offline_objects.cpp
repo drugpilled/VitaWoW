@@ -27,6 +27,66 @@ inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax -
 constexpr uint32_t kGoQuestGiver = 2, kGoChest = 3, kGoGoober = 10, kGoDoor = 0, kGoButton = 1;
 }  // namespace
 
+bool World::goUseRequirementMet(const Entity& go) {
+    if (!data_ || go.goSpawn < 0 || (size_t)go.goSpawn >= data_->goSpawnGuid.size()) return true;
+    const auto it = data_->goRequirements.find(data_->goSpawnGuid[(size_t)go.goSpawn]);
+    if (it == data_->goRequirements.end()) return true;
+    if (it->second.type == 0) {   // GOBJ_REQUIRE_DEAD_CREATURE: refused while that creature lives (unloaded: met, as upstream)
+        Entity* crea = spawnEntity(it->second.reqGuid);
+        return !crea || !crea->alive();
+    }
+    if (it->second.type == 1) {   // GOBJ_REQUIRE_ACTIVE_OBJECT: refused until that object is GO_STATE_ACTIVE (0)
+        const auto gi = data_->goSpawnByGuid.find(it->second.reqGuid);
+        if (gi == data_->goSpawnByGuid.end()) return true;
+        for (Entity& e : goPool_)
+            if (e.used && e.objType == 5 && e.goSpawn == (int32_t)gi->second) return e.goState == 0;
+        return true;   // not loaded: upstream's GetGameObject misses the same way
+    }
+    return true;
+}
+
+int World::pickGoPoolMember(const std::vector<uint32_t>& candidates, uint32_t pool, Rng& r) const {
+    if (candidates.empty() || !data_) return -1;
+    const auto pm = data_->goPools.find(pool);
+    const uint16_t maxLimit = pm != data_->goPools.end() ? pm->second : 1;
+    auto chanceOf = [&](uint32_t idx) {
+        if (idx >= data_->goSpawnGuid.size()) return 0.0f;
+        const auto it = data_->goPoolExtra.find(data_->goSpawnGuid[idx]);
+        return it != data_->goPoolExtra.end() ? it->second.chance : 0.0f;
+    };
+    // PoolGroup::AddEntry: explicit chances only count in a one-at-a-time pool
+    if (maxLimit == 1) {
+        bool anyExplicit = false;
+        for (uint32_t c : candidates) anyExplicit = anyExplicit || chanceOf(c) != 0;
+        if (anyExplicit) {
+            float roll = (float)r.below(100000) / 1000.0f;   // rand_chance()
+            for (uint32_t c : candidates) {
+                const float ch = chanceOf(c);
+                if (!ch) continue;
+                roll -= ch;
+                if (roll < 0) return (int)c;
+            }
+            std::vector<uint32_t> equal;
+            for (uint32_t c : candidates) if (!chanceOf(c)) equal.push_back(c);
+            if (equal.empty()) return -1;   // the roll fell past every explicit chance
+            return (int)equal[(size_t)r.below((uint32_t)equal.size())];
+        }
+    }
+    return (int)candidates[(size_t)r.below((uint32_t)candidates.size())];
+}
+
+uint32_t World::goRespawnDelayMs(uint32_t spawnIdx) {
+    if (!data_ || spawnIdx >= data_->goSpawns.size()) return 300000;
+    const uint32_t lo = data_->goSpawns[spawnIdx].respawnMs;
+    uint32_t hi = 0;
+    if (spawnIdx < data_->goSpawnGuid.size()) {
+        const auto it = data_->goPoolExtra.find(data_->goSpawnGuid[spawnIdx]);
+        if (it != data_->goPoolExtra.end()) hi = it->second.respawnMaxMs;
+    }
+    if (hi <= lo) return lo;
+    return lo + rng_.below(hi - lo + 1);   // urand(spawntimesecsmin, spawntimesecsmax)
+}
+
 Entity* World::gameObject(uint64_t guid) {
     if (!guid) return nullptr;
     for (Entity& e : goPool_)
@@ -72,8 +132,12 @@ void World::buildGoCells() {
         Rng own;
         own.seed(pool * 2654435761u ^ 0x5EA50Au);
         Rng& r = holiday ? own : rng_;
-        for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)r.below((uint32_t)k)]);
-        for (size_t k = 0; k < keep; ++k) goEnabled_[order[k]] = 1;
+        for (size_t k = 0; k < keep && !order.empty(); ++k) {   // PoolGroup::RollOne, without replacement
+            const int pick = pickGoPoolMember(order, pool, r);
+            if (pick < 0) break;
+            goEnabled_[(size_t)pick] = 1;
+            order.erase(std::remove(order.begin(), order.end(), (uint32_t)pick), order.end());
+        }
     }
     if (!mapInit && !pendingGoState_.empty()) {   // save 47: what the last session left (respawn timers, pool draws)
         const int64_t unixNow = (int64_t)std::time(nullptr);
@@ -348,6 +412,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
+    if (!goUseRequirementMet(go)) return GoNeedsQuest;   // PlayerCanUse: IsUseRequirementMet
     if (mobsUseBlocked(go)) return GoNothing;   // (parity scripts: OnUse answering true - the Deadmines lever with its door open)
     if (mobsScriptUse(go, nowMs)) return GoToggled;   // (parity scripts: OnUse answering true - the Suppression Device, Herod's lever)
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...);
@@ -682,16 +747,19 @@ void World::objectGone(Entity& go, uint32_t nowMs) {
                     if (!goEnabled_[m] && !(ms.state & 0x80) && ms.entry != 179703 && ms.entry != 181366 &&
                         goSpawnEventOpen(m)) off.push_back(m);
                 }
-            if (!off.empty()) {
-                const uint32_t next = off[(size_t)rng_.below((uint32_t)off.size())];
-                goEnabled_[(size_t)idx] = 0;
+            off.push_back((uint32_t)idx);   // RollOne may re-roll the trigger itself
+            const int pick = pickGoPoolMember(off, sp.pool, rng_);
+            if (pick >= 0) {
+                const uint32_t next = (uint32_t)pick;
+                goEnabled_[(size_t)idx] = next == (uint32_t)idx ? 1 : 0;
                 goEnabled_[next] = 1;
-                goRespawnAt_[next] = nowMs + data_->goSpawns[next].respawnMs;   // T5: the replacement's own respawn
-            } else {
-                goRespawnAt_[(size_t)idx] = nowMs + sp.respawnMs;
+                goRespawnAt_[next] = nowMs + goRespawnDelayMs(next);   // the replacement's own respawn range
+            } else {   // the roll fell past every chance: nothing new, this one returns on its timer
+                goEnabled_[(size_t)idx] = 1;
+                goRespawnAt_[(size_t)idx] = nowMs + goRespawnDelayMs((uint32_t)idx);
             }
         } else {
-            goRespawnAt_[(size_t)idx] = nowMs + sp.respawnMs;
+            goRespawnAt_[(size_t)idx] = nowMs + goRespawnDelayMs((uint32_t)idx);
         }
     }
     go = Entity();

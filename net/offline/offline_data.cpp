@@ -92,6 +92,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
         case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
         case fourcc("VEND"): case fourcc("INHB"): case fourcc("COLH"): case fourcc("VNDK"):
+        case fourcc("IRNK"): case fourcc("GORQ"): case fourcc("GPL2"): case fourcc("GOSN"):
             return true;
         default: return false;
     }
@@ -1749,6 +1750,34 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 const uint32_t n = b.u32();
                 if (b.bad || n > 100000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t it = b.u32(); out.itemReqSpell[it] = b.u32(); }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("IRNK"): {   // r17: required_honor_rank / required_city_rank (u32 n, n x {u32 item, u8 honor, u8 city})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000 || !b.plausible(n, 6)) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t it = b.u32(); WorldData::ItemRank r; r.honor = b.u8(); r.city = b.u8(); if (!b.bad) out.itemRank[it] = r; }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("GORQ"): {   // r17: gameobject_requirement (u32 n, n x {u32 go guid, u8 type, u32 req guid})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000 || !b.plausible(n, 9)) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t g = b.u32(); WorldData::GoRequirement r; r.type = b.u8(); r.reqGuid = b.u32(); if (!b.bad) out.goRequirements[g] = r; }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("GPL2"): {   // r17: pool chance / respawn max (u32 n, n x {u32 go guid, f32 chance, u32 respawnMaxMs})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 262144 || !b.plausible(n, 12)) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t g = b.u32(); WorldData::GoPoolExtra r; r.chance = b.f32(); r.respawnMaxMs = b.u32(); if (!b.bad) out.goPoolExtra[g] = r; }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("GOSN"): {   // r17: gameobject_template.script_name (u32 n, n x {u32 entry, str name})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 65536) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); std::string s = b.str(); if (!b.bad && !s.empty()) out.goScriptName[e] = std::move(s); }
                 ok = !b.bad;
                 break;
             }

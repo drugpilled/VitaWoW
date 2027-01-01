@@ -777,6 +777,13 @@ struct WorldData {
     std::unordered_map<uint32_t, QuestRep> questRep;
     std::unordered_map<uint32_t, std::pair<uint16_t, uint16_t>> questSkill;   // Kalimdor audit (QSKL): quest -> skill, value                    // by quest
     std::unordered_map<uint32_t, ItemRep> itemRep;                      // by item
+    struct ItemRank { uint8_t honor = 0, city = 0; };                   // IRNK: required_honor_rank / required_city_rank
+    std::unordered_map<uint32_t, ItemRank> itemRank;                    // by item (Player::CanUseItem: CANT_EQUIP_RANK)
+    struct GoRequirement { uint8_t type = 0; uint32_t reqGuid = 0; };   // GORQ: gameobject_requirement (0 dead creature, 1 active object)
+    std::unordered_map<uint32_t, GoRequirement> goRequirements;          // by object spawn database guid
+    struct GoPoolExtra { float chance = 0; uint32_t respawnMaxMs = 0; };// GPL2: pool chance %, spawntimesecsmax
+    std::unordered_map<uint32_t, GoPoolExtra> goPoolExtra;              // by object spawn database guid
+    std::unordered_map<uint32_t, std::string> goScriptName;             // GOSN: gameobject_template.script_name by entry
     const FactionEntryInfo* factionEntry(uint32_t id) const { auto it = factionEntries.find(id); return it == factionEntries.end() ? nullptr : &it->second; }
     // step 6: creature AI
     std::unordered_map<uint32_t, CreatureAIInfo> creatureAI;           // by creature entry
@@ -2971,7 +2978,7 @@ public:
     uint8_t talentResets = 0;                            // the respec multiplier (decays by one a month)
     uint32_t talentResetDay = 0;                         // days since 2020 of the last reset
     uint32_t today = 0;                                  // (set by the session: days since 2020)
-    // 0 = can wear / wield it, else 1 level, 2 class / race, 3 proficiency, 4 skill
+    // 0 = can wear / wield it, else 1 level, 2 class / race, 3 proficiency, 4 skill, 5 reputation, 6 honor rank
     uint8_t canEquip(uint32_t itemEntry) const;
     std::string equipWhy(uint32_t itemEntry) const;   // why canEquip refuses, in words ("Only Warriors and Paladins can use that.")
     uint16_t weaponSkillOf(const Entity& e, bool ranged = false) const;
@@ -3388,6 +3395,8 @@ public:
     float repPriceMod(const Entity& npc) const;
     int32_t reputationGain(bool kill, int32_t value, uint32_t faction, float levelRate);   // Player::CalculateReputationGain            // Player::GetReputationPriceDiscount (honored: -10 %)
     bool repAllowsItem(uint32_t item) const;               // required_reputation_faction / rank
+    bool honorAllowsItem(uint32_t item) const;             // required_honor_rank (no honor ranks offline: rank 0)
+    uint16_t proficiencySkillOf(uint32_t cls, uint32_t sub) const;   // ItemPrototype::GetProficiencySkill (+ fist override)
     bool repAllowsQuest(uint32_t questId) const;           // RequiredMin / MaxRep
     // ---- WoWVita step 6 (offline_creature_ai.cpp): vMaNGOS CreatureAI / CreatureEventAI, movement, assistance
     void tickCreatureAI(Entity& e, uint32_t nowMs);
@@ -3455,6 +3464,9 @@ public:
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
                            GoNeedsQuest, GoTooFar, GoGone };
     GoUse useGameObject(Entity& go, uint32_t nowMs);
+    bool goUseRequirementMet(const Entity& go);   // GameObject::IsUseRequirementMet (GORQ)
+    int pickGoPoolMember(const std::vector<uint32_t>& candidates, uint32_t pool, Rng& r) const;   // PoolGroup::RollOne
+    uint32_t goRespawnDelayMs(uint32_t spawnIdx);   // GameObjectData::GetRandomRespawnTime (min..max, GPL2)
     void scriptUseObject(Entity& go, Entity& user, uint32_t nowMs);   // N9 remainders 17: ACTIVATE_OBJECT (GameObject::Use)
     void gameObjectLooted(Entity& go, uint32_t nowMs);          // the loot window closed: an empty chest goes
     uint32_t goDynFlags(const Entity& go) const;                 // 1 = the player may use it for a quest now

@@ -30,13 +30,13 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH", "VNDK")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH", "VNDK", "IRNK", "GORQ", "GPL2", "GOSN")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
           "quest_template", "creature_questrelation", "creature_involvedrelation",
           "gameobject", "gameobject_template", "gameobject_loot_template", "gameobject_questrelation",
-          "gameobject_involvedrelation", "pool_gameobject", "pool_template",
+          "gameobject_involvedrelation", "pool_gameobject", "pool_template", "gameobject_requirement",
           # vMaNGOS names of the same things
           "creature_display_info_addon", "pool_gameobject_template",
           # WoWVita step 2 (vMaNGOS): spells, ranks, trainers, character stats and start data, factions
@@ -1902,6 +1902,64 @@ def build_item_required_target(tables, sec, report):
     return rows
 
 
+def item_object_check_sections(tables):
+    """r17 (PARITY_REMAINING section 3 items 16/22): the checks the pack did not carry.
+    IRNK item_template.required_honor_rank / required_city_rank (Player::CanUseItem
+    CANT_EQUIP_RANK, BuyItemFromVendor BUY_ERR_RANK_REQUIRE): u32 n, {u32 item, u8 honor, u8 city}.
+    GORQ gameobject_requirement (GameObject::IsUseRequirementMet): {u32 go guid, u8 type, u32 req guid}.
+    GPL2 pool chance (pool_gameobject.chance, else pool_gameobject_template.chance by entry;
+    PoolGroup::RollOne) and the respawn range's top (gameobject.spawntimesecsmax;
+    GameObjectData::GetRandomRespawnTime): {u32 go guid, f32 chance, u32 respawnMaxMs},
+    only spawns with a chance or a range. GOSN gameobject_template.script_name by entry:
+    {u32 entry, string name} - the name the hand ports answer to, now in the pack."""
+    its = newest_patch(tables.get("item_template", []), ("entry",))
+    rows = sorted((e, int(num(g(r, "required_honor_rank", default=0))), int(num(g(r, "required_city_rank", default=0))))
+                  for e, r in its.items()
+                  if num(g(r, "required_honor_rank", default=0)) or num(g(r, "required_city_rank", default=0)))
+    b = Bin(); b.u32(len(rows))
+    for e, honor, city in rows:
+        b.u32(e); b.u8(honor); b.u8(city)
+    out = {"IRNK": bytes(b.b)}
+    rows = sorted({(int(num(g(r, "guid"))), int(num(g(r, "reqType"))), int(num(g(r, "reqGuid"))))
+                   for r in tables.get("gameobject_requirement", []) if num(g(r, "guid"))})
+    b = Bin(); b.u32(len(rows))
+    for guid, typ, req in rows:
+        b.u32(guid); b.u8(typ); b.u32(req)
+    out["GORQ"] = bytes(b.b)
+    chance_guid = {int(num(g(r, "guid"))): num(g(r, "chance")) for r in tables.get("pool_gameobject", [])}
+    chance_entry = {int(num(g(r, "id"))): num(g(r, "chance")) for r in tables.get("pool_gameobject_template", [])}
+    rows = []
+    for r in tables.get("gameobject", []):
+        guid, entry = int(num(g(r, "guid"))), int(num(g(r, "id", "entry")))
+        if not guid:
+            continue
+        chance = chance_guid.get(guid, 0) or chance_entry.get(entry, 0)
+        lo, hi = int(num(g(r, "spawntimesecsmin", "spawntimesecs", default=0))), int(num(g(r, "spawntimesecsmax", default=0)))
+        respawn_max = hi * 1000 if lo > 0 and hi > lo else 0
+        if chance or respawn_max:
+            rows.append((guid, float(chance), respawn_max))
+    rows = sorted(set(rows))
+    b = Bin(); b.u32(len(rows))
+    for guid, chance, respawn_max in rows:
+        b.u32(guid); b.f32(chance); b.u32(respawn_max)
+    out["GPL2"] = bytes(b.b)
+    gts = newest_patch(tables.get("gameobject_template", []), ("entry",))
+    rows = sorted((e, str(g(r, "script_name", default="") or "")) for e, r in gts.items()
+                  if str(g(r, "script_name", default="") or ""))
+    b = Bin(); b.u32(len(rows))
+    for e, name in rows:
+        b.u32(e); b.s(name)
+    out["GOSN"] = bytes(b.b)
+    return out
+
+
+def build_item_object_checks(tables, sec, report):
+    sections = item_object_check_sections(tables)
+    sec.update(sections)
+    report["item_object_checks"] = {tag: len(raw) for tag, raw in sections.items()}
+    return sections
+
+
 def build_pet_names(tables, sec, report):
     """PNGN: pet_name_generation (ObjectMgr::LoadPetNames / GeneratePetName: a summoned demon's
     name is a random half-0 word + a random half-1 word for its entry; an entry with either half
@@ -3625,6 +3683,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     build_quest_xp(tables, sec, report)
     build_item_required_spell(tables, sec, report)
     build_item_required_target(tables, sec, report)
+    build_item_object_checks(tables, sec, report)
     build_pet_names(tables, sec, report)
     build_trainer_greetings(tables, sec, report)
     build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))

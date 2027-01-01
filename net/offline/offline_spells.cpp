@@ -4598,6 +4598,7 @@ uint8_t World::selectAmmo(uint32_t entry) {
                 if (rank < is->requiredSkillRank) return 2;
             }
         }
+        if (!honorAllowsItem(entry)) return 63;   // CanUseAmmo -> CanUseItem: CANT_EQUIP_RANK
         if (ammo->requiredLevel > pr.level) return 1;
     }
     pr.selectedAmmo = entry;

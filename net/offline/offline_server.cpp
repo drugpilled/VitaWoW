@@ -5645,7 +5645,9 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     const uint32_t breathMax = world_.breathIntervalMs();
     const bool under = alive && !ghost_ && liquid && lvl - p->z > 2.0f && breathMax > 0;   // T3: any liquid drowns
     const bool deep = liquid && water && (lf & 0x04) && !onShip_ && !p->flying && g_realm.drowning && (p->alive() || ghost_);
-    const bool lava = alive && !ghost_ && liquid && kind == 2 && lvl > p->z - 0.1f;
+    // (Player::UpdateMirrorTimers: the ENVIRONMENTAL timer runs for magma and for slime alike and hurts as DAMAGE_LAVA; only a
+    // liquid entry with a SpellId - Naxxramas's, map 533 here - is exempt, its spell does the damage instead)
+    const bool lava = alive && !ghost_ && liquid && (kind == 2 || (kind == 3 && world_.currentMap() != 533)) && lvl > p->z - 0.1f;
     auto timer = [&](Mirror& m, uint32_t type, bool on, uint32_t maxMs, bool stopWhenOff, auto pulse) {
         if (on) {
             if (!m.active) { m.active = true; if (m.ms == 0 || m.ms > maxMs) m.ms = maxMs; sendMirror(type, m.ms, maxMs, -1); }

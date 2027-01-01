@@ -8438,6 +8438,34 @@ ekdungeons:
                     CHECK(m && v && m->faction == 16 && v->faction == 16, "Vectus's students: Marduk and Vectus hostile");
                 } else CHECK(false, "a student found");
             } else CHECK(false, "student spawn");
+            // Vectus's Gambit event: the Dawn's Gambit trap (177304, from the quest item's spell 17045) is found, deleted 2 s later,
+            // and 12 s after that the students cast the transform on themselves, leave their group and Vectus yells
+            {
+                Entity* v = find(10432);
+                if (v) {
+                    goTo(v->x + 3, v->y, v->z);
+                    int studs = 0, turned = 0;
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 10475 && std::hypot(x->x - v->x, x->y - v->y) <= 100.0f) { ++studs; turned += w.engineHasAuraForTest(*x, 18115); } }
+                    CHECK(studs > 1 && turned == 0, "Vectus's Gambit: no student is transformed before the trap (%d/%d)", turned, studs);
+                    Entity* trap = w.summonObject(177304, v->x + 2, v->y, v->z, 0, 0, h.now);
+                    CHECK(trap != nullptr, "Vectus's Gambit: the trap is put in the world");
+                    safe(1500);
+                    CHECK(trap && trap->used && trap->despawnMs > h.now + 1000u, "Vectus's Gambit: 1.5 s after it is found, the trap still stands");
+                    safe(1500);
+                    CHECK(!trap || !trap->used || trap->despawnMs <= h.now + 1000u, "Vectus's Gambit: about 3 s after, the trap is deleted");
+                    safe(8000);
+                    studs = turned = 0;
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 10475 && std::hypot(x->x - v->x, x->y - v->y) <= 100.0f) { ++studs; turned += w.engineHasAuraForTest(*x, 18115); } }
+                    CHECK(turned == 0, "Vectus's Gambit: 11 s after the trap was found, the room has not turned yet (%d)", turned);
+                    safe(4000);
+                    studs = turned = 0; int grouped = 0, hostileN = 0;
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 10475 && std::hypot(x->x - v->x, x->y - v->y) <= 100.0f) { ++studs; turned += w.engineHasAuraForTest(*x, 18115); grouped += w.groupLeaderOf(*x) != 0; hostileN += x->faction == 16; } }
+                    CHECK(studs > 1 && turned == studs, "Vectus's Gambit: every student is transformed (%d/%d)", turned, studs);
+                    CHECK(grouped == 0 && hostileN == studs, "Vectus's Gambit: students leave their group and turn hostile (%d grouped, %d/%d hostile)", grouped, hostileN, studs);
+                    Entity* m = find(10433);
+                    CHECK(v->faction == 16 && m && m->faction == 16 && m->reactState == 2, "Vectus's Gambit: Vectus and Marduk hostile");
+                } else CHECK(false, "Vectus found");
+            }
         } else CHECK(false, "into Scholomance (ghosts)");
         if (enter(329)) {
             // the plagued Supply Crates (no spawn in the database: the script is run on an object of each entry)

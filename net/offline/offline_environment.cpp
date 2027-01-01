@@ -321,7 +321,7 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
     const uint32_t breathMax = breathIntervalMs(bot);
     const bool under = liquid && lvl - bot.z > 2.0f && breathMax > 0;
     const bool deep = liquid && water && (lf & 0x04);
-    const bool lava = liquid && kind == 2 && lvl > bot.z - 0.1f;
+    const bool lava = liquid && (kind == 2 || (kind == 3 && currentMap() != 533)) && lvl > bot.z - 0.1f;   // (slime hurts as lava, except Naxxramas's own: its spell does it)
     const uint32_t lvlRand = (uint32_t)std::max(1, (int)bot.level - 1);
     auto timer = [&](uint32_t& ms, uint32_t& pulseMs, bool on, uint32_t maxMs, uint8_t type) {
         if (on) {

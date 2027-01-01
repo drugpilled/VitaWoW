@@ -2195,6 +2195,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             // BuyItemFromVendor: a limited item must have the whole purchase left (BUY_ERR_ITEM_ALREADY_SOLD)
             if (g->maxCount && vendorCurrentCount(npc, *g) < n * g->buyCount) { fail(1); errorLine("That item is currently sold out.", nowMs); return; }
             if (!world_.repAllowsItem(item)) { fail(12); errorLine("Your reputation is too low to purchase this item.", nowMs); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
+            // BuyItemFromVendor: a rank item also needs its level, whatever the bundle
+            if (!world_.honorAllowsItem(item)) { fail(11); errorLine("You don't have the required rank for that item.", nowMs); return; }   // BUY_ERR_RANK_REQUIRE
             const Entity* ve = world_.entity(npc);
             // Player::BuyItemFromVendor: the price of all the bundles, then the reputation discount, rounded once
             const uint32_t price = (uint32_t)((float)(t->buyPrice * n) * (ve ? world_.repPriceMod(*ve) : 1.0f) + 0.5f);
@@ -3629,7 +3631,15 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(t->itemLevel);
     w.u32(t->requiredLevel);
     w.u32(s.requiredSkill); w.u32(s.requiredSkillRank);
-    for (int i = 0; i < 5; ++i) w.u32(0);   // required spell, honor, city, rep faction, rep rank
+    {   // required spell, honor rank, city rank, rep faction, rep rank (the tooltip's red lines)
+        uint32_t reqSpell = 0, honor = 0, city = 0, repFaction = 0, repRank = 0;
+        if (data_) {
+            if (auto it = data_->itemReqSpell.find(entry); it != data_->itemReqSpell.end()) reqSpell = it->second;
+            if (auto it = data_->itemRank.find(entry); it != data_->itemRank.end()) { honor = it->second.honor; city = it->second.city; }
+            if (auto it = data_->itemRep.find(entry); it != data_->itemRep.end()) { repFaction = it->second.faction; repRank = it->second.rank; }
+        }
+        w.u32(reqSpell); w.u32(honor); w.u32(city); w.u32(repFaction); w.u32(repRank);
+    }
     w.u32(0);                 // max count
     w.u32(t->maxStack);
     w.u32(s.containerSlots);
@@ -8186,9 +8196,9 @@ void OfflineSession::update(uint32_t nowMs) {
                 int changed[2];
                 const int why = world_.equipFromBag(index, changed);
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
-                    equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : why == 7 ? 37 : why == 8 ? 60 : why == 9 ? 64 : 20,
+                    equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : why == 7 ? 37 : why == 8 ? 60 : why == 9 ? 64 : why == 11 ? 63 : 20,
                                bt ? bt->requiredLevel : 0, itemGuidFor(false, index),
-                               why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
+                               why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10 || why == 11) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -9318,9 +9328,9 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         int ch[2];
         rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tn);
         const int why = rc;
-        if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : rc == 7 ? 37 : rc == 8 ? 60 : rc == 9 ? 64 : 20;
+        if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : rc == 7 ? 37 : rc == 8 ? 60 : rc == 9 ? 64 : rc == 11 ? 63 : 20;
         changed = rc == 0;
-        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && ix >= 0) {   // the refusal with its reason in words
+        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10 || why == 11) && ix >= 0) {   // the refusal with its reason in words
             const ItemTemplate* bt = data_ ? data_->item(pr.bag[ix].entry) : nullptr;
             equipError((uint8_t)rc, bt ? bt->requiredLevel : 0, 0, world_.equipWhy(pr.bag[ix].entry));
             rc = 0;

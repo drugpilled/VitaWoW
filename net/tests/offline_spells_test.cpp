@@ -8633,6 +8633,11 @@ ekdungeons:
                 else CHECK(true, "the Scarlet cannon used (nothing stands at its target)");
             } else CHECK(false, "a Scarlet cannon");
             // Ghost Hunting: Egan's Blaster tags a Restless Soul (dead 5 s later, credit, a Freed Soul follows) and the citizens
+            // (the shooter must stay alive from the tag on: a follow ends when its target dies,
+            // and Scholomance can kill even this tester between the tag and the walk; god mode is
+            // the switch that sticks - the session rewrites the world's invulnerable flag from
+            // its own god state on every update, so setting the flag directly does nothing)
+            h.gs.sendChat(w3n::Chat::Say, ".dbg god", "", h.now);
             for (uint32_t ce : {10384u, 10385u}) {
                 for (const Spawn& sp : data.spawns) if (sp.entry == ce && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); break; }
                 Entity* cit = find(ce);
@@ -8668,6 +8673,7 @@ ekdungeons:
                     }
                 }
             }
+            h.gs.sendChat(w3n::Chat::Say, ".dbg god", "", h.now);   // god mode off again
             {   // Haunting Phantoms: a citizen in a fight curses its victim every 20 s; 5 % a 5 s tick the curse calls a phantom
                 for (const Spawn& sp : data.spawns) if (sp.entry == 10384 && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); break; }
                 Entity* cit = nullptr;

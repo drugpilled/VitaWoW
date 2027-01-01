@@ -78,12 +78,14 @@ static int parityAuditTestsG03b(const WorldData& data);
 static int parityAuditTestsR4Charmed(const WorldData& data);
 static int parityAuditTestsR7Eotb(const WorldData& data);
 static int parityAuditTestsR14(const WorldData& data);
+static int parityAuditTestsR17(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_R4CHARMED")) return parityAuditTestsR4Charmed(data);
     if (getenv("ONLY_R7EOTB")) return parityAuditTestsR7Eotb(data);
     if (getenv("ONLY_R14SPELL")) return parityAuditTestsR14(data);
+    if (getenv("ONLY_R17ITEMS")) return parityAuditTestsR17(data);
     if (getenv("ONLY_REM24")) return parityAuditTestsRem24(data);
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
@@ -160,6 +162,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsR4Charmed(data)) return 1;
     if (parityAuditTestsR7Eotb(data)) return 1;
     if (parityAuditTestsR14(data)) return 1;
+    if (parityAuditTestsR17(data)) return 1;
     if (parityAuditTestsG03(data)) return 1;
     if (parityAuditTestsG03b(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -2457,6 +2460,8 @@ static int parityAuditTestsN8(const WorldData& data) {
         World& w = h.session.world(); Entity* p = w.player(); h.run(500);
         CharacterProfile& pr = w.playerProfileMutable();
         p->level = 60; pr.level = 60; p->maxHp = 10000; p->hp = 10000; p->maxPower = 1000; p->power = 1000;
+        w.skills_[160] = {300, 300};   // two-handed maces (the pummeler below: CanUseItem asks proficiency on use)
+        w.skills_[136] = {300, 300};   // staves (the Staff of the Purifier below)
         auto clearAll = [&] {
             pr.bagCount = 0; pr.bankCount = 0;
             for (int i = 0; i < 4; ++i) pr.wornBag[i] = 0;
@@ -15591,5 +15596,138 @@ static int parityAuditTestsR14(const WorldData& data) {
         if (e && e->used && e->entry == 6 && e->activePinned && e->summoned) ++pinnedLeft;
     }
     CHECK(pinnedLeft < summoned - 10, "pool pressure evicts far pinned creatures (%d of %d left)", pinnedLeft, summoned);
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsR17(const WorldData& data) {
+    std::string err;
+    printf("\n== r17 item honor/proficiency checks, object requirements/pools ==\n");
+    // the pack carries what items 16/22 said it did not
+    CHECK(data.itemRank.size() > 400, "IRNK rows in the pack (%zu)", data.itemRank.size());
+    CHECK(data.goRequirements.size() == 19, "GORQ rows in the pack (%zu)", data.goRequirements.size());
+    CHECK(data.goPoolExtra.size() > 10000, "GPL2 rows in the pack (%zu)", data.goPoolExtra.size());
+    CHECK(data.goScriptName.size() > 150, "GOSN rows in the pack (%zu)", data.goScriptName.size());
+    int gorqInPack = 0;
+    for (const auto& [guid, req] : data.goRequirements) if (data.goSpawnByGuid.count(guid)) ++gorqInPack;
+    printf("  use-requirement objects spawned in the pack: %d of %zu\n", gorqInPack, data.goRequirements.size());
+    removeSave("/tmp/w3d_offline_spells/audit_r17.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Rankless"; ci.race = 1; ci.cls = 1;   // human warrior, no honor rank
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_r17.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+    p->level = 60;
+    // honor rank: a clean rank item (no class/race/skill/spell gate of its own) refuses
+    uint32_t rankItem = 0;
+    for (const auto& [entry, rk] : data.itemRank) {
+        const ItemTemplate* it = data.item(entry);
+        const ItemStats* is = data.itemStat(entry);
+        if (!rk.honor || !it || it->requiredLevel > 60 || data.itemReqSpell.count(entry)) continue;
+        if (is && ((is->allowableClass && is->allowableClass != 0x7FF && !(is->allowableClass & 1)) ||
+                   (is->allowableRace && is->allowableRace != 0xFF && !(is->allowableRace & 1)) || is->requiredSkill)) continue;
+        if (data.itemRep.count(entry)) continue;
+        rankItem = entry; break;
+    }
+    CHECK(rankItem != 0, "a clean honor-rank item exists in the pack");
+    if (rankItem) {
+        CHECK(!w.honorAllowsItem(rankItem), "honor rank %u required, none held", data.itemRank.at(rankItem).honor);
+        CHECK(w.canEquip(rankItem) == 6, "canEquip refuses by rank (item %u, why %u)", rankItem, w.canEquip(rankItem));
+        CHECK(w.equipWhy(rankItem).find("rank") != std::string::npos, "equipWhy says rank: %s", w.equipWhy(rankItem).c_str());
+        CHECK(w.itemUseRequirement(rankItem).find("rank") != std::string::npos,
+              "using it refuses by rank too: %s", w.itemUseRequirement(rankItem).c_str());
+    }
+    // fist weapons: Fist Weapons (473) to equip, Unarmed (162) to fight (GetProficiencySkill)
+    uint32_t fist = 0, spear = 0;
+    for (const ItemTemplate& it : data.items) {
+        if (it.cls == 2 && it.subclass == 13 && !fist && it.requiredLevel <= 60 && !data.itemRank.count(it.entry)) fist = it.entry;
+        if (it.cls == 2 && it.subclass == 17 && !spear) spear = it.entry;
+    }
+    CHECK(fist != 0, "a fist weapon is in the pack");
+    CHECK(w.proficiencySkillOf(2, 13) == 473, "fist weapons equip on skill 473");
+    CHECK(w.proficiencySkillOf(2, 17) == 253, "spears read upstream's table (253)");
+    if (spear) printf("  spear in pack: %u\n", spear);
+    if (fist) {
+        if (!w.skillValue(473))
+            CHECK(w.canEquip(fist) == 3 || w.canEquip(fist) == 2,
+                  "no Fist Weapons skill: cannot equip (why %u)", w.canEquip(fist));
+        w.dbgSetSkill(473, 222, 300);
+        w.dbgSetSkill(162, 111, 300);
+        CharacterProfile& pr = w.playerProfileMutable();
+        const uint32_t oldMain = pr.equipment[15];
+        pr.equipment[15] = fist;
+        CHECK(w.weaponSkillOf(*p) == 111, "fist weapons fight on Unarmed 111, not Fist Weapons 222 (%u)", w.weaponSkillOf(*p));
+        pr.equipment[15] = oldMain;
+    }
+    // pool chance: a one-at-a-time pool with explicit chances draws by them (RollOne)
+    std::unordered_map<uint32_t, std::vector<uint32_t>> members;
+    for (uint32_t i = 0; i < data.goSpawns.size(); ++i)
+        if (data.goSpawns[i].pool) members[data.goSpawns[i].pool].push_back(i);
+    auto chanceOf = [&](uint32_t idx) {
+        if (idx >= data.goSpawnGuid.size()) return 0.0f;
+        auto it = data.goPoolExtra.find(data.goSpawnGuid[idx]);
+        return it != data.goPoolExtra.end() ? it->second.chance : 0.0f;
+    };
+    uint32_t testPool = 0; std::vector<uint32_t> testMembers;
+    for (const auto& [pool, mem] : members) {
+        auto pm = data.goPools.find(pool);
+        if (pm == data.goPools.end() || pm->second != 1 || mem.size() < 2) continue;
+        float hi = 0, sum = 0;
+        for (uint32_t m : mem) { hi = std::max(hi, chanceOf(m)); sum += chanceOf(m); }
+        if (hi >= 80 && sum >= 99 && sum <= 101) { testPool = pool; testMembers = mem; break; }
+    }
+    CHECK(testPool != 0, "an explicit-chance pool exists in the pack");
+    if (testPool) {
+        uint32_t heavy = testMembers[0];
+        for (uint32_t m : testMembers) if (chanceOf(m) > chanceOf(heavy)) heavy = m;
+        Rng r; r.seed(12345);
+        int heavyPicks = 0, picks = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const int pick = w.pickGoPoolMember(testMembers, testPool, r);
+            if (pick >= 0) { ++picks; if ((uint32_t)pick == heavy) ++heavyPicks; }
+        }
+        CHECK(picks > 1900 && heavyPicks > picks * 3 / 4,
+              "pool %u draws its %.0f%% member most of the time (%d/%d)", testPool, chanceOf(heavy), heavyPicks, picks);
+    }
+    // respawn range: the delay lands inside min..max and sometimes past the minimum
+    uint32_t ranged = 0;
+    for (uint32_t i = 0; i < data.goSpawns.size() && !ranged; ++i) {
+        if (i >= data.goSpawnGuid.size()) break;
+        auto it = data.goPoolExtra.find(data.goSpawnGuid[i]);
+        if (it != data.goPoolExtra.end() && it->second.respawnMaxMs > data.goSpawns[i].respawnMs + 60000) ranged = i;
+    }
+    CHECK(ranged != 0, "a spawn with a respawn range exists");
+    if (ranged) {
+        const uint32_t lo = data.goSpawns[ranged].respawnMs;
+        const uint32_t hi = data.goPoolExtra.at(data.goSpawnGuid[ranged]).respawnMaxMs;
+        bool inRange = true, pastMin = false;
+        for (int i = 0; i < 200; ++i) {
+            const uint32_t d = w.goRespawnDelayMs(ranged);
+            inRange = inRange && d >= lo && d <= hi;
+            pastMin = pastMin || d > lo;
+        }
+        CHECK(inRange && pastMin, "respawn delay rolls inside %u..%u ms", lo, hi);
+    }
+    // use requirement, dead-creature kind: refused while that creature lives
+    bool provedReq = false;
+    for (const auto& [guid, req] : data.goRequirements) {
+        if (req.type != 0 || !data.goSpawnByGuid.count(guid) || !data.spawnByGuid.count(req.reqGuid)) continue;
+        const Spawn& sp = data.spawns[data.spawnByGuid.at(req.reqGuid)];
+        if (data.isInstance(sp.map == 0xFFFF ? data.mapId : sp.map)) continue;
+        p->x = sp.x; p->y = sp.y; p->z = sp.z;
+        h.gs.mover.reset(sp.x, sp.y, sp.z, 0, h.now);
+        h.run(3000);
+        Entity* crea = w.spawnEntity(req.reqGuid);
+        if (!crea) continue;
+        Entity go; go.used = true; go.objType = 5; go.goSpawn = (int32_t)data.goSpawnByGuid.at(guid);
+        const bool aliveMet = w.goUseRequirementMet(go);
+        const int32_t hp = crea->hp; crea->hp = 0;
+        const bool deadMet = w.goUseRequirementMet(go);
+        crea->hp = hp;
+        printf("  requirement object guid %u, creature guid %u entry %u: alive met %d, dead met %d\n",
+               guid, req.reqGuid, crea->entry, (int)aliveMet, (int)deadMet);
+        CHECK(!aliveMet && deadMet, "dead-creature requirement gates use");
+        provedReq = true;
+        break;
+    }
+    if (!provedReq) printf("  (no dead-creature requirement reachable in the open world to prove live)\n");
     return fails ? 1 : 0;
 }

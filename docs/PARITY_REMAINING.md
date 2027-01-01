@@ -46,8 +46,23 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    its trash and doors only to the 30 min soft time. NOT kept: a fight in progress (inst_), 64-bit guids (instData64_),
    the 5-instances-an-hour history, summoned creatures; a character logged out in a dungeon whose save expired stays at its
    saved spot in a fresh instance (vMaNGOS puts it at the entrance). Test: ONLY_GAPS.
-10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
-    reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
+10. Transports: multi-level deck collision, tram and ship walls. DONE 2027-01-01 (data revision 31, a small reconvert,
+    approved by Ace): until now a transport model carried only ONE flat rectangle (the "deck" of transports.txt): no lower
+    hold, no cabin roof, no rail, no cabin or car wall, and the offline servers' riders walked through all of it. The
+    converter now writes each transport model's own collision mesh (the M2 collision: GameObjectDisplayInfo models matching
+    the transport filter - ships, zeppelins, elevators, the Deeprun Tram car) as an OWMO entry with no parts under the
+    display's id; the client already placed OWMO collision at an object's pose every frame (floors, walls, ceilings, the
+    object's own floor boards the walker), so decks at every level and the walls now hold a rider in the moving frame.
+    A collision mesh of 12 triangles or fewer (a bare box) is not used (it would wall the ship in or put the floor on its
+    roof) and a tram whose deck was corrected to the visible floor keeps that floor and takes only the mesh's walls; the
+    deck rectangle stays as the fallback. Delivered as the update overlay commonu-transports.w3dp (revision 30 -> 31,
+    `update-transports-r31-vita.cmd`, tools/update-transports.sh, w3dconv --update-transports). Tests: the synthetic ship
+    (decks at three levels, rail, cabin walls) through the converter and the streamer at two poses
+    (game/tests/run_transport_coll.sh), the overlay contract (update_overlay_test), TRAM, TRAVEL. NOT verified: real
+    Blizzard ship / tram collision meshes (no game data here: whether a real mesh is a box, is open at a gangplank, or
+    exceeds the 531 yd / 200000 triangle limits is decided by the converter log lines "transport collision display ..."
+    on a real conversion), and nothing has run on a Vita. Not done: creatures walking aboard on the offline server are not
+    checked against the model's collision (server side; not looked at here). Earlier, DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
     transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
     position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
@@ -214,7 +229,8 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 12. Instances (T6): no persistent instance save across logout / restart (respawns, doors, object state; a dungeon is still
     fully reset by the 30-minute rule), no encounter-in-progress zoning block, exact ghost inner-entrance landing (the pack's
     parent field is 0).
-13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
+13. Transports (T2): (jumping / falling off a moving deck and multi-level deck collision, tram and ship walls: see item 10)
+    schedule drift
     against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
 14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell.
     Naxxramas slime is done: spell 28801 is in the pack, and in/under slime on map 533 casts it triggered on the

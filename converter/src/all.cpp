@@ -386,6 +386,47 @@ int convertUpdateSpells(const Options& o, const DataDir& data, const AllOptions&
     });
 }
 
+// w3dconv --update-transports: the small reconvert for revision 31 (ships, zeppelins and trams get their model's decks and
+// walls as collision). Only the OWMO entries of the transport models go into commonu-transports.w3dp; every other entry of the
+// pool is the same as revision 30's. The models are run through the same conversion --all does (its CMDL / CDSP output is not
+// written: the overlay may only carry OWMO).
+int convertUpdateTransports(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    Options o = oIn;
+    o.creatures = o.players = o.gameobjects = o.defaultObjects = false;
+    o.transports = true;
+    o.dungeons = false;
+    PackWriter pool;
+    if (!pool.setSpillPath(folder + "commonu-transports.spill")) {
+        std::fprintf(stderr, "cannot create %scommonu-transports.spill\n", folder.c_str());
+        return 3;
+    }
+    W3dPackInfo info{};
+    info.kind = W3D_PACK_UPDATE;
+    info.part = W3D_UPDATE_TRANSPORTS;
+    info.partCount = 1;
+    info.dataRevision = W3D_UPDATE_TRANSPORTS_TO_REVISION;
+    info.reserved[0] = fromRevision;
+    info.reserved[1] = o.gameVersion;
+    pool.setInfo(info);
+    ConvStats st;
+    if (!convertCreatures(o, data, pool, st)) return 4;
+    if (st.transportCollIds.empty()) {
+        std::fprintf(stderr, "--update-transports: no transport model gave any collision; nothing to update\n");
+        return 5;
+    }
+    const std::string file = folder + "commonu-transports.w3dp";
+    if (!pool.writeOnly(file, W3D_ENTRY_OBJWMO, st.transportCollIds)) {
+        std::fprintf(stderr, "cannot write %s\n", file.c_str());
+        return 3;
+    }
+    std::printf("update-transports: %zu transport models with collision (%zu triangles); commonu-transports.w3dp updates revision %u data "
+                "to revision %u (copy it next to common.w3dp)\n",
+                st.transportCollIds.size(), st.transportCollTris, fromRevision, (unsigned)W3D_UPDATE_TRANSPORTS_TO_REVISION);
+    return 0;
+}
+
 // w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).
 // Only the creature/character/transport/game-object models whose baked variation actually changed go into
 // commonu-creatures.w3dp (its own slot, never the grass update's), an update overlay the client lays over

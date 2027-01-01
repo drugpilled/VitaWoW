@@ -32,5 +32,17 @@ if M:
     check(abs(v[0] - exp["deckZ"]) < 0.01, f"deck z {v[0]} (the larger deck level, not the cabin roof)")
     check(abs(v[1] - exp["x0"]) < 0.01 and abs(v[2] - exp["y0"]) < 0.01 and abs(v[3] - exp["x1"]) < 0.01 and abs(v[4] - exp["y1"]) < 0.01,
           f"deck rectangle {v[1:]}")
+# revision 31: the model's collision rides with the transport as an OWMO entry (no parts), decks at every level and the walls
+o = E.get((F("OWMO"), 0x80000000 | exp["display"]))
+check(o is not None, "ship collision OWMO 0x80000000|3015 packed")
+if o:
+    hdr = struct.unpack_from("<IIf6fI", b, o[0])
+    partCount, collTris, radius, bmin, bmax, lightCount = hdr[0], hdr[1], hdr[2], hdr[3:6], hdr[6:9], hdr[9]
+    check(partCount == 0 and lightCount == 0, "no parts, no lights: the ship is drawn as a creature model")
+    check(collTris == exp["collTris"], f"{collTris} collision triangles (hold floor, deck, cabin roof, rail, cabin walls)")
+    check(abs(bmin[2] - exp["collZ"][0]) < 0.01 and abs(bmax[2] - exp["collZ"][1]) < 0.01, f"collision spans z {bmin[2]}..{bmax[2]}: the hold and the cabin roof")
+    check(abs(bmin[0] - exp["collX"][0]) < 0.01 and abs(bmax[1] - exp["collY"][1]) < 0.01, "collision box x / y of the hull")
+    check(o[1] == 40 + collTris * 36, "entry size = header + triangles")
+    check((F("OWMO"), 0x80000000 | 3016) not in E, "the chest has no transport collision")
 print("TRANSPORT CONVERT:", "FAIL" if bad else "PASS")
 sys.exit(1 if bad else 0)

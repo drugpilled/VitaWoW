@@ -95,7 +95,7 @@ enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2,
 // Which small-reconvert category an update overlay belongs to (PINF part; 0 = a pre-category overlay,
 // whose category the client infers from its entry types). One slot per category (above).
 enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2, W3D_UPDATE_PLANTS = 3, W3D_UPDATE_WATER = 4,
-                         W3D_UPDATE_SPELLS = 5, W3D_UPDATE_NAV = 6 };
+                         W3D_UPDATE_SPELLS = 5, W3D_UPDATE_NAV = 6, W3D_UPDATE_TRANSPORTS = 7 };
 // The one revision step each shipped category contains. The converter stamps exactly these, whatever the
 // current data revision has moved on to since: a creature overlay made today still only contains the
 // revision-24 change, so it still only applies on revision-23 data and credits revision 24.
@@ -111,6 +111,8 @@ enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDA
 #define W3D_UPDATE_SPELLS_TO_REVISION      29u
 #define W3D_UPDATE_NAV_FROM_REVISION       29u
 #define W3D_UPDATE_NAV_TO_REVISION         30u
+#define W3D_UPDATE_TRANSPORTS_FROM_REVISION 30u
+#define W3D_UPDATE_TRANSPORTS_TO_REVISION   31u
 // Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
 // existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
 // working untouched, and older clients ignore the field, so tagged classic packs also work on them.
@@ -167,13 +169,13 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 // version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
 // either pair means that version's players reconvert). The converter stamps the pair belonging
 // to --game-version; the client compares against the running profile's minimum only.
-#define W3D_CLASSIC_DATA_REVISION 30u
-#define W3D_CLASSIC_MIN_DATA_REVISION 30u
+#define W3D_CLASSIC_DATA_REVISION 31u
+#define W3D_CLASSIC_MIN_DATA_REVISION 31u
 #define W3D_WRATH_DATA_REVISION 4u
 #define W3D_WRATH_MIN_DATA_REVISION 4u
 // Classic aliases, kept for the many classic-only call sites. New version-aware code uses the
 // per-version names or w3d_data_revision_for() below.
-#define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 26: Silverpine grass filter matches real Elw*/Wes* detail names; 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 31: ships, zeppelins and trams get their model's decks and walls as collision (OWMO entries); 26: Silverpine grass filter matches real Elw*/Wes* detail names; 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
 #define W3D_MIN_DATA_REVISION W3D_CLASSIC_MIN_DATA_REVISION
 // The revision the converter stamps for a game version, and the oldest revision of that
 // version this client accepts without the reconvert notice. Unknown versions get classic's

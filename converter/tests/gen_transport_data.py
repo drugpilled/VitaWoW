@@ -33,6 +33,20 @@ nt = len(tris)
 # collision: deck quad (2 triangles, up-facing) and a smaller roof quad
 cv = [(-8, -3, 5.5), (8, -3, 5.5), (8, 3, 5.5), (-8, 3, 5.5), (-2, -1, 9), (2, -1, 9), (2, 1, 9), (-2, 1, 9)]
 ci = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+# revision 31: the rest of a real ship's collision - a hold floor under the deck (z = 2, x -6..6, y -2..2), the rail round the deck
+# (a wall 1.5 high on every side) and the cabin's four walls up to its roof (more than a bare box's 12 triangles)
+def wall(x0, y0, x1, y1, z0, z1):
+    global cv, ci
+    base = len(cv)
+    cv += [(x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)]
+    ci += [base, base + 1, base + 2, base, base + 2, base + 3]
+base = len(cv)
+cv += [(-6, -2, 2), (6, -2, 2), (6, 2, 2), (-6, 2, 2)]
+ci += [base, base + 1, base + 2, base, base + 2, base + 3]
+for (x0, y0, x1, y1) in ((-8, -3, 8, -3), (8, -3, 8, 3), (8, 3, -8, 3), (-8, 3, -8, -3)):
+    wall(x0, y0, x1, y1, 5.5, 7.0)
+for (x0, y0, x1, y1) in ((-2, -1, 2, -1), (2, -1, 2, 1), (2, 1, -2, 1), (-2, 1, -2, -1)):
+    wall(x0, y0, x1, y1, 5.5, 9.0)
 ship = m2("Testship", verts, tris, [(0, 0, nt)], [(0, 0, 0)], [(0, "World\\Generic\\Human\\Passive Doodads\\Ship\\Testship.blp")],
           [0], [(0, 0)], [(-1, (0, 0, 0), {})], [(0, 0, 0, 1000, 0.0)], [], coll=(cv, ci))
 write("World/Generic/Human/Passive Doodads/Ship/Testship.m2", ship)
@@ -64,4 +78,4 @@ nodes.append(node(i, 9, 14, -5, 0, 5)); i += 1
 for k in range(4):
     nodes.append(node(i, 10, k, 100 * k, 0, 50)); i += 1
 open(os.path.join(out, "DBFilesClient", "TaxiPathNode.dbc"), "wb").write(dbc(9, nodes, b"\0"))
-json.dump({"deckZ": 5.5, "x0": -8, "y0": -3, "x1": 8, "y1": 3, "display": 3015, "pathNodes": len(nodes)}, open(exp_path, "w"))
+json.dump({"deckZ": 5.5, "x0": -8, "y0": -3, "x1": 8, "y1": 3, "display": 3015, "pathNodes": len(nodes), "collTris": len(ci) // 3, "collX": [-8, 8], "collY": [-3, 3], "collZ": [2, 9]}, open(exp_path, "w"))

@@ -371,7 +371,10 @@ void World::tickThekal(uint32_t nowMs) {
     for (bool feigned : ek_.zgThekalFeigned) allFeigning = allFeigning && feigned;
     for (int i = 0; i < 3; ++i)   // a feigned brother stays at 1 health: no regeneration or heals while he lies there (the pack's creature stats gave them regeneration)
         if (ek_.zgThekalFeigned[i])
-            if (Entity* f = entity(ek_.zgThekalGuid[i]); f && f->alive() && f->hp > 1) f->hp = 1;
+            if (Entity* f = entity(ek_.zgThekalGuid[i]); f && f->alive()) {
+                if (f->hp > 1) f->hp = 1;
+                f->despawnMs = 0;   // nor does a generic script despawn him mid-feign: upstream's boss script owns the brothers until they resurrect
+            }
 
     if (ek_.zgThekalTigerPending && nowMs >= ek_.zgThekalTigerAt) {
         Entity* thekal = entity(ek_.zgThekalGuid[0]);

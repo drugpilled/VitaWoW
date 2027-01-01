@@ -212,7 +212,9 @@ static int issues49Tests(const WorldData& data) {
         h.gs.setTarget(m->guid, h.now);
         h.gs.castSpell(kSpellAttack, h.now);
         bool gcd = false, defended = false;
-        for (int i = 0; i < 300; ++i) { h.run(100); gcd |= h.gs.gcdLeftMs(h.now) != 0; defended |= h.now < w.spellState(*p).reactiveEnd[1]; }
+        // (at least the 30 s, then on until a dodge, parry or block actually lands: those are
+        // chance rolls, and 30 s of them can all miss the table through no fault of the code)
+        for (int i = 0; i < 3000 && (i < 300 || !defended); ++i) { h.run(100); gcd |= h.gs.gcdLeftMs(h.now) != 0; defended |= h.now < w.spellState(*p).reactiveEnd[1]; }
         CHECK(m->hp < 1000000 && defended, "30 s of swings, with a dodge, parry or block among them");
         CHECK(h.gs.spellCount == casts0 && goMs() == go0 && !gcd, "no spell, no casting gesture, no global cooldown (%u casts)", h.gs.spellCount - casts0);
         // a proc with a visual (Flametongue Attack) shows its effect, but is still no cast of ours

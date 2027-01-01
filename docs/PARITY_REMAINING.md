@@ -462,7 +462,13 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     pack); WMO interior area credit unverified. (Ghost parent-chain: done with item 12 above - MC-in-BRD and BWL-in-UBRS
     are the only nested instances in Vanilla.)
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
-    distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
+    distance and LOS (no bounds in the pack). DONE 2027-01-01 (parity/r17-itemchecks, test ONLY_R17ITEMS):
+    `script_name` (GOSN, 207 templates), use-requirement (GORQ, all 19 gameobject_requirement rows -
+    dead-creature and active-object kinds gate use as IsUseRequirementMet), pool chance (GPL2: explicit
+    chances draw in one-at-a-time pools as PoolGroup::RollOne, 28 pools whose chances sum to 80 can draw
+    nothing, as upstream) and pool/respawn delay (spawntimesecsmax rolls the return inside min..max) are
+    packed (add_item_checks.py patched the shipped pack; the exporter writes them on a rebuild). The
+    script behaviours themselves stay item 6 above.
 17. Gossip and quest windows (Q6): battlemaster options (accepted with the battlegrounds), condition types
     cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
     cant-path reads the chase unreachable clock, last-waypoint the last point reached (escort point ids where the pack
@@ -515,8 +521,13 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     a dead pinned creature still leaves by the corpse/respawn rules. Still bundle work, no pack field: SPAWN_FLAG_ACTIVE
     itself, the gigantic/infinite-AOI extra flags, game-object active flags (large/infinite), and the 200 yd
     large-AOI visibility distance (activation stays 100/130 yd).
-22. `Spell` details the rows still carry: item honor-rank and weapon-proficiency checks not in the pack, Charge path
-    details owned by the skipped navmesh. Closed r14 (test ONLY_R14SPELL): one stored charge counter per item is
+22. `Spell` details the rows still carry: Charge path details owned by the skipped navmesh. Item honor-rank and
+    weapon-proficiency checks DONE 2027-01-01 (parity/r17-itemchecks, test ONLY_R17ITEMS): required_honor_rank /
+    required_city_rank are packed (IRNK, 462 items) and enforced as CanUseItem / BuyItemFromVendor do - equip,
+    use and vendor purchase refuse (no honor ranks offline, so rank gear is unusable; the item tooltip now
+    carries required spell / honor / city / reputation too). Proficiency follows GetProficiencySkill line for
+    line: fist weapons equip on Fist Weapons but fight and train on Unarmed, spears read Assassination as
+    upstream's table has it, and using an item from the bags checks proficiency and rank as equipping does. Closed r14 (test ONLY_R14SPELL): one stored charge counter per item is
     the same counter upstream's per-slot counters would move - no pack item has two charged slots (2911 charged
     items) and none is stackable and multi-charge; the wire field now goes out at the charged slot's own index
     (the four deprecated bloodstones charge from slot 1). Aura 191 / positive-aura DR: the F9 note was stale -

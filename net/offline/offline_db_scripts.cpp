@@ -532,7 +532,7 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     e.hidden = t->neverSeen();   // T5
     if (t->type == 6) {   // a trap a script or a spell put down (Elune's Blessing ...): armed after its start delay, then World::tickWorldTraps
         e.trapArmMs = nowMs + t->data[7] * 1000u;
-        e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);   // the trap template's level, for its spell's hit roll
+        e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 60, 63);   // GameObject::GetLevel: trap.level, else PLAYER_MAX_LEVEL
     }
     emit(SimEvent::Appear, e.guid, 0, 0, 0);
     return &e;

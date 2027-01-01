@@ -206,12 +206,12 @@ void GameSession::talkTo(uint64_t npc, uint32_t nowMs) {
     send(CMSG_GOSSIP_HELLO, w.b, nowMs);
 }
 
-void GameSession::selectGossip(size_t i, uint32_t nowMs) {
+void GameSession::selectGossip(size_t i, uint32_t nowMs, const std::string& code) {
     if (!gossip.open || i >= gossip.options.size()) return;
     Writer w;
     w.u64(gossip.npc);
     w.u32(gossip.options[i].index);
-    // Coded options (a password box) would add the code string; none of the ones a 3DS player meets need it.
+    if (gossip.options[i].coded) w.cstr(code);   // a coded option's entry rides along (empty: refused)
     send(CMSG_GOSSIP_SELECT_OPTION, w.b, nowMs);
 }
 

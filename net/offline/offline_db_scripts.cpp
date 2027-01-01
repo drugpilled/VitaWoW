@@ -99,7 +99,19 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             if (c.v[1] && source && target && d2(source->x, source->y, target->x, target->y) > (float)c.v[1]) r = true;
             break;
         }
-        case 27: r = pl && pr.gender == (uint32_t)c.v[0]; break;    // GENDER
+        case 27: {   // GENDER: the TARGET's gender (Conditions.cpp), not the player's - the pack's rows
+                     // carry SWAP_TARGETS, so the target is the NPC being talked to. A player/companions
+                     // profile carries theirs; a creature's is female exactly when FGEN names its entry
+                     // (creature_display_info_addon gender 1; a gender-2 "none" model reads male here,
+                     // as the pack carries no third value).
+            r = false;
+            if (target) {
+                uint32_t gender = data_->femaleCreatures.count(target->entry) ? 1u : 0u;
+                if (target->self || target->bot) gender = profileOf(*target).gender;
+                r = gender == (uint32_t)c.v[0];
+            }
+            break;
+        }
         case 28: r = target && (target->self || target->bot || target->playerLike || (c.v[0] && target->petOwner)); break;   // IS_PLAYER (value1: player-owned counts too)
         case 33: r = currentMap() == (uint32_t)c.v[0]; break;       // MAP_ID
         case 37: r = source && target && lineOfSight(*source, *target); break;
@@ -206,17 +218,120 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             break;
         }
         case 51: r = pl && compare(0, c.v[0], c.v[1]); break;   // PVP_RANK: no honor ranks offline, rank 0 is the truth
-        case 31: {   // HAS_FLAG: the source's update field carries the flag (the fields the sim keeps)
+        case 31: {   // HAS_FLAG: the source's update field carries the flag (Conditions.cpp: any field
+                     // past OBJECT_FIELD_ENTRY, so field <= 3 is always false). Every field the sim
+                     // keeps is answered from that state, as the create block writes it; a field the
+                     // sim does not keep (aura slots, item fields...) reads false, never a guess.
             r = false;
-            if (source) {
+            if (source && c.v[0] > 3) {
+                const Entity& e = *source;
                 uint32_t field = 0;
                 bool known = true;
-                switch (c.v[0]) {
-                    case 46: field = source->unitFlags; break;        // UNIT_FIELD_FLAGS
-                    case 147: field = source->npcFlags; break;        // UNIT_NPC_FLAGS
-                    case 9: field = source->goFlags; break;           // GAMEOBJECT_FLAGS
-                    case 19: field = goDynFlags(*source); break;      // GAMEOBJECT_DYN_FLAGS
-                    default: known = false; break;
+                if (e.objType == 5) {   // a gameobject's fields
+                    switch (c.v[0]) {
+                        case 9: field = e.goFlags; break;             // GAMEOBJECT_FLAGS
+                        case 14: field = e.goState; break;            // GAMEOBJECT_STATE
+                        case 19: field = goDynFlags(e); break;        // GAMEOBJECT_DYN_FLAGS
+                        case 21: field = e.goType; break;             // GAMEOBJECT_TYPE_ID
+                        default: known = false; break;
+                    }
+                } else {
+                    const CharacterProfile* prof = (e.self || e.bot) ? &profileOf(e) : nullptr;
+                    switch (c.v[0]) {
+                        case 6: case 7: case 8: case 9: {   // UNIT_FIELD_CHARM / UNIT_FIELD_SUMMON: the held creature / pet
+                            uint64_t held = 0;
+                            for (const Entity& o : pool_)
+                                if (o.used && o.alive() && ((c.v[0] < 8 && o.charmedBy == e.guid) ||
+                                    (c.v[0] >= 8 && o.petOwner == e.guid && o.petKind == 1))) { held = o.guid; break; }
+                            field = (uint32_t)(c.v[0] % 2 ? held >> 32 : held);
+                            break;
+                        }
+                        case 10: field = (uint32_t)e.charmedBy; break; // UNIT_FIELD_CHARMEDBY (low)
+                        case 11: field = (uint32_t)(e.charmedBy >> 32); break;
+                        case 12: field = (uint32_t)e.petOwner; break;  // UNIT_FIELD_SUMMONEDBY (low)
+                        case 13: field = (uint32_t)(e.petOwner >> 32); break;
+                        case 14: field = (uint32_t)e.petOwner; break;  // UNIT_FIELD_CREATEDBY (low)
+                        case 15: field = (uint32_t)(e.petOwner >> 32); break;
+                        case 16: field = (uint32_t)e.target; break;    // UNIT_FIELD_TARGET (low)
+                        case 17: field = (uint32_t)(e.target >> 32); break;
+                        case 20: field = (uint32_t)e.castTarget; break;   // UNIT_FIELD_CHANNEL_OBJECT (low)
+                        case 21: field = (uint32_t)(e.castTarget >> 32); break;
+                        case 22: field = (uint32_t)std::max<int32_t>(0, e.hp); break;   // UNIT_FIELD_HEALTH
+                        case 28: field = e.maxHp; break;               // UNIT_FIELD_MAXHEALTH
+                        case 34: field = e.level; break;               // UNIT_FIELD_LEVEL
+                        case 35: field = e.faction; break;             // UNIT_FIELD_FACTIONTEMPLATE
+                        case 36:   // UNIT_FIELD_BYTES_0: race | class | gender | power type
+                            field = prof ? (uint32_t)prof->race | ((uint32_t)prof->cls << 8) |
+                                               ((uint32_t)prof->gender << 16) | ((uint32_t)e.powerType << 24)
+                                         : ((uint32_t)e.unitClass << 8) |
+                                               ((data_->femaleCreatures.count(e.entry) ? 1u : 0u) << 16) |
+                                               ((uint32_t)e.powerType << 24);
+                            break;
+                        case 37: case 38: case 39: field = e.virtDisplay[c.v[0] - 37]; break;
+                        case 40: case 41: case 42: case 43: case 44: case 45:
+                            field = e.virtInfo[(c.v[0] - 40) / 2][(c.v[0] - 40) % 2]; break;
+                        case 46:   // UNIT_FIELD_FLAGS (+ skinnable / player-controlled / pet-rename, as sent)
+                            field = e.unitFlags | (e.skinState == 1 ? 0x04000000u : 0u) |
+                                    (e.petOwner && e.petKind == 1 ? 0x8u | (e.petHunter && !e.petRenamed ? 0x10u : 0u) : 0u);
+                            break;
+                        case 131: case 132: field = (uint32_t)e.displayId; break;   // DISPLAYID / NATIVEDISPLAYID
+                        case 133: field = e.mountDisplay; break;       // UNIT_FIELD_MOUNTDISPLAYID
+                        case 138:   // UNIT_FIELD_BYTES_1: stand state | pet loyalty | form | veil
+                            field = (uint32_t)e.standState |
+                                    (e.petHunter && e.petOwner ? (uint32_t)e.petLoyalty << 8 : 0u) |
+                                    ((uint32_t)formOf(e) << 16) | (veilByte(e) << 24);
+                            break;
+                        case 139: field = e.petNumber; break;          // UNIT_FIELD_PETNUMBER
+                        case 140: field = e.petNameTimestamp; break;   // UNIT_FIELD_PET_NAME_TIMESTAMP
+                        case 143: {   // UNIT_DYNAMIC_FLAGS: lootable while loot is left on the corpse
+                            bool any = e.lootMoney != 0;
+                            for (int i = 0; i < e.lootCount; ++i) any = any || !e.loot[(size_t)i].taken;
+                            field = e.dead && any ? 1u : 0u;
+                            break;
+                        }
+                        case 125: { const UnitSpellState* st = spellStateIf(e); field = st ? st->auraStateBits : 0; break; }
+                        case 126: field = e.attackMs; break;           // UNIT_FIELD_BASEATTACKTIME
+                        case 127: { const UnitSpellState* st = spellStateIf(e); field = st ? st->offAttackMs : 0; break; }
+                        case 128: { const UnitSpellState* st = spellStateIf(e); field = st ? st->rangedAttackMs : 0; break; }
+                        case 141: field = e.petXp; break;              // UNIT_FIELD_PETEXPERIENCE
+                        case 142: field = e.petHunter && e.petOwner ? petNextXp(e.level) : 0; break;
+                        case 149: field = e.petHunter && e.petOwner ? petTrainingPointsField(e) : 0; break;
+                        case 144: field = e.castSpell; break;          // UNIT_CHANNEL_SPELL
+                        case 146: field = e.petSummonSpell; break;     // UNIT_CREATED_BY_SPELL
+                        case 147: field = e.npcFlags; break;           // UNIT_NPC_FLAGS
+                        case 148: field = e.emoteState; break;         // UNIT_NPC_EMOTESTATE
+                        case 164: field = e.sheathState; break;        // UNIT_FIELD_BYTES_2 (sheath)
+                        case 190:   // PLAYER_FLAGS: resting, and the player's own ghost state
+                            if (!prof) { known = false; break; }
+                            field = (prof->restType ? 0x20u : 0u) | (e.self && playerGhost ? 0x10u : 0u);
+                            break;
+                        case 193:   // PLAYER_BYTES: skin | face | hair style | hair colour
+                            if (!prof) { known = false; break; }
+                            field = (uint32_t)prof->skin | ((uint32_t)prof->face << 8) |
+                                    ((uint32_t)prof->hairStyle << 16) | ((uint32_t)prof->hairColor << 24);
+                            break;
+                        case 194:   // PLAYER_BYTES_2: facial hair | bank bags bought
+                            if (!prof) { known = false; break; }
+                            field = (uint32_t)prof->facialHair | ((uint32_t)prof->bankBagsBought << 16) |
+                                    ((prof->restBonus > 10.0f ? 1u : 2u) << 24);   // rest state, as sent
+                            break;
+                        case 195:   // PLAYER_BYTES_3: gender | inebriation
+                            if (!prof) { known = false; break; }
+                            field = (uint32_t)prof->gender | ((uint32_t)prof->drunk & 0xFFFEu);
+                            break;
+                        default:
+                            if (c.v[0] >= 23 && c.v[0] <= 27) {   // UNIT_FIELD_POWER1..: only its own power's slot is filled
+                                const int32_t slot = c.v[0] - 23;
+                                field = slot == e.powerType ? (uint32_t)std::max<int32_t>(0, e.powerType == 1 ? e.power * 10 : e.power)
+                                      : slot == 4 && e.petHunter && e.petOwner ? e.petHappiness : 0;
+                            } else if (c.v[0] >= 29 && c.v[0] <= 33) {
+                                const int32_t slot = c.v[0] - 29;
+                                field = slot == e.powerType ? (e.powerType == 1 ? e.maxPower * 10 : e.maxPower)
+                                      : slot == 4 && e.petHunter && e.petOwner ? 1050000u : 0;
+                            }
+                            else known = false;
+                            break;
+                    }
                 }
                 r = known && (field & (uint32_t)c.v[1]) != 0;
             }

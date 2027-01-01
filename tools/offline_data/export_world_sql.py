@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB", "COLH", "VNDK")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -63,7 +63,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # gossip menus, conditions
           "event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
-          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions", "points_of_interest",
+          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "npc_gossip", "conditions", "points_of_interest",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras", "spell_threat", "item_required_target", "pet_name_generation",
           # batch G: the C++ scripts' area triggers
@@ -1450,6 +1450,7 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for r in tables.get("gossip_menu_option", []):
         opts_by.setdefault(I(g(r, "menu_id")), []).append(r)
     want = set(menu_of.values())
+    want.add(0)   # parity r13: menu 0, the default options a menu with no rows of its own falls back to
     # 13b: a gameobject's gossip menu (questgiver data3, goober data19; only its plain gossip options show)
     for r in tables.get("gameobject_template", []):
         typ = I(g(r, "type"))
@@ -1489,6 +1490,10 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         gb.u32(I(g(r, "npc_option_npcflag"))); gb.i32(I(g(r, "action_menu_id"))); gb.u32(I(g(r, "action_script_id")))
         gb.u8(I(g(r, "box_coded"))); gb.u32(I(g(r, "box_money"))); gb.s(str(g(r, "box_text", default="") or "")[:250])
         gb.u32(I(g(r, "condition_id")))
+    # parity r13: npc_gossip - a spawn's own greeting text when it has no menu (GetGossipTextId)
+    ng_rows = sorted({(I(g(r, "npc_guid", "guid")), I(g(r, "textid", "text_id"))) for r in tables.get("npc_gossip", [])})
+    ng_rows = [(guid, t) for guid, t in ng_rows if guid and t in npc_texts]
+    text_ids.update(t for _, t in ng_rows)
     trows = [npc_texts[t] for t in sorted(text_ids) if t in npc_texts]
     gb.u32(len(trows))
     for r in trows:
@@ -1497,6 +1502,9 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             b = I(g(r, f"BroadcastTextID{k}")); gb.u32(b); gb.f32(F(g(r, f"Probability{k}")))
             if b:
                 texts.add(b)
+    gb.u32(len(ng_rows))   # trailing block: older readers stop at the npc_texts
+    for guid, t in ng_rows:
+        gb.u32(guid); gb.u32(t)
     sec["GOSP"] = gb.b
     # ---- GPOI (13c): points_of_interest the options' action_poi_id names, and which option names which
     poi_rows = {I(g(r, "entry")): r for r in tables.get("points_of_interest", [])}
@@ -1802,16 +1810,19 @@ def build_vendors2(tables, sec, report, pack_items, vendor_entries):
         tmpl.setdefault(int(num(g(r, "entry"))), []).append(r)
     ctpl = newest_patch(tables.get("creature_template", []), ("entry",))
     itpl = newest_patch(tables.get("item_template", []), ("entry",))
-    out, limited = [], 0
+    out, limited, kinds = [], 0, {}
     for e in sorted(vendor_entries):
-        rows = list(direct.get(e, []))
+        rows = [(r, 1) for r in direct.get(e, [])]
         vt = int(num(g(ctpl.get(e, {}), "VendorTemplateId", "vendor_id")))
         if vt:
-            rows += tmpl.get(vt, [])
+            rows += [(r, 2) for r in tmpl.get(vt, [])]
         goods, seen = [], set()
-        for r in sorted(rows, key=lambda r: int(num(g(r, "slot", default=0)))):
+        for r, kind in sorted(rows, key=lambda rk: int(num(g(rk[0], "slot", default=0)))):
             item = int(num(g(r, "item")))
-            if item in seen or item not in pack_items:
+            if item not in pack_items:
+                continue
+            kinds.setdefault(e, {})[item] = kinds.get(e, {}).get(item, 0) | kind
+            if item in seen:
                 continue
             seen.add(item)
             mc = max(0, int(num(g(r, "maxcount", default=0))))
@@ -1828,6 +1839,16 @@ def build_vendors2(tables, sec, report, pack_items, vendor_entries):
         for item, bc, mc, it, fl, cond in goods:
             b.u32(item); b.u16(min(65535, bc)); b.u16(mc); b.u32(it); b.u8(fl); b.u32(cond)
     sec["VND2"] = b.b
+    # VNDK (parity r13): which list each good is on, so a vendor option's menu type (1 normal /
+    # 2 template, "seasonal fare" beside "goods") can show only its own list
+    kb = Bin()
+    krows = [(e, [(item, kinds[e][item]) for item, *_ in goods if item in kinds.get(e, {})]) for e, goods in out if kinds.get(e)]   # in goods order, so the 255 cap never drops a shown good's kind
+    kb.u32(len(krows))
+    for e, items in krows:
+        kb.u32(e); kb.u16(min(255, len(items)))
+        for item, kind in items[:255]:
+            kb.u32(item); kb.u8(kind)
+    sec["VNDK"] = kb.b
     report["vendors2"] = dict(vendors=len(out), limited=limited)
     return out, limited
 

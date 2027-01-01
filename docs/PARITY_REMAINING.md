@@ -426,14 +426,26 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     are the only nested instances in Vanilla.)
 16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
-17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
-    battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
+17. Gossip and quest windows (Q6): battlemaster options (accepted with the battlegrounds), condition types
+    cant-path / instance-script / last-waypoint DONE 2027-01-01 (parity/r12-escorts, test ONLY_ESCORTS:
     cant-path reads the chase unreachable clock, last-waypoint the last point reached (escort point ids where the pack
     carries them, else the 1-based path index - WPS2 keeps no point ids), instance-script covers Blackwing Lair's
     scepter, Zul'Gurub's Thekal brothers and the Temple of Ahn'Qiraj encounter-DONE rows and no longer fails open;
-    Thekal's 10 s waits stay with the hand port's timer, as conditionMet carries no clock),
-    the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
-    combat / ghost checks (needs a click-range check on the device).
+    Thekal's 10 s waits stay with the hand port's timer, as conditionMet carries no clock).
+    Menu-0 defaults, `npc_gossip`, the has-flag field set, gender for NPC targets, vendor menu types and
+    coded-option entry DONE 2027-01-01 (parity/r13-gossip, test ONLY_GOSSIP): a default menu with no option
+    rows falls back to menu 0 (PrepareGossipMenu) and a menu with rows no longer gains synthetic services it
+    does not list; a text-only menu now greets with its own text and quests instead of the generic greeting
+    (305 such creature menus in the pack); gender reads the target (the pack's rows swap, so the NPC - female
+    exactly when FGEN names the entry; a gender-2 "none" model reads male, the pack carries no third value);
+    has-flag answers every update field the sim keeps (field <= OBJECT_FIELD_ENTRY always false, as upstream;
+    fields the sim does not keep read false); a vendor option's action menu is its menu type (1 normal /
+    2 template - the ten "seasonal fare" menus), and a coded option asks for its entry on the keyboard,
+    refused in silence without one (no coded options in the shipped pack). Waiting on the next pack rebuild
+    (exporter done, engine reads them, shipped pack predates them): menu 0's own rows and `npc_gossip`
+    greetings in GOSP, and the VNDK vendor-kind section - until then synthetic flag services stand in for
+    menu 0 and vendor lists show both lists merged (with VNDK, normal goods list first, as upstream).
+    Still open: interaction distance and combat / ghost checks (needs a click-range check on the device).
 18. Pets (P1-P4): Eyes of the Beast control depth done 2027-01-01
     (section 1 item 14, test ONLY_R7EOTB; walk-state following and the release-time grid dismiss not modelled,
     named there); charmed-creature PetAI

@@ -150,7 +150,7 @@ private:
     void handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs);   // WoWVita
-    void sendListInventory(uint64_t npc);
+    void sendListInventory(uint64_t npc, uint32_t menuType = 3);   // menuType: 1 npc_vendor / 2 npc_vendor_template / 3 both
     // parity audit (S1): Creature::GetVendorItemCurrentCount / UpdateVendorItemCurrentCount, Player::IsVendorItemVisible
     struct VendorStock { uint32_t count = 0, lastIncr = 0, delay = 0; };
     std::unordered_map<uint64_t, std::unordered_map<uint32_t, VendorStock>> vendorStock_;   // by vendor guid, item (not saved, like vMaNGOS)
@@ -208,8 +208,11 @@ public:
     OfflineSaveData& saveForTest() { return save_; }
     bool dbGossipSendForTest(uint64_t npc, Entity& v, uint32_t menu, uint32_t nowMs) { return dbGossipSend(npc, v, menu, true, nowMs); }
     bool goGossipSendForTest(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs) { return goGossipSend(guid, go, menu, nowMs); }
-    bool goGossipSelectForTest(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) { return goGossipSelect(guid, go, opt, nowMs); }
-    bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) { return dbGossipSelect(npc, v, opt, nowMs); }
+    bool goGossipSelectForTest(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs, const std::string& code = "") { return goGossipSelect(guid, go, opt, nowMs, code); }
+    bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs, const std::string& code = "") { return dbGossipSelect(npc, v, opt, nowMs, code); }
+    void sendListInventoryForTest(uint64_t npc, uint32_t menuType) { sendListInventory(npc, menuType); }
+    void flushForTest() { flush(); }   // direct calls queue packets; tests flush to see them
+    bool dbGossipHelloForTest(uint64_t npc, Entity& v, uint32_t nowMs) { return dbGossipHello(npc, v, nowMs); }
     bool omarionSelectForTest(uint64_t npc, uint32_t opt, uint32_t nowMs) { return omarionSelect(npc, opt, nowMs); }
     void omarionHelloForTest(uint64_t npc) { omarionHello(npc); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
@@ -221,11 +224,12 @@ private:
     void omarionMenu(uint64_t npc, uint32_t menu, const std::vector<std::pair<uint32_t, uint32_t>>& opts);
     void omarionHello(uint64_t npc);
     bool omarionSelect(uint64_t npc, uint32_t opt, uint32_t nowMs);
-    bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);
+    bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs, const std::string& code = "");
+    uint32_t npcGossipTextOf(const Entity& v) const;   // npc_gossip's text for this spawn (0: none)
     uint64_t dbGossipNpc_ = 0;
     // 13b / 13c: a gameobject's gossip menu (goober data19, questgiver data3; only option type 0), SMSG_GOSSIP_POI
     bool goGossipSend(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs);
-    bool goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs);
+    bool goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs, const std::string& code = "");
     void sendGossipPoi(uint32_t poi);
     uint32_t dbGossipMenu_ = 0;
     std::vector<const GossipOptionDef*> dbGossipOpts_;

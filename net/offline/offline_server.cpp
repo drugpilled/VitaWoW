@@ -5837,30 +5837,52 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint64_t tg = r.u64();
             const uint8_t type = (uint8_t)(a >> 24);
             const uint32_t v = a & 0xFFFFFF;
-            if (type == 7) {   // a command
-                if (v == 2) {
+            if (type == 7) {   // a command (Unit::HandlePetCommand)
+                if (v == 2) {   // COMMAND_ATTACK: the stay/follow state stands, the attack is commanded
                     Entity* t = world_.entity(tg);
-                    if (!t || !t->alive() || !world_.canAttack(*pet, *t)) { Writer w; w.u8(3); send(0x2C6, w.b); return; }
-                    pet->petCommand = 1;
+                    if (!t || !t->alive() || !world_.canAttack(*pet, *t) || !world_.canAttack(*p, *t) ||
+                        world_.hasAuraTypeRaw(*p, 25)) {   // (the holder's own valid target, and not pacified)
+                        Writer w; w.u8(3); send(0x2C6, w.b); return;
+                    }
+                    pet->petCommandAttack = true;
+                    pet->petReturning = pet->petCommandFollow = false;
                     world_.startAttack(*pet, tg, nowMs);
-                } else if (v <= 1) {   // stay / follow (P4: Stay remembers the spot; Follow clears it)
-                    pet->petCommand = (uint8_t)v;
-                    if (v == 0) { pet->petStaySet = true; pet->petStayX = pet->x; pet->petStayY = pet->y; pet->petStayZ = pet->z; }
-                    else pet->petStaySet = false;
+                } else if (v == 0) {   // COMMAND_STAY: hold this spot; a fight already joined is
+                    pet->petCommand = 0;   // fought where it stands, not dropped (no AttackStop upstream)
+                    pet->petStaySet = true; pet->petStayX = pet->x; pet->petStayY = pet->y; pet->petStayZ = pet->z;
+                    pet->petCommandAttack = pet->petReturning = pet->petCommandFollow = false;
+                    pet->moving = false;
+                } else if (v == 1) {   // COMMAND_FOLLOW: drop the fight and come back; it picks
+                    pet->petCommand = 1;   // no new one on the way (returning + command-follow)
+                    pet->petStaySet = false;
+                    pet->petCommandAttack = false;
+                    pet->petReturning = pet->petCommandFollow = true;
+                    world_.cancelSpellCast(*pet, 35, nowMs);
                     world_.stopAttack(*pet, nowMs);
-                } else if (!pet->charmedBy) {   // 3: dismiss (COMMAND_ABANDON: a demon goes, a hunter's pet is put away; a charmed creature has no such command upstream)
+                } else if (v == 3 && pet->charmedBy) {   // COMMAND_DISMISS on a held creature: Uncharm
+                    world_.charmBreak(*pet, nowMs);
+                } else if (v == 3) {   // dismiss: a demon goes, a hunter's pet is put away
                     if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
                     world_.unsummonPet(*p, true, nowMs);
                 }
             } else if (type == 6) {
                 pet->petReact = (uint8_t)std::min<uint32_t>(v, 2);
                 // remainders 19 (HandlePetAction): going passive interrupts its cast and stops its attack at once
-                if (pet->petReact == 0) { world_.cancelSpellCast(*pet, 35, nowMs); world_.stopAttack(*pet, nowMs); }
+                if (pet->petReact == 0) { world_.cancelSpellCast(*pet, 35, nowMs); world_.stopAttack(*pet, nowMs); pet->petCommandAttack = false; }
                 Writer w; w.u64(pet->guid); w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(0);
                 send(0x17A, w.b);
             } else {   // a spell of its: cast at the target (or the owner for helpful ones)
                 const SpellInfo* s = data_->spellInfo(v);
                 if (!s) return;
+                // HandlePetAction: no casting a spell it does not know, and no passive
+                // spell - a held creature knows its bar spells (creature_template
+                // spell_id1-4) and nothing else, so it cannot be ordered to cast any
+                // spell in the book by a crafted packet
+                if (pet->charmedBy) {
+                    bool known = false;
+                    for (int i = 0; i < 4; ++i) known = known || pet->petSpells[i] == v;
+                    if (!known || (s->attributes & 0x40u)) { Writer w; w.u32(v); w.u8(2); w.u8(56); send(0x138, w.b); return; }   // SPELL_FAILED_NOT_KNOWN
+                }
                 if (v == 19873 && pet->entry == 12435) {   // Razorgore's Destroy Egg: the nearest egg (walked to)
                     const uint8_t why = world_.razorgoreDestroyEgg(*pet, nowMs);
                     if (why) { Writer w; w.u32(v); w.u8(2); w.u8(why); send(0x138, w.b); }
@@ -5875,15 +5897,18 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case 0x2F0:   // CMSG_PET_UNLEARN (P1): the trainer confirm's yes
             if (world_.petUnlearn(nowMs)) saveSoon_ = true;
             return;
-        case 0x2EA: world_.stopAttack(*pet, nowMs); return;   // CMSG_PET_STOP_ATTACK
-        case 0x2F3: {   // CMSG_PET_SPELL_AUTOCAST: u32 spell, u8 on
-            const uint32_t sp = r.u32();
+        case 0x2EA: world_.stopAttack(*pet, nowMs); pet->petCommandAttack = false; return;   // CMSG_PET_STOP_ATTACK
+        case 0x2F3: {   // CMSG_PET_SPELL_AUTOCAST: u32 spell, u8 on (HandlePetSpellAutocastOpcode:
+            const uint32_t sp = r.u32();   // only a known, autocastable spell toggles)
             const uint8_t on = r.u8();
+            const SpellInfo* s = data_->spellInfo(sp);
+            if (!s || (s->attrEx & 0x00020000u) || (s->attributes & 0x40u)) return;   // IsAutocastable
             for (int i = 0; i < 4; ++i)
                 if (pet->petSpells[i] == sp) { if (on) pet->petAutocast |= (uint8_t)(1u << i); else pet->petAutocast &= (uint8_t)~(1u << i); }
             return;
         }
-        case 0x176:   // CMSG_PET_ABANDON: a demon is dismissed, a hunter's pet released for good
+        case 0x176:   // CMSG_PET_ABANDON: a demon is dismissed, a hunter's pet released for good,
+            if (pet->charmedBy) { world_.charmBreak(*pet, nowMs); return; }   // a held creature is uncharmed (HandlePetAbandon)
             if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
             world_.unsummonPet(*p, !pet->petHunter, nowMs);
             saveSoon_ = true;

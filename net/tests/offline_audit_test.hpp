@@ -75,9 +75,11 @@ static int parityAuditTestsRem55(const WorldData& data);
 static int parityAuditTestsRem57(const WorldData& data);
 static int parityAuditTestsG03(const WorldData& data);
 static int parityAuditTestsG03b(const WorldData& data);
+static int parityAuditTestsR4Charmed(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
+    if (getenv("ONLY_R4CHARMED")) return parityAuditTestsR4Charmed(data);
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
@@ -149,6 +151,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem54(data)) return 1;
     if (parityAuditTestsRem55(data)) return 1;
     if (parityAuditTestsRem57(data)) return 1;
+    if (parityAuditTestsR4Charmed(data)) return 1;
     if (parityAuditTestsG03(data)) return 1;
     if (parityAuditTestsG03b(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -9199,6 +9202,10 @@ static int parityAuditTestsRem19(const WorldData& data) {
             w.charmApplied(*p, *held, h.now);
             CHECK(held->charmedBy == p->guid && held->petReact == 1 && held->petCommand == 1,
                   "a fresh charm is defensive and following");
+            // a fresh charm is returning to its holder and picks no fight on the way
+            // (HandleModCharm + PetAI::CanAttack); put it at the follow spot and let it arrive
+            held->x = p->x; held->y = p->y + 2; foe->x = p->x + 8;
+            w.charmedTick(*held, h.now);
             foe->victim = p->guid;   // the foe is hitting the holder
             held->petReact = 0; held->victim = 0;
             w.charmedTick(*held, h.now);
@@ -14974,5 +14981,134 @@ static int parityAuditTestsG03b(const WorldData& data) {
         fs::current_path(cwd);
         fs::remove_all(root);
     }
+    return fails ? 1 : 0;
+}
+
+// PARITY_REMAINING item 14 (charmed creatures and PetAI): returning after a fresh
+// charm / Follow order, stay fighting where it stands, breakable-CC avoidance,
+// fear/confuse holding it, owner-victim assist once in the fight, charm-end
+// attackers' threat and cast interrupt, and HandlePetCommand's order semantics.
+// Real entries/spells: Kobold Vermin (6), Polymorph (118), Fear (5782), Renew (139).
+static int parityAuditTestsR4Charmed(const WorldData& data) {
+    std::string err;
+    printf("\n== item 14: charmed creature PetAI ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_r4charmed.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Charmer"; ci.race = 1; ci.cls = 5;   // a priest: Mind Control's holder
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_r4charmed.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->dead = false; p->maxHp = p->hp = 1000000; p->victim = 0;
+    w.setPosition(*p, -9000, 0, 100, 0);   // empty ocean: nothing else joins this fight
+    h.run(300);
+    p->dead = false; p->maxHp = p->hp = 1000000; p->victim = 0;
+    Entity* held = w.summonCreature(6, p->x + 20, p->y, p->z, 0, 600000, h.now);
+    Entity* foe = w.summonCreature(6, p->x + 8, p->y, p->z, 0, 600000, h.now);
+    Entity* foe2 = w.summonCreature(6, p->x + 10, p->y + 4, p->z, 0, 600000, h.now);
+    CHECK(held && foe && foe2 && data.spellInfo(118) && data.spellInfo(5782), "kobolds to hold and fight, and the CC spells in the pack");
+    if (!held || !foe || !foe2) return 1;
+    for (Entity* e : {held, foe, foe2}) {
+        e->level = 60; e->maxHp = e->hp = 1000000; e->dmgMin = e->dmgMax = 1;
+    }
+    w.charmApplied(*p, *held, h.now);
+    foe->victim = foe->target = p->guid;   // the foe is hitting the holder
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == 0, "fresh charm returning to its holder picks no fight on the way");
+    held->x = p->x; held->y = p->y + 2;   // the follow spot (beside the holder)
+    w.charmedTick(*held, h.now);          // arrives: returning ends
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == foe->guid, "arrived: defensive answers what hits its holder");
+    // OwnerAttacked: the holder's victim alone does not send it in until it is in the fight
+    held->victim = held->target = 0; held->threatCount = 0; foe->threatCount = 0;
+    foe->victim = foe->target = 0; p->victim = p->target = foe->guid;
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == 0, "defensive: holder swinging alone does not send it in");
+    w.addThreatForTest(*held, foe->guid, 100);   // it is in this fight now (a kill just made, say)
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == foe->guid, "in the fight: it takes the holder's next victim");
+    p->victim = p->target = 0;
+    // breakable crowd control is left alone by a target it picks itself
+    held->victim = held->target = 0; held->threatCount = 0;
+    foe->victim = foe->target = p->guid;
+    if (const SpellInfo* poly = data.spellInfo(118))
+        for (int k = 0; k < 3; ++k)
+            if (poly->effect[k] == 6) w.addEngineAura(*p, *foe, *poly, k, w.effectValue(*p, *poly, k, 0), h.now);
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == 0, "a polymorphed attacker is not picked (it would break the sheep)");
+    w.clearAurasForTest(*foe);
+    // stay: fights what reaches it, where it stands; a commanded attack chases
+    held->petStaySet = true; held->petStayX = held->x; held->petStayY = held->y; held->petStayZ = held->z;
+    held->petCommand = 0;
+    foe->x = held->x + 2; foe->y = held->y; foe->victim = foe->target = held->guid;
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == foe->guid, "stay: what comes within melee reach is fought");
+    foe->x = held->x + 20;
+    const float stayX = held->x;
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == foe->guid && !held->moving && held->x == stayX,
+          "stay: it does not chase its target away from the spot");
+    held->petCommandAttack = true;   // the holder orders the attack: now it chases
+    w.charmedTick(*held, h.now);
+    CHECK(held->moving || held->x > stayX, "stay + commanded attack: it chases");
+    held->petCommandAttack = false; held->petStaySet = false; held->petCommand = 1;
+    held->x = p->x; held->y = p->y + 2; held->victim = held->target = 0;
+    // fear holds it: no fight picked, it runs instead
+    foe->x = p->x + 8; foe->y = p->y; foe->victim = foe->target = p->guid;
+    if (const SpellInfo* fear = data.spellInfo(5782))
+        for (int k = 0; k < 3; ++k)
+            if (fear->effect[k] == 6) w.addEngineAura(*foe, *held, *fear, k, w.effectValue(*foe, *fear, k, 0), h.now);
+    CHECK(w.spellState(*held).feared > 0, "Fear is on the held creature");
+    w.charmedTick(*held, h.now);
+    CHECK(held->victim == 0, "feared: it picks no fight (CAN_NOT_REACT)");
+    w.clearAurasForTest(*held);
+    held->x = p->x; held->y = p->y + 2;
+    // charm end: every attacker's threat on it goes (even one peeled onto the holder),
+    // each gains a point on the holder, its cast is interrupted, it turns on the holder
+    foe->victim = foe->target = held->guid;
+    w.addThreatForTest(*foe, held->guid, 500);
+    foe2->victim = foe2->target = p->guid;   // peeled: swinging at the holder, threat still on the held creature
+    w.addThreatForTest(*foe2, held->guid, 700);
+    w.spellState(*held).castSpell = 139; w.spellState(*held).castEndMs = h.now + 2000;
+    w.charmRemoved(*held, h.now);
+    auto threatOn = [](const Entity& e, uint64_t who) {
+        int32_t v = 0;
+        for (int i = 0; i < e.threatCount; ++i) if (e.threat[i].who == who) v = e.threat[i].value;
+        return v;
+    };
+    CHECK(threatOn(*foe, held->guid) == 0 && threatOn(*foe2, held->guid) == 0,
+          "charm end: no attacker keeps threat on the freed creature");
+    CHECK(threatOn(*foe2, p->guid) >= 1, "charm end: the peeled attacker gains threat on the holder");
+    CHECK(w.spellState(*held).castSpell == 0, "charm end: its cast for the holder is interrupted");
+    CHECK(held->victim == p->guid, "charm end: it turns on the holder");
+    // HandlePetCommand through the bar packets: attack keeps the stay state, stay
+    // keeps the victim, follow drops the fight and returns, dismiss uncharms
+    foe->victim = foe->target = 0; foe2->victim = foe2->target = 0;
+    foe->threatCount = foe2->threatCount = 0;
+    held->x = p->x; held->y = p->y + 2;
+    w.charmApplied(*p, *held, h.now);
+    held->petReturning = held->petCommandFollow = false;   // arrived already, for the orders below
+    auto order = [&](uint32_t v, uint64_t tg) {
+        Bytes pkt;
+        for (int i = 0; i < 8; ++i) pkt.push_back((uint8_t)(held->guid >> (8 * i)));
+        const uint32_t a = v | (7u << 24);
+        for (int i = 0; i < 4; ++i) pkt.push_back((uint8_t)(a >> (8 * i)));
+        for (int i = 0; i < 8; ++i) pkt.push_back((uint8_t)(tg >> (8 * i)));
+        h.session.onClientPacket(0x175, pkt, h.now);
+        h.run(100);   // (packets are queued for the next step)
+    };
+    order(0, 0);   // stay
+    CHECK(held->petCommand == 0 && held->petStaySet, "stay order: stay state and spot set");
+    order(2, foe->guid);   // attack
+    CHECK(held->victim == foe->guid && held->petCommand == 0 && held->petCommandAttack,
+          "attack order from stay: commanded, stay state stands");
+    order(0, 0);   // stay again: the fight is not dropped
+    CHECK(held->victim == foe->guid && !held->petCommandAttack, "stay order mid-fight keeps the victim");
+    held->x = p->x + 12;   // away from the follow spot, so returning is still in progress
+    order(1, 0);   // follow: fight dropped, returning
+    CHECK(held->victim == 0 && held->petCommand == 1 && held->petReturning && held->petCommandFollow,
+          "follow order drops the fight and returns");
+    order(3, 0);   // dismiss: uncharm
+    CHECK(held->charmedBy == 0 && held->victim == p->guid, "dismiss order uncharms it onto the holder");
+    held->x = p->x + 90; foe->x = p->x + 95; foe2->x = p->x + 97;
+    held->victim = foe->victim = foe2->victim = 0;
     return fails ? 1 : 0;
 }

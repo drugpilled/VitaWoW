@@ -3459,6 +3459,49 @@ static int parityAuditTestsT3(const WorldData& data) {
           "T3 drowning pulses when the breath bar empties (%d / %u)", p->hp, p->maxHp);
     dropAura(); liquidKind = -1; h.run(500);
     CHECK(!h.gs.mirror[kMirrorBreath].active, "T3 leaving the liquid stops the breath bar");
+    {   // HandleWaterBreathing / HandleModWaterBreathing + MirrorTimer::SetDuration: the
+        // multiplier is handler-set, and an interval change keeps the elapsed time
+        auto breathAura = [&](uint32_t id, uint16_t type, int32_t amount) {
+            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = type;
+            w.addEngineAura(*p, *p, si, 0, amount, h.now, false, false);
+        };
+        liquidKind = 0; liquidFlags = 0; liquidLevel = p->z + 5.0f; p->hp = (int32_t)p->maxHp;
+        h.run(10000);   // 10 s of the 60 s bar drained
+        CHECK(h.gs.mirror[kMirrorBreath].active && h.gs.mirror[kMirrorBreath].maxMs == 60000 &&
+              h.gs.mirror[kMirrorBreath].valueAt(h.now) > 48000 && h.gs.mirror[kMirrorBreath].valueAt(h.now) < 52000,
+              "T3 breath drained 10 s (%u left)", h.gs.mirror[kMirrorBreath].valueAt(h.now));
+        breathAura(990201, 155, 100);   // +100 %: 120 s, elapsed 10 s kept, 110 s left
+        CHECK(w.breathIntervalMs() == 120000, "T3 MOD_WATER_BREATHING doubles the interval");
+        h.run(200);
+        CHECK(h.gs.mirror[kMirrorBreath].maxMs == 120000 && h.gs.mirror[kMirrorBreath].valueAt(h.now) > 108000,
+              "T3 interval change mid-drain keeps elapsed, not remaining (%u / %u)",
+              h.gs.mirror[kMirrorBreath].valueAt(h.now), h.gs.mirror[kMirrorBreath].maxMs);
+        w.removeAurasOf(*p, 990201, h.now);   // back to 60 s, still ~10 s elapsed
+        h.run(200);
+        CHECK(w.breathIntervalMs() == 60000 && h.gs.mirror[kMirrorBreath].maxMs == 60000 &&
+              h.gs.mirror[kMirrorBreath].valueAt(h.now) > 47000 && h.gs.mirror[kMirrorBreath].valueAt(h.now) < 52000,
+              "T3 losing the MOD aura keeps elapsed too (%u left)", h.gs.mirror[kMirrorBreath].valueAt(h.now));
+        breathAura(990202, 82, 1);   // Water Breathing: no bar, and it refills
+        CHECK(w.breathIntervalMs() == 0, "T3 Water Breathing zeroes the multiplier");
+        h.run(3000);
+        CHECK(!h.gs.mirror[kMirrorBreath].active, "T3 under Water Breathing the bar refills and stops");
+        breathAura(990203, 155, 100);   // gained under Water Breathing: the bar restarts
+        CHECK(w.breathIntervalMs() == 120000, "T3 MOD gained under Water Breathing restarts the interval (%u)",
+              w.breathIntervalMs());
+        h.run(500);
+        CHECK(h.gs.mirror[kMirrorBreath].active && h.gs.mirror[kMirrorBreath].maxMs == 120000 &&
+              h.gs.mirror[kMirrorBreath].valueAt(h.now) > 118000,
+              "T3 and the bar runs again from full (%u / %u)",
+              h.gs.mirror[kMirrorBreath].valueAt(h.now), h.gs.mirror[kMirrorBreath].maxMs);
+        w.removeAurasOf(*p, 990203, h.now);   // losing it under Water Breathing: 60 s, still draining
+        CHECK(w.breathIntervalMs() == 60000, "T3 MOD lost under Water Breathing leaves a 60 s interval");
+        h.run(500);
+        CHECK(h.gs.mirror[kMirrorBreath].active && h.gs.mirror[kMirrorBreath].maxMs == 60000,
+              "T3 and the bar keeps draining despite Water Breathing");
+        w.removeAurasOf(*p, 990202, h.now);
+        liquidKind = -1; h.run(500);
+        CHECK(!h.gs.mirror[kMirrorBreath].active, "T3 breath bar stops out of the liquid again");
+    }
     liquidKind = 0; liquidFlags = 0x04; liquidLevel = p->z + 0.5f;   // deep water, head above the surface
     h.run(1000);
     CHECK(h.gs.mirror[kMirrorFatigue].active, "T3 fatigue runs at the deep-water surface");
@@ -11590,6 +11633,41 @@ static int parityAuditTestsRem36(const WorldData& data) {
             w.ek_.jinDelusionGuid = p->guid;
             w.applyDamage(*p, *shade, 100000, 0, 0, h.now);
             CHECK(shade->hp < shadeHp, "the deluded player can hurt it");
+            // mob_shade_of_jindo: Shadow Shock is hand-run (1 s, then 2 s on the attempt),
+            // not on the extracted list with its casting-delay gate and retries
+            CHECK(!listed(*shade, 24458), "Shadow Shock left the Shade's extracted list");
+            CHECK(w.hasAura(*shade, 24307), "the Shade carries its invisible aura");
+            shade->victim = shade->target = p->guid;
+            w.setPosition(*shade, p->x + 10, p->y, p->z, 0);   // out of melee, in Shadow Shock range
+            bool shocked = false;
+            for (int tries = 0; tries < 10 && !shocked; ++tries) {   // a resisted shock hurts nobody: try again
+                shade = find(14986);
+                if (!shade) break;
+                shade->threatCount = 0;
+                w.addThreatForTest(*shade, p->guid, 100000);
+                shade->victim = shade->target = p->guid;
+                w.setPosition(*shade, p->x + 10, p->y, p->z, 0);
+                p->hp = (int32_t)p->maxHp;
+                const int32_t hpBefore = p->hp;
+                w.mobs_[shade->guid].stage = 1;
+                w.mobs_[shade->guid].t = h.now;
+                w.mobs_[shade->guid].t2 = h.now;
+                safe(300);
+                shocked = p->hp < hpBefore;
+                shade = find(14986);
+                CHECK(shade && w.mobs_[shade->guid].t > h.now && w.mobs_[shade->guid].t <= h.now + 2000,
+                      "Shadow Shock rearms 2 s on the attempt (%d ms)", shade ? (int)(w.mobs_[shade->guid].t - h.now) : -1);
+            }
+            CHECK(shocked, "the Shade casts Shadow Shock at its victim");
+            shade = find(14986);
+            if (shade) {   // park it far away, quiet, for the rest of the block
+                w.mobs_[shade->guid].t = h.now + 600000;
+                shade->victim = shade->target = 0;
+                shade->threatCount = 0;
+                shade->homeX = p->x + 200; shade->homeY = p->y; shade->homeZ = p->z;
+                w.setPosition(*shade, p->x + 200, p->y, p->z, 0);
+            }
+            p->hp = (int32_t)p->maxHp;
             w.addThreatForTest(*jd, shade->guid, 10);   // a second name on the list for the totem gate
         }
         w.ek_.jinDelusionAt = w.ek_.jinShadeAt = h.now + 600000;

@@ -268,17 +268,47 @@ uint32_t World::breathIntervalMs() const {
     return player_ ? breathIntervalMs(*player_) : 0;
 }
 
-uint32_t World::breathIntervalMs(const Entity& e) const {
-    if (hasAuraType(spellStateIf(e), 82)) return 0;   // SPELL_AURA_WATER_BREATHING
+namespace {
+// Unit::GetTotalAuraMultiplier(SPELL_AURA_MOD_WATER_BREATHING): one factor per holder
+// (a stack here is several holders)
+float modWaterBreathingMult(const UnitSpellState* st) {
     float mult = 1.0f;
-    if (const UnitSpellState* st = spellStateIf(e))
+    if (st)
         for (int i = 0; i < st->auraCount; ++i)
             for (int k = 0; k < 3; ++k)
-                if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 155)   // MOD_WATER_BREATHING
-                    // Unit::GetTotalAuraMultiplier: one factor per holder (a stack here is several holders)
+                if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 155)
                     for (int s = 0; s < std::max<uint8_t>(1, st->auras[i].stacks); ++s)
                         mult *= (100.0f + (float)st->auras[i].amount[k]) / 100.0f;
-    return (uint32_t)(60000.0f * mult);
+    return mult;
+}
+}  // namespace
+
+// Player::GetWaterBreathingInterval: 60 s times the stored multiplier. The multiplier is set
+// by the aura handlers (breathAuraChanged), so it is not simply derived from the auras up:
+// gaining a MOD_WATER_BREATHING aura while Water Breathing is up puts the multiplier back to
+// the MOD total and the bar runs again, and losing one does the same. Until a handler has run
+// (auras restored at login) it is derived from the aura set, as it was before.
+uint32_t World::breathIntervalMs(const Entity& e) const {
+    const UnitSpellState* st = spellStateIf(e);
+    if (st && st->breathMultSet) return (uint32_t)(60000.0f * st->breathMult);
+    if (hasAuraType(st, 82)) return 0;   // SPELL_AURA_WATER_BREATHING
+    return (uint32_t)(60000.0f * modWaterBreathingMult(st));
+}
+
+// Aura::HandleWaterBreathing / HandleModWaterBreathing (called with the aura already added
+// or already removed, as upstream's handlers read the aura set): Water Breathing applied, or
+// still up when one leaves, zeroes the multiplier; otherwise it is the MOD total - and the
+// MOD handler sets that total whether Water Breathing is up or not, on apply and on remove.
+void World::breathAuraChanged(Entity& e, uint16_t type, bool apply) {
+    if (!e.self && !e.bot) return;   // the handlers only run for a player
+    UnitSpellState& st = spellState(e);
+    if (type == 82)   // SPELL_AURA_WATER_BREATHING
+        st.breathMult = (apply || hasAuraType(&st, 82)) ? 0.0f : modWaterBreathingMult(&st);
+    else if (type == 155)   // SPELL_AURA_MOD_WATER_BREATHING
+        st.breathMult = modWaterBreathingMult(&st);
+    else
+        return;
+    st.breathMultSet = true;
 }
 
 // PARITY_REMAINING item 11: Unit::GetCollisionHeight for a player (or companion), following
@@ -369,7 +399,8 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
     if (!bot.bot) return;
     if (!bot.alive()) {
         naxxSlimeTick(bot, false, nowMs);
-        bot.envBreathMs = bot.envFatigueMs = 60000;
+        bot.envBreathMs = bot.envBreathMaxMs ? bot.envBreathMaxMs : 60000;
+        bot.envFatigueMs = 60000;
         bot.envBreathPulseMs = bot.envFatiguePulseMs = 0;
         bot.envLavaMs = 0;
         bot.envPrevSet = false;
@@ -400,7 +431,7 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
     const uint32_t lvlRand = (uint32_t)std::max(1, (int)bot.level - 1);
     auto timer = [&](uint32_t& ms, uint32_t& pulseMs, bool on, uint32_t maxMs, uint8_t type) {
         if (on) {
-            if (ms == 0 || ms > maxMs) ms = maxMs;
+            if (ms > maxMs) ms = maxMs;
             if (ms > dtMs) ms -= dtMs;
             else {
                 const bool first = ms > 0;   // the expiration pulse is immediate, then every 2 s
@@ -415,7 +446,18 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
             ms = std::min(maxMs, ms + dtMs * 10);
         }
     };
-    timer(bot.envBreathMs, bot.envBreathPulseMs, under, breathMax ? breathMax : 60000, 1);
+    // MirrorTimer::SetDuration keeps the elapsed time, not the remaining: an interval change
+    // mid-drain (or a MOD aura gained under Water Breathing, whose bar had refilled) moves the
+    // remaining by the whole change in duration. With no interval (Water Breathing) the old
+    // duration stands and the bar refills toward it.
+    const uint32_t breathDur = breathMax ? breathMax : (bot.envBreathMaxMs ? bot.envBreathMaxMs : 60000);
+    if (bot.envBreathMaxMs && bot.envBreathMaxMs != breathDur) {
+        const uint32_t elapsed = bot.envBreathMaxMs > bot.envBreathMs ? bot.envBreathMaxMs - bot.envBreathMs : 0;
+        bot.envBreathMs = breathDur > elapsed ? breathDur - elapsed : 0;
+        if (!bot.envBreathMs) bot.envBreathPulseMs = 2000;   // elapsed past the new duration: pulse due
+    }
+    bot.envBreathMaxMs = breathDur;
+    timer(bot.envBreathMs, bot.envBreathPulseMs, under, breathDur, 1);
     if (!bot.alive()) { bot.envPrevSet = false; return; }
     timer(bot.envFatigueMs, bot.envFatiguePulseMs, deep, 60000, 0);
     if (!bot.alive()) { bot.envPrevSet = false; return; }

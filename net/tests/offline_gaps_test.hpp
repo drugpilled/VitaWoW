@@ -537,6 +537,11 @@ static int parityGapTests(const WorldData& data) {
             Entity* c = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now);
             if (c) {
                 c->maxHp = c->hp = 100000; c->reactState = 0; c->victim = 0;
+                // the shield's damage spell rolls the spell hit table like any cast: a level ~11
+                // creature's proc against a level 60 player lands only at the 22 % floor, so its
+                // three charges usually all resist and the check measured the level gap, not the
+                // proc. Fight it at its own level, where the proc lands as it does in game.
+                p->level = c->level; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
                 w.castSpell(*c, 324, c->guid, nullptr, h.now, true, 0); h.run(50);
                 const bool on = w.hasAura(*c, 324);
                 h.session.setSink([&](uint16_t op, const Bytes& b) {   // SMSG_SPELLNONMELEEDAMAGELOG 0x250: who was hit by which spell
@@ -548,6 +553,7 @@ static int parityGapTests(const WorldData& data) {
                 for (int i = 0; i < 12; ++i) { h.run(500); c->hp = c->maxHp; }
                 CHECK(on && p->hp < hp0, "a creature's Lightning Shield hurts who hits it (on %d, %d damage, %d logs; entry %u faction %u rep %d atWar %d canAttack %d)",
                       (int)on, hp0 - p->hp, lsHits, entry, c->faction, w.repReaction(*c), (int)w.repAtWar(*c), (int)w.canAttack(*p, *c));
+                p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
                 w.despawnSummon(*c, h.now);
             }
         }

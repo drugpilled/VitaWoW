@@ -1039,6 +1039,7 @@ struct Entity {
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
     uint8_t sheathState = 1;      // SheathState (UNIT_FIELD_BYTES_2 byte 0): 0 unarmed/sheathed, 1 melee, 2 ranged
                                   // (Creature constructor + creature_addon; script command 51)
+    bool vertMove = false; float vertDestZ = 0;   // a straight climb / sink under way (Ayamiss's MovePoint): the spline goes up, not ahead
     bool scriptFly = false;       // MOVEFLAG_FLYING from script command 77 (SetFly): no ground snap, flying spline/anim
     bool netFlySent = false;      // the fly state the client was last told (a toggle is sent as a facing packet)
     // WoWVita step 6: what the creature AI changes on the wire, and its own switches
@@ -2151,6 +2152,7 @@ public:
     void tickZgTrash(uint32_t nowMs);     // remainders 51 (zulgurub_trash)
     void tickArlokk(uint32_t nowMs);     // remainders 36 (boss_arlokk + mob_prowler)
     void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
+    void ayaLand(Entity& a);              // Ayamiss back on the ground: the climb's script move ends
     void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus
     struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false;
@@ -2306,6 +2308,7 @@ public:
         uint32_t arlPainAt = 0, arlBackAt = 0, arlMarkAt = 0, arlThrashAt = 0, arlGougeAt = 0;
         uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
         float arlDmgMin = 0, arlDmgMax = 0;
+        uint32_t arlOocLast = 0;   // last tick, for the prowlers' out-of-combat despawn
         bool arlPanthered = false;   // she has been the panther once this fight: her +35 % damage and 1.7 scale stay (boss_arlokk)
         std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
         bool hakAggro = false;

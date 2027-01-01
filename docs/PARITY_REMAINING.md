@@ -16,7 +16,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 
 1. ~~Shakes O'Breen escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): yell on accept, three waves 20 s apart (raiders + sorceress, raiders, raiders + sorceress), naga yell and say before wave 3, naga despawn after 60 s, no XP or loot, quest done when wave 3 is dead; he does not walk; leaving fails it.
 2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset when the escort ends instead of by GO respawn.
-3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). Not ported: Kolkar Ambusher/Waylayer have no EventAI (templates and loot only); the caravan only runs while the world holds it.
+3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). The top route's Kolkar Ambusher / Waylayer now have their EventAI (DONE 2027-01-01, tools/offline_data/add_creature_ai.py: Battle Stance on spawn, Heroic Strike, the Waylayer flees at 15 %); the caravan only runs while the world holds it.
 4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
    DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
@@ -92,11 +92,17 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     raid pick) and the larva stands 2 s before it walks (the four-point path was already in); Arlokk keeps the panther's
     +35 % damage and 1.7 scale after turning back to the troll (boss_arlokk never restores them in UpdateAI), the prowlers
     drop their victim's threat every 2 s whether or not someone is marked and cast Sneak when they appear. Hakkar and
-    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match; his Banish
-    moves the player directly instead of casting spell 24466 (not probed whether the pack carries it).
+    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match.
+    DONE 2027-01-01 (branch parity/r2-bossleft): Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat
+    despawn (the clock holds while they fight); Jin'do's Banish is the real spell 24466 (TELEPORT_UNITS_FACE_CASTER to
+    spell_target_position, effect 43 now handled; a companion is moved, the player goes through the normal teleport), its timer
+    rearms only on a landed cast; Hakkar and Jin'do re-read line by line against boss_hakkar / boss_jindo: two differences
+    fixed (Jin'do's Delusions rearm and record their target only when the cast lands), every other timer matches; one open
+    doubt: the script casts Aspect of Arlokk on Hakkar himself (DoCastSpellIfCan(m_creature, ...)) although the spell targets an
+    enemy and the engine refuses that self-cast, so it stays on his victim; Ayamiss's 20 yd climb is a timed move at her speed (the client gets a spline to the end
+    height, not one jump). Not ported: Jin'do's Shade of Jin'do Shadow Shock still runs from the extracted list (1 s, then 2 s).
     **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
-    other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
-    Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
+    other, nothing to port).
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
     carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
     1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
@@ -178,7 +184,10 @@ Each line says what is missing and where the detail lives.
    gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers). The extractor
    `tools/offline_data/extract_escorts.py` now also accepts `struct X : npc_escortAI` without `public` (DONE 2026-12-31); the
    scripts it newly finds (Dughal, both Windsors, Tobias, Stitches, Selkin, plus the four ported above) are in
-   escort_scripts.json, but only Arko'narin and Plains Vision were added to the pack's ESC2/ESCT; the others are still unported.
+   escort_scripts.json. Checked 2027-01-01 against vMaNGOS: none of the six is unported - Dughal, Marshal Windsor, Reginald Windsor
+   and Tobias run as Jail Break! in offline_ek_dungeons4.cpp (cell doors, Windsor's stops, the three prisoner fights, Frenzy,
+   the credit; a test now covers the start and the failure, ONLY_ESCORTS), Stitches and Selkin in offline_ek_quests.cpp
+   (the whole walk, the watchmen, Aura of Rot). Not verified line by line: Reginald's facing / emote states (cosmetic).
 6. Other ScriptNames with no reference in the engine (a static scan by entry id and name, so a hit does not prove a gap and a
    miss may be handled generically; each needs a one-line check): world bosses `boss_dragon_of_nightmare` (Ysondre,
    Lethon, Emeriss, Taerar and Shade of Taerar `npc_shade_of_taerar`, their corrupted whelps / dream fog / demented druids /

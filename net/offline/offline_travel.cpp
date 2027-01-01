@@ -521,7 +521,7 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
 }
 
 void World::teleportEffect(Entity& caster, Entity& unit, const SpellInfo& s, int k, uint32_t nowMs) {
-    (void)nowMs; (void)caster;
+    (void)nowMs;
     // remainders 19: EffectTeleportUnits moves its unit target - for a portal that is the
     // user, while the caster is the portal object itself
     if (unit.objType == 3 && !unit.bot && data_) {   // batch I: a creature's own teleport (Noth to his balcony ...): on this map, the client told
@@ -532,9 +532,17 @@ void World::teleportEffect(Entity& caster, Entity& unit, const SpellInfo& s, int
         unit.moving = false;
         return;
     }
-    if (!unit.self) return;   // (companions follow the player)
-    Teleport t;
     const uint32_t tb = s.targetB[k], ta = s.targetA[k];
+    if (unit.bot && data_ && caster.objType == 3 && !caster.bot) {   // a creature teleports a party member (companion): put where the table says, on this map
+        auto it = data_->spellTargets.find(s.id);
+        if (it != data_->spellTargets.end() && it->second.map == currentMap() && tb != 9 && ta != 9) {
+            setPosition(unit, it->second.x, it->second.y, it->second.z, it->second.o);
+            unit.netMoveState = 1; unit.moving = false; unit.victim = 0; unit.target = 0;
+        }
+        return;
+    }
+    if (!unit.self) return;
+    Teleport t;
     if (tb == 9 || ta == 9) {   // TARGET_INNKEEPER_COORDINATES: the bind point
         if (!bind.set) return;
         t.map = bind.map; t.x = bind.x; t.y = bind.y; t.z = bind.z; t.o = unit.o;

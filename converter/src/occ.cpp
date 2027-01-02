@@ -21,7 +21,7 @@
 //       Writes map<ID>.pvs and map<ID>.pvs.txt.
 //   A graphics card with OpenGL 4.5 draws eyes beside the processor (occ_gpu.cpp), its file differing slightly (a finer test);
 //   --no-gpu: the processor alone
-//   w3docc --pvs-dungeons <folder>   --pvs --dungeon for every dungeon / raid pack there
+//   w3docc --pvs-dungeons <folder> [--no-gpu ...]   --pvs --dungeon for every dungeon / raid pack there
 //   w3docc --hlod <map.w3dp> [--around x y radius ...] [--switch 160] [-o file.hlod]
 //       6.57: the horizon - per 133-yd block of every tile (or of the tiles in the areas) one coarse mesh of its buildings (outside
 //       groups, interior groups with portals) and large doodads, two levels, coloured from the textures (common/w3d_hlod.h).
@@ -3094,8 +3094,9 @@ int buildDungeonPvs(int argc, char** argv) {
         std::string pack = dir + "map" + std::to_string(found[i]) + ".w3dp", cmd = "--pvs", flag = "--dungeon";
         std::printf("== dungeon %zu of %zu: map %d\n", i + 1, found.size(), found[i]);
         std::fflush(stdout);
-        char* args[] = {argv[0], &cmd[0], &pack[0], &flag[0]};
-        if (buildPvs(4, args) != 0) {
+        std::vector<char*> args = {argv[0], &cmd[0], &pack[0], &flag[0]};
+        for (int a = 3; a < argc; ++a) args.push_back(argv[a]);   // --no-gpu and the like reach every dungeon (they were dropped)
+        if (buildPvs((int)args.size(), args.data()) != 0) {
             failed.push_back(found[i]);
             std::remove(pvsPathFor(pack).c_str());   // (no half-made file)
         }
